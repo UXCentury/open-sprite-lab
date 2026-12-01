@@ -195,11 +195,26 @@ Every bevel, emboss, form light, metal, gem, rim light and cast shadow follows i
 automatically, so a sprite never mixes light directions. Effects are authored for 120°
 (top-left); `jewel`, `facet` and `coin` keep their baked top-left facet shading.
 
-**Critique.** `critique_sprite {sprite}` renders the sprite at full size and at 64 px (on dark
-and light backgrounds) and returns a score, metrics, issues and fixes. Loop until the score
-is at least 85 and there are no issues:
-`add_shapes` (with materials) → `apply_style {target: sprite, finish: "premium"}` →
-`critique_sprite` → fix → `critique_sprite`.
+**Critique.** `critique_sprite {sprite}` renders full size and at 64 px (dark and light
+backgrounds) and returns a 0-100 score built from weighted sub-scores (`parts`):
+
+| weight | part | what it wants |
+|---|---|---|
+| 14 | values | wide value range, not everything midtone |
+| 12 | speculars | 1–10 confident hot spots, on the side the sprite's light comes from |
+| 10 | darks_outline | dark accents, and dark ink around (nearly) the whole silhouette |
+| 12 | focal_point | contrast and hue contrast concentrated in one place (a gem, an emblem) |
+| 12 | silhouette | not just a circle / rect / diamond / triangle / U: tapers, flares, clips, ornaments |
+| 12 | read_64 | the edge separates from dark and from light backgrounds at 64 px |
+| 10 | detail_64 | readable value shapes at 64 px that survive from full size |
+| 10 | edges_canvas | crisp edges (no glow haze), 80–92% canvas use, no clipping |
+| 8 | color | one hue family + accent, healthy saturation |
+
+A collapsed fundamental (values, outline, 64 px read or detail) costs up to 10 extra points.
+Flat clip-art scores ~50–70 and premium symbols ~80–92; 100 is rare. Each issue comes with a
+fix that names the item / layer to change. Loop: `add_shapes` (with materials) →
+`apply_style {target: sprite, finish: "premium"}` → `critique_sprite` → fix the named items →
+`critique_sprite`, until ≥ 85 or only deliberate trade-offs remain (a coin *is* a circle).
 
 Building a premium symbol without a recipe:
 1. `add_sprite` 256×256; `set_light` (optional).

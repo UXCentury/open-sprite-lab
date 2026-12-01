@@ -589,12 +589,39 @@ fn critique_scores_and_suggests() {
     let flat = p.add_sprite("f", 128, 128);
     p.add_item(&flat, "", Shape::Rect { w: 40.0, h: 40.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#808080")), Transform::at(30.0, 30.0)).unwrap();
     let c = critique::critique(p.sprite(&flat).unwrap());
-    assert!(c.score < 60, "{c:?}");
+    assert!(c.score < 40, "{c:?}");
     assert!(c.issues.iter().any(|i| i.contains("flat values")) && c.issues.iter().any(|i| i.contains("canvas")));
     assert_eq!(c.issues.len(), c.suggestions.len());
-    // a premium recipe passes
-    let gem = recipes::run(&mut p, "premium_gem", None, &json!({"cut":"round"})).unwrap();
-    let c = critique::critique(p.sprite(&gem).unwrap());
-    assert!(c.score >= 85, "{c:?}");
-    assert!(critique::preview_png(p.sprite(&gem).unwrap()).unwrap().len() > 1000);
+    assert!(critique::preview_png(p.sprite(&flat).unwrap()).unwrap().len() > 500);
+}
+
+/// Pins the calibration: deliberately bad < flat old-style < premium, and 100 stays rare.
+#[test]
+fn critique_ordering_bad_flat_premium() {
+    let mut p = Project::new("t");
+    let score = |p: &Project, id: &str| critique::critique(p.sprite(id).unwrap());
+    // deliberately bad: one flat-filled blob, no outline, no light
+    let bad = p.add_sprite("bad", 256, 256);
+    let blob = p.add_item(&bad, "blob", Shape::Ellipse { rx: 90.0, ry: 80.0 }, Some(Style::filled("#7a6a9a")), Transform::at(128.0, 128.0)).unwrap();
+    let bad_c = score(&p, &bad);
+    // the fixes point at the offending item
+    assert!(bad_c.suggestions.iter().any(|s| s.contains(&blob)), "{:?}", bad_c.suggestions);
+    // flat old-style symbols: a metal-effect coin and plain score digits
+    let coin = p.add_sprite("old_coin", 256, 256);
+    let l = p.add_layer(&coin, "l").unwrap();
+    p.patch(&l, &json!({"effects":[{"type":"metal","preset":"gold","size":6}]})).unwrap();
+    p.add_item(&l, "coin", Shape::Coin { radius: 100.0, tilt: 0.0, thickness: None }, None, Transform::at(128.0, 128.0)).unwrap();
+    let digits = recipes::run(&mut p, "score_digits", None, &json!({"text":"WIN"})).unwrap();
+    let flat_scores = [score(&p, &coin).score, score(&p, &digits).score];
+    // premium
+    let mut prem = vec![];
+    for (r, params) in [("premium_gem", json!({"cut":"marquise","color":"#a040ff"})), ("premium_crown", json!({})), ("premium_letter", json!({"text":"WIN"}))] {
+        let sid = recipes::run(&mut p, r, None, &params).unwrap();
+        prem.push((r, score(&p, &sid).score));
+    }
+    let flat_max = *flat_scores.iter().max().unwrap();
+    let prem_min = prem.iter().map(|x| x.1).min().unwrap();
+    assert!(bad_c.score + 5 < *flat_scores.iter().min().unwrap(), "bad {} vs flat {flat_scores:?}", bad_c.score);
+    assert!(flat_max + 8 <= prem_min, "flat {flat_scores:?} vs premium {prem:?}");
+    assert!(prem.iter().all(|x| x.1 < 100), "100 should be rare: {prem:?}");
 }

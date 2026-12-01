@@ -187,5 +187,37 @@ recipe. The table lists each gap and where it now stands.
 | **Particle sheets** (glowing orbs with a cyan halo and a warm core, scattered by the hundred). | **Partly closed.** It works with `sparks` + two `glow`s + `sparkle`. There is no dedicated two-tone halo particle generator. |
 
 Proof: a treasure chest, a potion and a horseshoe were each built purely from MCP primitive
-calls plus `material` / `set_light` / `apply_style {finish}`, with no recipe code. They pass
-`critique_sprite` with no issues (score 100). The weak "before" sprites score 74–90.
+calls plus `material` / `set_light` / `apply_style {finish}`, with no recipe code.
+
+### Critique calibration (round 3)
+
+The first critique gave 100 to almost everything. It is now a weighted sum of continuous
+sub-scores with extra checks:
+- value hierarchy;
+- specular count and placement relative to the sprite's light;
+- outline consistency (ink within a few px of the whole silhouette edge);
+- focal point (luminance plus opponent-colour contrast, measured away from the outline);
+- silhouette IoU against plain primitives;
+- 64 px vs full-size detail.
+
+A collapsed fundamental costs up to 10 extra points.
+
+On the sample set:
+
+| group | scores |
+|---|---|
+| deliberately bad / flat old samples | cloud demo 50, metal-effect coin 62, plain score digits 68 |
+| premium recipes | 79–89 |
+| primitive-built proofs | chest 79, horseshoe 90, potion 91 |
+
+These scores sit flat ≥ 8 below premium, and a test pins that ordering.
+
+The horseshoe was rebuilt with a computed silhouette:
+- wide toe tapering to blunt calked heels, with a toe clip (silhouette IoU against a plain U fell from 0.82 to 0.61);
+- a recessed fuller with nail holes;
+- a chisel bevel on both edges.
+
+Known blind spot: the critique can't judge *quality of rendering* inside a good structure. The
+old painted cushion crown (blotchy brushwork, but a distinctive silhouette and a clear focal
+point) still scores 96. Painterly noise vs. clean form needs a texture-coherence measure,
+which is open.
