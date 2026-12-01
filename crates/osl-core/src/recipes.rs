@@ -20,7 +20,35 @@ pub const RECIPES: &[RecipeInfo] = &[
     RecipeInfo { name: "chain", about: "Sagging metal chain", params: "color, length, sag, link (px), angle, size" },
     RecipeInfo { name: "smoke_puff", about: "Soft painterly smoke/dust cloud", params: "color, size, seed" },
     RecipeInfo { name: "potion", about: "Round potion flask with liquid, cork and glass highlight", params: "color, size" },
+    RecipeInfo { name: "flame_sword", about: "Steel sword with gold guard, wrapped grip, gem pommel, wreathed in fire", params: "fire (color), gem (color), size" },
+    RecipeInfo { name: "slime", about: "Cute cel-shaded slime monster with rim light and big eyes", params: "color, size" },
+    RecipeInfo { name: "portal", about: "Glowing magic vortex portal with rings and sparks", params: "color, size" },
+    RecipeInfo { name: "impact", about: "Comic impact burst VFX with shockwave ring and shards (try make_frames on it)", params: "color, size" },
 ];
+
+/// Add items from a JSON array: {name?, shape, style? (merged onto the shape's default look), x, y, rotation?, scale?}.
+fn put(p: &mut Project, layer: &str, items: Value) -> R<Vec<String>> {
+    let mut ids = vec![];
+    for it in items.as_array().cloned().unwrap_or_default() {
+        let shape: Shape = serde_json::from_value(it["shape"].clone()).map_err(|e| e.to_string())?;
+        let mut style = serde_json::to_value(shape.default_style()).unwrap();
+        if let Some(s) = it.get("style") {
+            crate::ops::merge(&mut style, s);
+        }
+        let style: Style = serde_json::from_value(style).map_err(|e| e.to_string())?;
+        let g = |k: &str, d: f32| it.get(k).and_then(|v| v.as_f64()).map(|v| v as f32).unwrap_or(d);
+        let sc = g("scale", 1.0);
+        let t = Transform { x: g("x", 128.0), y: g("y", 128.0), rotation: g("rotation", 0.0), scale_x: sc, scale_y: sc };
+        ids.push(p.add_item(layer, it.get("name").and_then(|v| v.as_str()).unwrap_or(""), shape, Some(style), t)?);
+    }
+    Ok(ids)
+}
+
+fn layer(p: &mut Project, sid: &str, name: &str, props: Value) -> R<String> {
+    let l = p.add_layer(sid, name)?;
+    p.patch(&l, &props)?;
+    Ok(l)
+}
 
 fn f(p: &Value, k: &str, d: f32) -> f32 {
     p.get(k).and_then(|v| v.as_f64()).map(|v| v as f32).unwrap_or(d)
@@ -217,6 +245,91 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
             p.add_item(&top, "glint", sh(json!({"type":"stroke","points":[[-r*0.62,-r*0.1,0.6],[-r*0.5,-r*0.45,1.0],[-r*0.2,-r*0.7,0.5]],"width":r*0.14,"taper_start":0.3,"taper_end":0.5})),
                 Some(st(json!({"fill":"#ffffffd0"}))), Transform::at(w/2.0, h/2.0 + r*0.15))?;
             p.layer_mut(&glass)?.effects = vec![fx(json!({"type":"drop_shadow","color":"#00000055","dx":3.0*k,"dy":6.0*k,"blur":6.0*k}))];
+        }
+        "flame_sword" | "slime" | "portal" | "impact" => {
+            // designed on a 256 canvas, then scaled to the requested size
+            let design = 256u32;
+            {
+                let sp = p.sprite_mut(&sid)?;
+                sp.width = design;
+                sp.height = design;
+            }
+            match recipe {
+                "flame_sword" => {
+                    let fire = s(params, "fire", "#ff5a14").to_string();
+                    let back = layer(p, &sid, "fire_back", json!({"effects": [{"type":"glow","color": fire,"radius":18,"strength":1.0}]}))?;
+                    let blade = layer(p, &sid, "blade", json!({"effects": [{"type":"bevel","size":3,"strength":0.9},{"type":"rim_light","color":"#ffffff88","width":2},{"type":"outline","color":"#1a1420","width":3}]}))?;
+                    put(p, &blade, json!([
+                        {"name":"blade","shape":{"type":"path","closed":true,"points":[[-14,-80],[0,-108],[14,-80],[11,52],[-11,52]]},"style":{"fill":{"linear":{"from":[-12,0],"to":[12,0],"stops":[[0,"#f2f6fa"],[0.48,"#c3ced9"],[0.52,"#8b99a8"],[1,"#6c7a8a"]]}},"stroke":null,"wobble":0.6},"x":140,"y":112,"rotation":45},
+                        {"name":"guard","shape":{"type":"rect","w":64,"h":13,"radius":6},"style":{"fill":"#d4a531","stroke":null,"wobble":0.6},"x":102,"y":150,"rotation":45},
+                        {"name":"grip","shape":{"type":"rect","w":13,"h":46,"radius":5},"style":{"fill":"#5a2e1c","stroke":null},"x":82,"y":170,"rotation":45},
+                        {"name":"pommel","shape":{"type":"gem","radius":11,"sides":6,"seed":3},"style":{"fill": s(params,"gem","#ff3355"),"stroke":null},"x":63,"y":189}
+                    ]))?;
+                    let wraps = layer(p, &sid, "wraps", json!({"clip": true}))?;
+                    let mut strokes = vec![];
+                    for k in 0..4 {
+                        let (cx, cy) = (74.0 + k as f32 * 6.5, 178.0 - k as f32 * 6.5);
+                        strokes.push(json!({"name":"wrap","shape":{"type":"stroke","points":[[cx-9.0, cy-3.0, 1],[cx+3.0, cy+9.0, 1]],"width":3.2},"style":{"fill":"#2b130b"},"x":0,"y":0}));
+                    }
+                    put(p, &wraps, json!(strokes))?;
+                    let front = layer(p, &sid, "fire_front", json!({"opacity":0.92,"effects":[{"type":"glow","color": fire,"radius":8,"strength":0.8}]}))?;
+                    for (i, (t, h)) in [(0.1f32, 44.0f32), (0.3, 62.0), (0.5, 70.0), (0.7, 58.0), (0.88, 40.0)].iter().enumerate() {
+                        let (x, y) = (122.0 + t * 78.0, 152.0 - t * 78.0);
+                        let (tgt, fw, fh) = if i % 2 == 1 { (&back, 44.0, h * 1.25) } else { (&front, 34.0, *h) };
+                        put(p, tgt, json!([{"name":"flame","shape":{"type":"flame","w":fw,"h":fh,"tongues":4,"seed":i+1},"style":{"fill": fire,"wobble":0.6},"x":x,"y":y}]))?;
+                    }
+                }
+                "slime" => {
+                    let col = c(params, "color", "#7cc94a");
+                    let sh = layer(p, &sid, "shadow", json!({"opacity":0.35,"effects":[{"type":"blur","radius":4}]}))?;
+                    put(p, &sh, json!([{"shape":{"type":"ellipse","rx":84,"ry":16},"style":{"fill":"#1b1030","stroke":null},"x":128,"y":214}]))?;
+                    let ink = col.shade(-0.82);
+                    let body = layer(p, &sid, "body", json!({"effects":[{"type":"cel_shade","shadow": col.shade(-0.6).with_alpha(0.5),"amount":0.45},{"type":"rim_light","color": col.shade(0.7).with_alpha(0.67),"width":3,"angle":300},{"type":"outline","color": ink,"width":4}]}))?;
+                    put(p, &body, json!([
+                        {"name":"blob","shape":{"type":"path","smooth":true,"points":[[-88,40],[-80,-10],[-40,-60],[0,-80],[45,-62],[78,-15],[90,40],[60,58],[0,62],[-60,58]]},"style":{"fill":{"linear":{"from":[0,-80],"to":[0,60],"stops":[[0, col.shade(0.25)],[1, col.shade(-0.25)]]}},"stroke":null,"wobble":1.5},"x":128,"y":150},
+                        {"name":"drip","shape":{"type":"path","smooth":true,"points":[[-8,0],[8,0],[6,22],[0,30],[-6,22]]},"style":{"fill": col.shade(-0.25),"stroke":null},"x":80,"y":198}
+                    ]))?;
+                    let face = layer(p, &sid, "face", json!({}))?;
+                    put(p, &face, json!([
+                        {"name":"eyeL","shape":{"type":"ellipse","rx":17,"ry":21},"style":{"fill":"#ffffff","stroke":{"color": ink,"width":3},"wobble":0.8},"x":100,"y":130},
+                        {"name":"eyeR","shape":{"type":"ellipse","rx":15,"ry":19},"style":{"fill":"#ffffff","stroke":{"color": ink,"width":3},"wobble":0.8},"x":152,"y":126},
+                        {"name":"pupilL","shape":{"type":"ellipse","rx":8,"ry":10},"style":{"fill": ink,"stroke":null},"x":105,"y":134},
+                        {"name":"pupilR","shape":{"type":"ellipse","rx":7,"ry":9},"style":{"fill": ink,"stroke":null},"x":156,"y":130},
+                        {"name":"glintL","shape":{"type":"ellipse","rx":3,"ry":3},"style":{"fill":"#ffffff","stroke":null},"x":108,"y":129},
+                        {"name":"glintR","shape":{"type":"ellipse","rx":3,"ry":3},"style":{"fill":"#ffffff","stroke":null},"x":159,"y":125},
+                        {"name":"mouth","shape":{"type":"stroke","points":[[108,165,0.5],[126,176,1],[146,166,0.5]],"width":5,"taper_start":0.25,"taper_end":0.35},"style":{"fill": ink},"x":0,"y":0},
+                        {"name":"gloss","shape":{"type":"stroke","points":[[70,110,0.4],[82,90,1],[100,78,0.5]],"width":9,"taper_start":0.25,"taper_end":0.35},"style":{"fill":"#f4ffe0","opacity":0.9},"x":0,"y":0}
+                    ]))?;
+                }
+                "portal" => {
+                    let col = c(params, "color", "#7a3cff");
+                    let l = layer(p, &sid, "vortex", json!({"effects":[{"type":"glow","color": col.shade(0.2),"radius":14,"strength":1.2}]}))?;
+                    put(p, &l, json!([
+                        {"shape":{"type":"swirl","radius":92,"width":30,"arms":4,"turns":0.9},"style":{"fill": col}},
+                        {"shape":{"type":"swirl","radius":70,"width":18,"arms":3,"turns":1.1},"style":{"fill": col.shade(0.45),"opacity":0.9},"rotation":40},
+                        {"shape":{"type":"ring","radius":104,"thickness":7},"style":{"fill": col.shade(0.7)}},
+                        {"shape":{"type":"ring","radius":116,"thickness":5,"sweep":120,"start":200},"style":{"fill": col.shade(0.85)}},
+                        {"shape":{"type":"ring","radius":116,"thickness":5,"sweep":120,"start":20},"style":{"fill": col.shade(0.85)}},
+                        {"name":"core","shape":{"type":"ellipse","rx":16,"ry":16},"style":{"fill":"#ffffff","stroke":null,"texture":"soft"}}
+                    ]))?;
+                    let sp = layer(p, &sid, "sparks", json!({"effects":[{"type":"glow","color": col.shade(0.75),"radius":5}]}))?;
+                    put(p, &sp, json!([{"shape":{"type":"sparks","count":28,"rx":118,"ry":118,"size":8,"kind":"diamond","seed":7},"style":{"fill":"#ffffff"}}]))?;
+                    p.sprite_mut(&sid)?.tags.push("vfx".into());
+                }
+                _ => {
+                    let col = c(params, "color", "#ffd23f");
+                    let l = layer(p, &sid, "burst", json!({"effects":[{"type":"glow","color": col.shade(-0.1),"radius":10}]}))?;
+                    put(p, &l, json!([
+                        {"name":"ring","shape":{"type":"ring","radius":40,"thickness":10},"style":{"fill": col.shade(0.7)}},
+                        {"name":"burst","shape":{"type":"burst","radius":70,"spikes":12},"style":{"fill": col,"stroke":{"color": col.shade(-0.75),"width":3}}},
+                        {"name":"shards","shape":{"type":"sparks","count":18,"rx":90,"ry":90,"size":12,"kind":"shard"},"style":{"fill": col.shade(-0.2)}}
+                    ]))?;
+                    p.sprite_mut(&sid)?.tags.push("vfx".into());
+                }
+            }
+            if size != design {
+                p.resize_sprite(&sid, size, size, true)?;
+            }
         }
         other => {
             let names: Vec<&str> = RECIPES.iter().map(|r| r.name).collect();

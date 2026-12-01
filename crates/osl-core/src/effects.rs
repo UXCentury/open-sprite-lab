@@ -1,6 +1,30 @@
 //! Layer effects on a float premultiplied RGBA buffer.
 
 use crate::geom::hash01;
+use std::f32::consts::PI;
+
+pub fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Sample `[(t, color)]` stops at `t` → straight RGBA 0..1.
+pub fn sample_stops(stops: &[(f32, Color)], t: f32) -> [f32; 4] {
+    let t = t.clamp(0.0, 1.0);
+    let first = stops[0];
+    if t <= first.0 {
+        return first.1.f32();
+    }
+    for w in stops.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if t <= b.0 {
+            let k = if b.0 > a.0 { (t - a.0) / (b.0 - a.0) } else { 0.0 };
+            let (ca, cb) = (a.1.f32(), b.1.f32());
+            return [0, 1, 2, 3].map(|i| ca[i] + (cb[i] - ca[i]) * k);
+        }
+    }
+    stops[stops.len() - 1].1.f32()
+}
 use crate::model::{Color, Effect};
 
 pub struct Buf {
@@ -206,7 +230,7 @@ fn facing(alpha: &[f32], w: usize, h: usize, size: f32, angle_deg: f32) -> Vec<f
     out
 }
 
-fn value_noise2(x: f32, y: f32, seed: u32) -> f32 {
+pub fn value_noise2(x: f32, y: f32, seed: u32) -> f32 {
     let (xi, yi) = (x.floor(), y.floor());
     let (fx, fy) = (x - xi, y - yi);
     let (xi, yi) = (xi as i32, yi as i32);
@@ -376,6 +400,78 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 }
             }
             buf.atop(*color, &cov);
+        }
+        Effect::CelShade { shadow, highlight, angle, amount, softness } => {
+            let a = buf.alpha();
+            let inside: Vec<bool> = a.iter().map(|&v| v >= 0.5).collect();
+            let n = inside.iter().filter(|b| **b).count();
+            if n == 0 {
+                return;
+            }
+            // centroid + radius estimate give a planar light split across the whole form,
+            // the blurred-silhouette slope bends it around the edges like real volume
+            let (mut cx, mut cy) = (0.0f32, 0.0f32);
+            for y in 0..h {
+                for x in 0..w {
+                    if inside[y * w + x] {
+                        cx += x as f32;
+                        cy += y as f32;
+                    }
+                }
+            }
+            cx /= n as f32;
+            cy /= n as f32;
+            let extent = (n as f32 / PI).sqrt().max(1.0);
+            let f = facing(&a, w, h, extent * 0.45, *angle);
+            let ang = angle.to_radians();
+            let (lx, ly) = (ang.cos(), -ang.sin());
+            let thr = (0.5 - amount.clamp(0.0, 1.0)) * 1.2;
+            let soft = softness.max(0.005);
+            let mut sh = vec![0.0; a.len()];
+            let mut hl = vec![0.0; a.len()];
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    if a[i] <= 0.0 {
+                        continue;
+                    }
+                    let proj = ((x as f32 - cx) * lx + (y as f32 - cy) * ly) / extent;
+                    let lit = f[i] * 0.9 + proj * 0.7;
+                    sh[i] = smoothstep(thr + soft, thr - soft, lit);
+                    hl[i] = smoothstep(0.85 - soft, 0.85 + soft, lit);
+                }
+            }
+            buf.atop(*shadow, &sh);
+            buf.atop(*highlight, &hl);
+        }
+        Effect::RimLight { color, width, angle } => {
+            let a = buf.alpha();
+            let outside: Vec<bool> = a.iter().map(|&v| v < 0.5).collect();
+            if !outside.iter().any(|b| !*b) {
+                return;
+            }
+            let d = distance_to(&outside, w, h);
+            let wpx = width * scale;
+            let f = facing(&a, w, h, (wpx * 2.0).max(2.0), *angle);
+            let cov: Vec<f32> = d.iter().zip(&f).map(|(d, f)| (wpx - d + 0.5).clamp(0.0, 1.0) * (f * 2.5).clamp(0.0, 1.0)).collect();
+            buf.atop(*color, &cov);
+        }
+        Effect::GradientMap { stops, opacity } => {
+            if stops.is_empty() {
+                return;
+            }
+            for p in buf.px.iter_mut() {
+                if p[3] <= 0.0 {
+                    continue;
+                }
+                let a = p[3];
+                let l = (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) / a;
+                let c = sample_stops(stops, l);
+                let k = opacity.clamp(0.0, 1.0);
+                for ch in 0..3 {
+                    p[ch] = (p[ch] / a * (1.0 - k) + c[ch] * k) * a;
+                }
+            }
         }
         Effect::ColorAdjust { hue, saturation, brightness, contrast } => {
             for p in buf.px.iter_mut() {

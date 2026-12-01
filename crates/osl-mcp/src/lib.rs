@@ -72,9 +72,9 @@ impl Server {
     }
 
     pub fn tools() -> Value {
-        let shape_desc = "Shape object with a \"type\": rect{w,h,radius?,chamfer?} | ellipse{rx,ry} | polygon{sides,radius,inner_radius?} | path{points:[[x,y]],closed?,smooth?} | stroke{points:[[x,y,pressure]],width,taper_start?,taper_end?} | bone{length,thickness,knob?} | chain{points,link_length,link_width,thickness,smooth?} | slash{length,width,count?,spacing?,curve?} | frame{w,h,thickness,chamfer?,ornaments?} | gem{radius,sides?,irregularity?,aspect?,seed?} | cloud{w,h,lumps?,seed?} | sparks{count,rx,ry,size,kind?:diamond|dot|shard,seed?} | text{text,size,weight?,spacing?} | image{path,w,h}. Coordinates are local to the item's transform (shapes are centered on 0,0).";
-        let style_desc = "Style: {fill: \"#rrggbb[aa]\" | {linear:{from:[x,y],to:[x,y],stops:[[0,\"#c\"],[1,\"#c\"]]}} | {radial:{center:[x,y],radius,stops}} | null, stroke: {color,width} | null (outside ink outline), wobble: px of hand-drawn jitter (0 = clean, 1-3 = hand-inked), seed, opacity, details: bool (generator shading)}. Omit style to get the shape's art-directed default look.";
-        let effect_desc = "Effect objects with \"type\": outline{color,width} | glow{color,radius,strength?} | inner_glow{color,radius,strength?} | drop_shadow{color,dx,dy,blur?} | bevel{size,angle?=120,strength?,highlight?,shadow?} | color_overlay{paint,mode?:normal|multiply|screen|overlay|add|soft_light,opacity?} (paint in sprite coords) | noise{amount,scale?,seed?} | hatch{color?,spacing?,angle?,coverage?} | color_adjust{hue?,saturation?,brightness?,contrast?} | blur{radius} | pixelate{size,colors?}. Applied in order.";
+        let shape_desc = "Shape object with a \"type\": rect{w,h,radius?,chamfer?} | ellipse{rx,ry} | polygon{sides,radius,inner_radius?} | path{points:[[x,y]],closed?,smooth?} | stroke{points:[[x,y,pressure]],width,taper_start?,taper_end?} | bone{length,thickness,knob?} | chain{points,link_length,link_width,thickness,smooth?} | slash{length,width,count?,spacing?,curve?} | frame{w,h,thickness,chamfer?,ornaments?} | gem{radius,sides?,irregularity?,aspect?,seed?} | cloud{w,h,lumps?,seed?} | sparks{count,rx,ry,size,kind?:diamond|dot|shard,seed?} | text{text,size,weight?,spacing?} | flame{w,h,tongues?,seed?} (base at origin, grows up) | lightning{length,width,branches?,seed?} | burst{radius,inner_radius?,spikes?,seed?} | ring{radius,thickness,sweep?=360,start?} | swirl{radius,width,arms?,turns?} | leaf{length,width,curve?,vein?} | image{path,w,h}. Coordinates are local to the item's transform (shapes are centered on 0,0).";
+        let style_desc = "Style: {fill: \"#rrggbb[aa]\" | {linear:{from:[x,y],to:[x,y],stops:[[0,\"#c\"],[1,\"#c\"]]}} | {radial:{center:[x,y],radius,stops}} | null, stroke: {color,width} | null (outside ink outline), wobble: px of hand-drawn jitter (0 = clean, 1-3 = hand-inked), seed, opacity, details: bool (generator shading), texture: \"\"|pencil|chalk|charcoal|soft|marker|watercolor (traditional media look), erase: bool (cut a hole in the layer)}. Omit style to get the shape's art-directed default look.";
+        let effect_desc = "Effect objects with \"type\": outline{color,width} | glow{color,radius,strength?} | inner_glow{color,radius,strength?} | drop_shadow{color,dx,dy,blur?} | bevel{size,angle?=120,strength?,highlight?,shadow?} | color_overlay{paint,mode?:normal|multiply|screen|overlay|add|soft_light,opacity?} (paint in sprite coords) | noise{amount,scale?,seed?} | hatch{color?,spacing?,angle?,coverage?} | color_adjust{hue?,saturation?,brightness?,contrast?} | cel_shade{shadow?,highlight?,angle?,amount?,softness?} (toon shading) | rim_light{color,width,angle?} | gradient_map{stops} (recolor by brightness: draw grays, map to fire) | blur{radius} | pixelate{size,colors?}. Applied in order.";
         let transform = json!({"type":"object","description":"{x,y,rotation (deg, clockwise),scale_x,scale_y}. You can also pass x, y, rotation, scale at the top level.","properties":{"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale_x":{"type":"number"},"scale_y":{"type":"number"}}});
         json!([
             {"name":"get_guide","description":"Read this first: how OpenSpriteLab works, every shape/effect/recipe, and a good workflow for drawing game sprites.","inputSchema":{"type":"object","properties":{}}},
@@ -84,10 +84,10 @@ impl Server {
             {"name":"get_project","description":"Compact tree: sprites → layers (with effect names) → items (id, type, position).","inputSchema":{"type":"object","properties":{}}},
             {"name":"get_node","description":"Full JSON of a sprite, layer or item, including every parameter you can patch.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
             {"name":"add_sprite","description":"Add a sprite canvas (one game asset / one animation frame). Transparent by default.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"background":{"type":"string","description":"Hex color; omit for transparent"},"pivot":{"type":"array","items":{"type":"number"},"description":"[x,y] px, exported to the atlas"},"tags":{"type":"array","items":{"type":"string"}}},"required":["name","width","height"]}},
-            {"name":"add_layer","description":format!("Add a layer on top of a sprite. {effect_desc}"),"inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"name":{"type":"string"},"blend":{"type":"string","enum":["normal","multiply","screen","overlay","add","darken","lighten","color_dodge"]},"opacity":{"type":"number"},"effects":{"type":"array","items":{"type":"object"}}},"required":["sprite"]}},
+            {"name":"add_layer","description":format!("Add a layer on top of a sprite. clip=true makes it a clipping mask (only paints inside the layer below: shading, patterns, highlights). {effect_desc}"),"inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"name":{"type":"string"},"clip":{"type":"boolean"},"blend":{"type":"string","enum":["normal","multiply","screen","overlay","add","darken","lighten","color_dodge"]},"opacity":{"type":"number"},"effects":{"type":"array","items":{"type":"object"}}},"required":["sprite"]}},
             {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc}"),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
             {"name":"add_shapes","description":"Batch version of add_shape: `items` is an array of {name?, shape, style?, transform? | x,y,rotation,scale}. Returns the new ids in order.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}},"required":["target","items"]}},
-            {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
+            {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"texture":{"type":"string","enum":["","pencil","chalk","charcoal","soft","marker","watercolor"]},"erase":{"type":"boolean","description":"eraser stroke"},"opacity":{"type":"number"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
             {"name":"update_node","description":"Change any parameter of a sprite, layer or item with a JSON merge patch, e.g. {\"transform\":{\"rotation\":30}}, {\"shape\":{\"count\":4}}, {\"style\":{\"fill\":\"#ff0\",\"wobble\":2}}, {\"opacity\":0.5,\"blend\":\"add\"}. null clears an optional value (\"stroke\": null). Arrays replace.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"patch":{"type":"object"}},"required":["id","patch"]}},
             {"name":"set_effects","description":format!("Replace a layer's effect stack. {effect_desc}"),"inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"effects":{"type":"array","items":{"type":"object"}}},"required":["layer","effects"]}},
             {"name":"delete_node","description":"Delete a sprite, layer or item.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
@@ -95,11 +95,12 @@ impl Server {
             {"name":"duplicate_node","description":"Duplicate a sprite, layer or item (items offset by dx, dy).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"dx":{"type":"number"},"dy":{"type":"number"}},"required":["id"]}},
             {"name":"apply_recipe","description":format!("Build a complete sprite in one call, from ordinary editable layers/shapes/effects. Recipes: {}. Creates a new sprite unless `sprite` is given.", osl_core::recipes::RECIPES.iter().map(|r| format!("{} ({}; params: {})", r.name, r.about, r.params)).collect::<Vec<_>>().join("; ")),"inputSchema":{"type":"object","properties":{"recipe":{"type":"string","enum": osl_core::recipes::RECIPES.iter().map(|r| r.name).collect::<Vec<_>>()},"sprite":{"type":"string"},"params":{"type":"object"}},"required":["recipe"]}},
             {"name":"make_frames","description":"Turn a sprite into an animation: `count` copies named <name>_01.. . boil=true redraws the hand-drawn lines each frame (lively line boil). tracks animate any numeric field of nodes inside the sprite: [{node:\"item_3\", field:\"transform.rotation\", from:0, to:90}, {node:\"layer_2\", field:\"opacity\", from:1, to:0}]. ease: linear|in|out|in_out|back_out. The atlas groups frames into animations.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"count":{"type":"integer"},"boil":{"type":"boolean"},"tracks":{"type":"array","items":{"type":"object"}},"ease":{"type":"string"}},"required":["sprite","count"]}},
-            {"name":"render","description":"Render a sprite and look at it (PNG, transparency shown as a checkerboard). Always check your work with this.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"scale":{"type":"number","description":"default fits ~512px"},"checker":{"type":"boolean"}},"required":["sprite"]}},
+            {"name":"render","description":"Render a sprite and look at it (PNG, transparency shown as a checkerboard). Always check your work with this. grid=true overlays a labelled coordinate grid in sprite pixels; highlight=[item ids] draws their bounding boxes (and returns the bounds) so you can position precisely.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"scale":{"type":"number","description":"default fits ~512px"},"checker":{"type":"boolean"},"grid":{"type":"boolean"},"highlight":{"type":"array","items":{"type":"string"}}},"required":["sprite"]}},
             {"name":"render_sheet","description":"Render several sprites (default: all) side by side, to review a set or an animation.","inputSchema":{"type":"object","properties":{"sprites":{"type":"array","items":{"type":"string"}},"cell":{"type":"integer","description":"cell size px, default 160"}}}},
             {"name":"export_png","description":"Export a sprite as a transparent PNG.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"path":{"type":"string"},"scale":{"type":"number"}},"required":["sprite","path"]}},
             {"name":"export_atlas","description":"Pack sprites into a texture atlas PNG + TexturePacker-style JSON (Phaser, PixiJS, Godot, Unity importers; frames named <anim>_NN become `animations`).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"PNG path; the .json is written next to it"},"sprites":{"type":"array","items":{"type":"string"}},"scale":{"type":"number"},"padding":{"type":"integer"},"trim":{"type":"boolean"},"power_of_two":{"type":"boolean"},"extrude":{"type":"integer"}},"required":["path"]}},
             {"name":"import_image","description":"Place a PNG (reference, texture, or art from another tool) as an item.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"path":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["target","path"]}},
+            {"name":"resize_sprite","description":"Change a sprite's canvas size. scale_content=true (default) scales the whole design with it (item positions/sizes, ink, effect radii): use it for @2x/@0.5x exports or to fit a target size.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"scale_content":{"type":"boolean"}},"required":["sprite","width","height"]}},
             {"name":"undo","description":"Undo the last change.","inputSchema":{"type":"object","properties":{}}},
             {"name":"redo","description":"Redo.","inputSchema":{"type":"object","properties":{}}}
         ])
@@ -169,7 +170,7 @@ impl Server {
             "add_layer" => {
                 let id = p.add_layer(req("sprite")?, st("name").unwrap_or(""))?;
                 let mut patch = json!({});
-                for k in ["blend", "opacity", "effects"] {
+                for k in ["blend", "opacity", "effects", "clip"] {
                     if let Some(v) = a.get(k) {
                         patch[k] = v.clone();
                     }
@@ -211,6 +212,11 @@ impl Server {
                 };
                 let mut style = Style::filled(st("color").unwrap_or("#1b1b22"));
                 style.wobble = num("wobble").unwrap_or(0.0);
+                style.texture = st("texture").unwrap_or("").to_string();
+                style.erase = a.get("erase").and_then(|v| v.as_bool()).unwrap_or(false);
+                if let Some(o) = num("opacity") {
+                    style.opacity = o;
+                }
                 if let Some(o) = a.get("outline") {
                     style.stroke = Some(serde_json::from_value(o.clone()).map_err(|e| format!("outline: {e}"))?);
                 }
@@ -259,8 +265,15 @@ impl Server {
             "render" => {
                 let s = p.sprite(req("sprite")?)?;
                 let scale = num("scale").unwrap_or_else(|| fit_scale(s, 512.0));
-                let png = render::render_preview_png(s, scale, a.get("checker").and_then(|v| v.as_bool()).unwrap_or(true))?;
-                Ok(Out::Image { png, note: format!("{} ({}x{} px, shown at {:.2}x)", s.name, s.width, s.height, scale) })
+                let hl: Vec<String> = a.get("highlight").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                let grid = a.get("grid").and_then(|v| v.as_bool()).unwrap_or(false);
+                let png = render::render_annotated_png(s, scale, a.get("checker").and_then(|v| v.as_bool()).unwrap_or(true), grid, &hl)?;
+                let bounds: Vec<Value> = hl.iter().filter_map(|id| p.item(id).ok().and_then(|i| render::item_bounds(i).map(|b| json!({"id": id, "bounds": [b[0].round(), b[1].round(), b[2].round(), b[3].round()]})))).collect();
+                let mut note = format!("{} ({}x{} px, shown at {:.2}x)", s.name, s.width, s.height, scale);
+                if !bounds.is_empty() {
+                    note.push_str(&format!(" highlighted: {}", serde_json::to_string(&bounds).unwrap()));
+                }
+                Ok(Out::Image { png, note })
             }
             "render_sheet" => {
                 let ids: Vec<String> = match a.get("sprites").and_then(|v| v.as_array()) {
@@ -302,6 +315,11 @@ impl Server {
                 let abs = std::fs::canonicalize(path).map(|p| p.to_string_lossy().to_string()).unwrap_or(path.to_string());
                 let id = p.add_item(req("target")?, "image", Shape::Image { path: abs, w, h }, None, Transform::at(num("x").unwrap_or(w / 2.0), num("y").unwrap_or(h / 2.0)))?;
                 Ok(Out::Json(json!({"id": id})))
+            }
+            "resize_sprite" => {
+                let id = req("sprite")?;
+                p.resize_sprite(id, num("width").unwrap_or(256.0) as u32, num("height").unwrap_or(256.0) as u32, a.get("scale_content").and_then(|v| v.as_bool()).unwrap_or(true))?;
+                Ok(Out::Text("resized".into()))
             }
             "undo" => Ok(Out::Text(if self.history.undo(&mut self.project) { "undone" } else { "nothing to undo" }.into())),
             "redo" => Ok(Out::Text(if self.history.redo(&mut self.project) { "redone" } else { "nothing to redo" }.into())),

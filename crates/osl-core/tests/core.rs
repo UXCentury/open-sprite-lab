@@ -39,6 +39,13 @@ fn every_shape_renders_pixels() {
         json!({"type":"cloud","w":60,"h":36}),
         json!({"type":"sparks","count":12,"rx":25,"ry":25,"size":6}),
         json!({"type":"text","text":"42:X","size":20}),
+        json!({"type":"flame","w":40,"h":60}),
+        json!({"type":"lightning","length":70,"width":8}),
+        json!({"type":"burst","radius":30}),
+        json!({"type":"ring","radius":25,"thickness":5}),
+        json!({"type":"ring","radius":25,"thickness":8,"sweep":200}),
+        json!({"type":"swirl","radius":35,"width":10}),
+        json!({"type":"leaf","length":60,"width":20,"curve":0.3}),
     ];
     for s in shapes {
         let mut p = Project::new("t");
@@ -104,4 +111,63 @@ fn undo_redo() {
     assert!(p.sprites.is_empty());
     assert!(h.redo(&mut p));
     assert_eq!(p.sprites.len(), 1);
+}
+
+#[test]
+fn clip_mask_and_eraser() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 64, 64);
+    let base = p.add_layer(&sid, "base").unwrap();
+    p.add_item(&base, "", Shape::Rect { w: 20.0, h: 20.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#fff")), Transform::at(32.0, 32.0)).unwrap();
+    // eraser punches a hole in the middle of the base
+    let mut er = Style::filled("#000");
+    er.erase = true;
+    p.add_item(&base, "", Shape::Ellipse { rx: 3.0, ry: 3.0 }, Some(er), Transform::at(32.0, 32.0)).unwrap();
+    // a clipped full-canvas paint only shows inside the base
+    let top = p.add_layer(&sid, "top").unwrap();
+    p.patch(&top, &json!({"clip": true})).unwrap();
+    p.add_item(&top, "", Shape::Rect { w: 64.0, h: 64.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#f00")), Transform::at(32.0, 32.0)).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(alpha_at(&pm, 32, 32), 0, "erased");
+    assert_eq!(alpha_at(&pm, 5, 5), 0, "clipped outside the base");
+    let i = ((26 * 64 + 26) * 4) as usize;
+    assert_eq!(&pm.data()[i..i + 4], &[255, 0, 0, 255], "clip layer paints inside");
+}
+
+#[test]
+fn textures_and_new_effects_render() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 96, 96);
+    let l = p.add_layer(&sid, "").unwrap();
+    for tex in ["pencil", "chalk", "charcoal", "soft", "marker", "watercolor"] {
+        let mut st = Style::filled("#336");
+        st.texture = tex.into();
+        p.add_item(&l, "", Shape::Ellipse { rx: 20.0, ry: 20.0 }, Some(st), Transform::at(48.0, 48.0)).unwrap();
+    }
+    p.patch(&l, &json!({"effects":[{"type":"cel_shade"},{"type":"rim_light","color":"#fff","width":2},{"type":"gradient_map","stops":[[0,"#000"],[1,"#f80"]]}]})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert!(render::alpha_bounds(&pm).is_some());
+    assert!(pm.data().chunks(4).all(|c| c[0] <= c[3] && c[1] <= c[3] && c[2] <= c[3]), "premultiplied invariant");
+}
+
+#[test]
+fn resize_scales_the_design() {
+    let mut p = Project::new("t");
+    let sid = recipes::run(&mut p, "slime", None, &json!({})).unwrap();
+    let a = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    p.resize_sprite(&sid, 512, 512, true).unwrap();
+    let b = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let (_, _, aw, ah) = render::alpha_bounds(&a).unwrap();
+    let (_, _, bw, bh) = render::alpha_bounds(&b).unwrap();
+    assert!((bw as f32 / aw as f32 - 2.0).abs() < 0.1 && (bh as f32 / ah as f32 - 2.0).abs() < 0.1, "{aw}x{ah} -> {bw}x{bh}");
+}
+
+#[test]
+fn annotated_preview_has_grid() {
+    let mut p = Project::new("t");
+    let sid = recipes::run(&mut p, "impact", None, &json!({})).unwrap();
+    let s = p.sprite(&sid).unwrap();
+    let id = s.layers[0].items[1].id.clone();
+    let png = render::render_annotated_png(s, 1.0, true, true, &[id]).unwrap();
+    assert!(png.len() > 1000);
 }

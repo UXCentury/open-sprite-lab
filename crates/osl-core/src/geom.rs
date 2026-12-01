@@ -381,8 +381,189 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
             let lines = font::layout(text, *size, *spacing);
             vec![Prim::line(lines, size * weight, false)]
         }
+        Shape::Flame { w, h, tongues, seed: s } => flame(*w, *h, *tongues, s.wrapping_add(seed)),
+        Shape::Lightning { length, width, branches, seed: s } => lightning(*length, *width, *branches, s.wrapping_add(seed)),
+        Shape::Burst { radius, inner_radius, spikes, seed: s } => burst(*radius, inner_radius.unwrap_or(radius * 0.58), *spikes, s.wrapping_add(seed)),
+        Shape::Ring { radius, thickness, sweep, start } => ring(*radius, *thickness, *sweep, *start),
+        Shape::Swirl { radius, width, arms, turns } => swirl(*radius, *width, *arms, *turns),
+        Shape::Leaf { length, width, curve, vein } => leaf(*length, *width, *curve, *vein),
         Shape::Image { .. } => vec![],
     }
+}
+
+// ---------------------------------------------------------------- VFX + nature generators
+
+/// One flame tongue: center line from the base (0,0) upward, with widths.
+fn tongue(base: P, h: f32, r: f32, lean: f32, sway: f32, phase: f32) -> (Vec<P>, Vec<f32>) {
+    let n = 36;
+    let mut c = Vec::with_capacity(n + 1);
+    let mut w = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        let s = i as f32 / n as f32;
+        let x = base[0] + lean * s * s * h * 0.35 + sway * (s * PI * 1.6 + phase).sin() * s * h * 0.12;
+        let y = base[1] - s * h;
+        c.push([x, y]);
+        let k = 0.2;
+        let prof = if s < k { (1.0 - ((k - s) / k).powi(2)).max(0.0).sqrt() } else { ((1.0 - s) / (1.0 - k)).powf(1.15) };
+        w.push(2.0 * r * prof.max(0.0));
+    }
+    (c, w)
+}
+
+fn flame(w: f32, h: f32, tongues: u32, seed: u32) -> Vec<Prim> {
+    let mut rng = Rng::new(seed ^ 0xf1a3);
+    let mut specs = vec![([0.0f32, 0.0f32], h, w * 0.3, rng.range(-0.15, 0.15), rng.range(0.6, 1.0), rng.f() * TAU)];
+    for k in 1..tongues.max(1) {
+        let side = if k % 2 == 1 { -1.0 } else { 1.0 };
+        let j = ((k + 1) / 2) as f32;
+        let x = side * w * (0.1 + 0.11 * j) * rng.range(0.8, 1.15);
+        let th = h * rng.range(0.42, 0.78) / (1.0 + 0.25 * (j - 1.0));
+        specs.push(([x, -h * 0.02], th, w * rng.range(0.15, 0.22), side * rng.range(0.25, 0.6), rng.range(0.5, 1.2), rng.f() * TAU));
+    }
+    let mut outer = vec![];
+    let mut mid = vec![];
+    let mut core = vec![];
+    for (b, th, r, lean, sway, ph) in &specs {
+        let (c, wd) = tongue(*b, *th, *r, *lean, *sway, *ph);
+        outer.push(oriented(ribbon(&c, &wd, false), true));
+        let (c2, w2) = tongue([b[0], b[1] - th * 0.02], th * 0.72, r * 0.62, *lean, *sway, *ph);
+        mid.push(oriented(ribbon(&c2, &w2, false), true));
+        let (c3, w3) = tongue([b[0], b[1] - th * 0.03], th * 0.42, r * 0.34, lean * 0.5, *sway, *ph);
+        core.push(oriented(ribbon(&c3, &w3, false), true));
+    }
+    vec![Prim::fill(outer), Prim::detail(mid, 0.42), Prim::detail(core, 0.88)]
+}
+
+fn jag(a: P, b: P, levels: u32, amp: f32, rng: &mut Rng) -> Vec<P> {
+    let mut pts = vec![a, b];
+    let mut amp = amp;
+    for _ in 0..levels {
+        let mut next = vec![pts[0]];
+        for wv in pts.windows(2) {
+            let m = lerp(wv[0], wv[1], rng.range(0.35, 0.65));
+            let n = perp(norm(sub(wv[1], wv[0])));
+            next.push(add(m, mul(n, rng.range(-amp, amp))));
+            next.push(wv[1]);
+        }
+        pts = next;
+        amp *= 0.5;
+    }
+    pts
+}
+
+fn taper_widths(pts: &[P], width: f32, ts: f32, te: f32) -> Vec<f32> {
+    let (acc, total) = polyline_lengths(pts);
+    acc.iter().map(|s| width * taper_profile(if total > 0.0 { s / total } else { 0.0 }, ts, te)).collect()
+}
+
+fn lightning(length: f32, width: f32, branches: u32, seed: u32) -> Vec<Prim> {
+    let mut rng = Rng::new(seed ^ 0x11e7);
+    let main = jag([0.0, -length / 2.0], [rng.range(-0.1, 0.1) * length, length / 2.0], 5, length * 0.16, &mut rng);
+    let mut bolts = vec![(main.clone(), width)];
+    for _ in 0..branches {
+        let i = (rng.range(0.15, 0.7) * main.len() as f32) as usize;
+        let a = main[i.min(main.len() - 1)];
+        let side = if rng.f() < 0.5 { -1.0 } else { 1.0 };
+        let ang = (90.0f32 + side * rng.range(25.0, 55.0)).to_radians();
+        let l = length * rng.range(0.18, 0.38);
+        let b = add(a, [ang.cos() * l, ang.sin() * l]);
+        bolts.push((jag(a, b, 4, l * 0.2, &mut rng), width * rng.range(0.4, 0.6)));
+    }
+    let mut outer = vec![];
+    let mut core = vec![];
+    for (pts, w) in &bolts {
+        let wd = taper_widths(pts, *w, 0.15, 0.6);
+        outer.push(oriented(ribbon(pts, &wd, true), true));
+        let wc: Vec<f32> = wd.iter().map(|v| v * 0.4).collect();
+        core.push(oriented(ribbon(pts, &wc, true), true));
+    }
+    vec![Prim::fill(outer), Prim::detail(core, 0.9)]
+}
+
+fn burst(r: f32, ir: f32, spikes: u32, seed: u32) -> Vec<Prim> {
+    let mut rng = Rng::new(seed ^ 0xb057);
+    let n = spikes.max(4) as usize;
+    let mut pts = vec![];
+    let mut inner = vec![];
+    for i in 0..n * 2 {
+        let a = -PI / 2.0 + (i as f32 + rng.range(-0.25, 0.25)) / (n * 2) as f32 * TAU;
+        let rr = if i % 2 == 0 { r * rng.range(0.72, 1.0) } else { ir * rng.range(0.88, 1.08) };
+        pts.push([a.cos() * rr, a.sin() * rr]);
+        let ri = if i % 2 == 0 { rr * 0.62 } else { rr * 0.6 };
+        inner.push([a.cos() * ri, a.sin() * ri]);
+    }
+    vec![Prim::fill(vec![oriented(pts, true)]), Prim::detail(vec![oriented(inner, true)], 0.5)]
+}
+
+fn ring(r: f32, t: f32, sweep: f32, start: f32) -> Vec<Prim> {
+    if sweep >= 359.9 {
+        let outer = oriented(ellipse(0.0, 0.0, r + t / 2.0, r + t / 2.0), true);
+        let inner = oriented(ellipse(0.0, 0.0, (r - t / 2.0).max(0.5), (r - t / 2.0).max(0.5)), false);
+        let hl = arc(0.0, 0.0, r - t * 0.12, PI * 1.05, PI * 1.6, 24);
+        return vec![Prim::fill(vec![outer, inner]), Prim::line(vec![hl], (t * 0.22).max(0.8), false).into_detail(0.55)];
+    }
+    let a0 = start.to_radians();
+    let a1 = (start + sweep).to_radians();
+    let c = arc(0.0, 0.0, r, a0, a1, ((sweep / 4.0) as usize).clamp(8, 120));
+    let wd = taper_widths(&c, t, 0.5, 0.5);
+    let wc: Vec<f32> = wd.iter().map(|v| v * 0.35).collect();
+    vec![Prim::fill(vec![ribbon(&c, &wd, false)]), Prim::detail(vec![ribbon(&c, &wc, false)], 0.75)]
+}
+
+fn swirl(r: f32, width: f32, arms: u32, turns: f32) -> Vec<Prim> {
+    let arms = arms.max(1);
+    let mut outer = vec![];
+    let mut core = vec![];
+    for k in 0..arms {
+        let a0 = k as f32 / arms as f32 * TAU;
+        let n = 64;
+        let mut c = vec![];
+        let mut w = vec![];
+        for i in 0..=n {
+            let t = i as f32 / n as f32;
+            let rr = r * (0.1 + 0.9 * t);
+            let a = a0 + turns * TAU * t;
+            c.push([a.cos() * rr, a.sin() * rr]);
+            w.push(width * (PI * t).sin().max(0.0).powf(0.7) * (0.35 + 0.65 * t));
+        }
+        outer.push(oriented(ribbon(&c, &w, false), true));
+        let wc: Vec<f32> = w.iter().map(|v| v * 0.35).collect();
+        core.push(oriented(ribbon(&c, &wc, false), true));
+    }
+    vec![Prim::fill(outer), Prim::detail(core, 0.6)]
+}
+
+fn leaf(length: f32, width: f32, curve: f32, vein: bool) -> Vec<Prim> {
+    let n = 40;
+    let mut c = vec![];
+    let mut w = vec![];
+    for i in 0..=n {
+        let t = i as f32 / n as f32;
+        c.push([-length / 2.0 + length * t, -curve * length * 0.25 * (PI * t).sin()]);
+        w.push(width * (PI * t.powf(0.8)).sin().max(0.0).powf(0.9));
+    }
+    let mut prims = vec![Prim::fill(vec![oriented(ribbon(&c, &w, false), true)])];
+    // lit upper half
+    let up: Vec<P> = c.iter().zip(&w).map(|(p, wv)| [p[0], p[1] - wv * 0.22]).collect();
+    let wu: Vec<f32> = w.iter().map(|v| v * 0.42).collect();
+    prims.push(Prim::detail(vec![ribbon(&up, &wu, false)], 0.18));
+    if vein {
+        let v: Vec<P> = c[2..n - 3].to_vec();
+        prims.push(Prim::line(vec![v], (width * 0.05).max(0.8), false).into_detail(-0.35));
+        let mut side = vec![];
+        for j in 1..6 {
+            let i = (j * n) / 7;
+            let p = c[i];
+            let d = norm(sub(c[i + 1], c[i - 1]));
+            let nrm = perp(d);
+            for sgn in [-1.0f32, 1.0] {
+                let tip = add(add(p, mul(d, w[i] * 0.45)), mul(nrm, sgn * w[i] * 0.38));
+                side.push(vec![p, tip]);
+            }
+        }
+        prims.push(Prim::line(side, (width * 0.03).max(0.6), false).into_detail(-0.3));
+    }
+    prims
 }
 
 pub fn rect_poly(w: f32, h: f32, radius: f32, chamfer: f32) -> Vec<P> {

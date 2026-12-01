@@ -35,6 +35,12 @@ project
 | cloud | w, h, lumps?, seed? | smoke, dust, clouds |
 | sparks | count, rx, ry, size, kind (diamond\|dot\|shard), seed? | particles, blood, debris |
 | text | text, size, weight?, spacing? | chunky carved digits/letters: 0-9 A-Z : . ! - + / % and runes ᚠ ᛏ ᚢ ᛉ ᚱ ᛟ |
+| flame | w, h, tongues?, seed? | fire (origin = base, grows up; hot cores built in) |
+| lightning | length, width, branches?, seed? | bolts with forks and a white core |
+| burst | radius, inner_radius?, spikes?, seed? | comic impact / starburst |
+| ring | radius, thickness, sweep? (360), start? | shockwaves, halos; sweep < 360 = tapered crescent arc |
+| swirl | radius, width, arms?, turns? | vortex, portal, wind |
+| leaf | length, width, curve?, vein? | leaves, feathers, petals, blades |
 | image | path, w, h | imported PNGs |
 
 Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
@@ -52,7 +58,16 @@ Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
 - `stroke`: an ink outline *outside* the silhouette (overlaps don't show seams).
 - `wobble`: hand-drawn jitter in px. 0 = clean vector; 0.8–2 = inked by hand; 3+ = sketchy.
   Change `seed` to redraw the same line differently (line boil).
+- `texture`: traditional-media look for that item: `pencil`, `chalk`, `charcoal`, `soft`
+  (airbrush), `marker`, `watercolor`. Empty = clean ink.
+- `erase: true` cuts the item's shape out of its layer (eraser).
 - Omit `style` and each shape gets an art-directed default look.
+
+## Layers
+
+`blend` (normal, multiply, screen, overlay, add…), `opacity`, and `clip: true` to make a
+**clipping mask**: the layer only paints inside the pixels of the nearest non-clipped layer
+below. This is how you shade, pattern or add stripes to a form without spilling outside it.
 
 ## Layer effects (applied in order)
 
@@ -67,6 +82,9 @@ Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
 | noise | amount, scale?, seed? — painterly grain |
 | hatch | color?, spacing?, angle?, coverage? — pen hatching on the shadow side |
 | color_adjust | hue?, saturation?, brightness?, contrast? |
+| cel_shade | shadow?, highlight?, angle?, amount?, softness? — toon shading bands from the form's volume |
+| rim_light | color, width, angle? — bright edge on the lit side |
+| gradient_map | stops — recolor by brightness (paint fire/ice/poison in grays, then map) |
 | blur | radius |
 | pixelate | size, colors? (levels per channel) — pixel-art look |
 
@@ -76,7 +94,8 @@ read as one silhouette; use `style.stroke` when each piece needs its own line.
 ## Recipes
 
 `apply_recipe` builds a whole sprite from ordinary editable pieces:
-bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion.
+bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion,
+flame_sword, slime, portal, impact.
 Use them as a starting point, then `get_node` / `update_node` to art-direct.
 
 ## Workflow that works
@@ -84,9 +103,22 @@ Use them as a starting point, then `get_node` / `update_node` to art-direct.
 1. `add_sprite` (e.g. 256×256 for an item icon, 512 for VFX).
 2. Block in big shapes on a "base" layer; add details on layers above.
 3. Give volume with layer effects: `bevel` + `drop_shadow`, or `glow` for VFX.
-4. `render` after every few steps and look. Fix proportions with `update_node`.
+4. `render` after every few steps and look. Use `grid: true` to read exact coordinates and
+   `highlight: [ids]` to see (and get) the bounds of specific items. Fix with `update_node`.
 5. Animate: `make_frames` with `boil: true` and/or `tracks`.
 6. `export_png` or `export_atlas` (PNG + JSON for Phaser/PixiJS/Godot/Unity).
+   `resize_sprite` scales a whole design for @2x or smaller targets.
+
+## Recipes for a great look
+
+- Character / creature: smooth `path` body (wobble 1–2) → layer effects `cel_shade` +
+  `rim_light` + `outline`; eyes and mouth on a layer above; soft shadow ellipse on a blurred,
+  35% opacity layer below.
+- Weapon / item icon: shapes on one layer with `bevel` + `outline`; wraps or engravings on a
+  `clip` layer above; drop shadow.
+- VFX: bright shapes with `glow` (two glows: tight + wide), white-hot detail cores, `sparks`;
+  animate with `make_frames` tracks on radius / scale / opacity, `boil: true`.
+- Painterly: draw in grays, then `gradient_map`; add `noise`, `texture` on strokes.
 
 Color advice for game readability: a dark ink (not pure black) 2–4 px at 256 px,
 a light top-left highlight, a cooler darker shadow, saturated accents only where the

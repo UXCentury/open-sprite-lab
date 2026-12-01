@@ -94,6 +94,11 @@ pub fn item_prims(item: &Item) -> Vec<Prim> {
     if !item.style.details {
         prims.retain(|p| !p.detail);
     }
+    for p in prims.iter_mut() {
+        for c in p.contours.iter_mut() {
+            c.retain(|q| q[0].is_finite() && q[1].is_finite());
+        }
+    }
     let amp = item.style.wobble;
     if amp > 0.0 {
         for (pi, p) in prims.iter_mut().enumerate() {
@@ -213,10 +218,18 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
     let mut pm = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
     let base = sk::Transform::from_scale(scale, scale);
     for item in layer.items.iter().filter(|i| i.visible) {
-        if item.style.opacity < 0.999 {
+        let st = &item.style;
+        if st.opacity < 0.999 || st.erase || !st.texture.is_empty() {
             let mut tmp = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
             draw_item(&mut tmp, item, base);
-            let paint = sk::PixmapPaint { opacity: item.style.opacity.clamp(0.0, 1.0), ..Default::default() };
+            if !st.texture.is_empty() {
+                apply_texture(&mut tmp, item, scale);
+            }
+            let paint = sk::PixmapPaint {
+                opacity: st.opacity.clamp(0.0, 1.0),
+                blend_mode: if st.erase { sk::BlendMode::DestinationOut } else { sk::BlendMode::SourceOver },
+                ..Default::default()
+            };
             pm.draw_pixmap(0, 0, tmp.as_ref(), &paint, sk::Transform::identity(), None);
         } else {
             draw_item(&mut pm, item, base);
@@ -262,11 +275,90 @@ pub fn render_sprite(s: &Sprite, scale: f32) -> sk::Pixmap {
     if let Some(bg) = s.background {
         pm.fill(sk_color(bg));
     }
-    for layer in s.layers.iter().filter(|l| l.visible) {
-        let lp = render_layer(layer, w, h, scale);
+    // clipping masks clip to the nearest non-clipped layer below
+    let mut base: Option<sk::Pixmap> = None;
+    for layer in &s.layers {
+        if !layer.clip {
+            base = None;
+        }
+        if !layer.visible || (layer.clip && base.is_none()) {
+            continue;
+        }
+        let mut lp = render_layer(layer, w, h, scale);
+        if layer.clip {
+            let b = base.as_ref().unwrap();
+            let paint = sk::PixmapPaint { blend_mode: sk::BlendMode::DestinationIn, ..Default::default() };
+            lp.draw_pixmap(0, 0, b.as_ref(), &paint, sk::Transform::identity(), None);
+        } else {
+            base = Some(lp.clone());
+        }
         composite(&mut pm, &lp, layer);
     }
     pm
+}
+
+/// Traditional-media look applied to one item's pixels (noise in sprite space, so it doesn't swim when zooming).
+fn apply_texture(pm: &mut sk::Pixmap, item: &Item, scale: f32) {
+    use crate::effects::{blur, smoothstep, value_noise2};
+    let mut buf = Buf::from_pixmap(pm);
+    let (w, h) = (buf.w, buf.h);
+    let seed = item_seed(item);
+    let s = scale.max(0.01);
+    let tex = item.style.texture.as_str();
+    if tex == "soft" {
+        let r = match &item.shape {
+            Shape::Stroke { width, .. } => width * 0.45,
+            _ => 4.0,
+        } * s;
+        for c in 0..4 {
+            let ch: Vec<f32> = buf.px.iter().map(|p| p[c]).collect();
+            let b = blur(&ch, w, h, r);
+            for (p, v) in buf.px.iter_mut().zip(b) {
+                p[c] = v;
+            }
+        }
+        buf.write_to(pm);
+        return;
+    }
+    let edge = if tex == "watercolor" {
+        let a = buf.alpha();
+        let b = blur(&a, w, h, 5.0 * s);
+        Some(a.iter().zip(&b).map(|(a, b)| ((a - b) * 2.5).clamp(0.0, 1.0)).collect::<Vec<f32>>())
+    } else {
+        None
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let p = &mut buf.px[i];
+            if p[3] <= 0.0 {
+                continue;
+            }
+            let (sx, sy) = (x as f32 / s, y as f32 / s);
+            let fine = value_noise2(sx / 0.9, sy / 0.9, seed);
+            let tooth = value_noise2(sx / 4.0, sy / 2.5, seed ^ 0x51);
+            let coarse = value_noise2(sx / 14.0, sy / 14.0, seed ^ 0x77);
+            let (k, darken) = match tex {
+                "pencil" => {
+                    // graphite: diagonal streaks + paper tooth catching the lead, mostly solid
+                    let (u, v) = ((sx + sy) * 0.7071, (sy - sx) * 0.7071);
+                    let streak = value_noise2(u / 6.0, v / 0.7, seed ^ 0x99);
+                    (smoothstep(-0.9, 0.1, streak * 0.6 + tooth * 0.5 + fine * 0.25) * 0.9, 0.0)
+                }
+                "chalk" => (smoothstep(-0.45, 0.2, fine * 0.6 + tooth * 0.6 + coarse * 0.3), 0.0),
+                "charcoal" => (smoothstep(-0.7, 0.25, fine * 0.5 + value_noise2(sx / 1.0, sy / 7.0, seed ^ 3) * 0.6 + coarse * 0.3), 0.25),
+                "marker" => (0.8 + 0.08 * value_noise2(sx / 0.7, sy / 9.0, seed), 0.0),
+                "watercolor" => (0.62 + 0.22 * coarse + 0.08 * fine, edge.as_ref().map(|e| e[i] * 0.45).unwrap_or(0.0)),
+                _ => (1.0, 0.0),
+            };
+            let k = k.clamp(0.0, 1.0);
+            for c in 0..3 {
+                p[c] *= k * (1.0 - darken);
+            }
+            p[3] *= k;
+        }
+    }
+    buf.write_to(pm);
 }
 
 pub fn render_sprite_png(s: &Sprite, scale: f32) -> Result<Vec<u8>, String> {
@@ -288,6 +380,84 @@ pub fn render_preview_png(s: &Sprite, scale: f32, checker: bool) -> Result<Vec<u
         *px = sk::PremultipliedColorU8::from_rgba(v, v, v, 255).unwrap();
     }
     pm.draw_pixmap(0, 0, art.as_ref(), &sk::PixmapPaint::default(), sk::Transform::identity(), None);
+    pm.encode_png().map_err(|e| e.to_string())
+}
+
+/// Agent-facing preview: checkerboard, optional labelled coordinate grid (sprite px)
+/// and highlighted items (box + id number), so an agent can place things precisely.
+pub fn render_annotated_png(s: &Sprite, scale: f32, checker: bool, grid: bool, highlight: &[String]) -> Result<Vec<u8>, String> {
+    let png = render_preview_png(s, scale, checker)?;
+    if !grid && highlight.is_empty() {
+        return Ok(png);
+    }
+    let mut pm = sk::Pixmap::decode_png(&png).map_err(|e| e.to_string())?;
+    let ts = sk::Transform::from_scale(scale, scale);
+    let mut paint = sk::Paint { anti_alias: true, ..Default::default() };
+    let label = |pm: &mut sk::Pixmap, text: &str, x: f32, y: f32, color: sk::Color| {
+        let size = 9.0;
+        let lines = crate::font::layout_plain(text, size);
+        let w = text.chars().count() as f32 * size * 0.9;
+        let mut pb = sk::PathBuilder::new();
+        for l in &lines {
+            if let Some(f) = l.first() {
+                pb.move_to(f[0] + x + w / 2.0, f[1] + y + size / 2.0);
+                for q in &l[1..] {
+                    pb.line_to(q[0] + x + w / 2.0, q[1] + y + size / 2.0);
+                }
+            }
+        }
+        if let Some(path) = pb.finish() {
+            let mut p = sk::Paint { anti_alias: true, ..Default::default() };
+            p.set_color(sk::Color::from_rgba8(255, 255, 255, 230));
+            let st = sk::Stroke { width: 3.6, line_cap: sk::LineCap::Round, line_join: sk::LineJoin::Round, ..Default::default() };
+            pm.stroke_path(&path, &p, &st, sk::Transform::identity(), None);
+            p.set_color(color);
+            pm.stroke_path(&path, &p, &sk::Stroke { width: 1.4, ..st }, sk::Transform::identity(), None);
+        }
+    };
+    if grid {
+        let m = s.width.max(s.height) as f32;
+        let step = [8.0f32, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0].into_iter().find(|st| m / st <= 10.0).unwrap_or(1024.0);
+        paint.set_color(sk::Color::from_rgba8(230, 0, 120, 70));
+        let mut pb = sk::PathBuilder::new();
+        let mut v = step;
+        while v < s.width as f32 {
+            pb.move_to(v, 0.0);
+            pb.line_to(v, s.height as f32);
+            v += step;
+        }
+        v = step;
+        while v < s.height as f32 {
+            pb.move_to(0.0, v);
+            pb.line_to(s.width as f32, v);
+            v += step;
+        }
+        if let Some(path) = pb.finish() {
+            pm.stroke_path(&path, &paint, &sk::Stroke { width: 1.0 / scale, ..Default::default() }, ts, None);
+        }
+        let c = sk::Color::from_rgba8(170, 0, 90, 255);
+        v = step;
+        while v < s.width as f32 {
+            label(&mut pm, &format!("{}", v as i32), v * scale + 2.0, 2.0, c);
+            v += step;
+        }
+        v = step;
+        while v < s.height as f32 {
+            label(&mut pm, &format!("{}", v as i32), 2.0, v * scale + 2.0, c);
+            v += step;
+        }
+    }
+    for id in highlight {
+        let Some(item) = s.layers.iter().flat_map(|l| &l.items).find(|i| &i.id == id) else { continue };
+        let Some(b) = item_bounds(item) else { continue };
+        if let Some(r) = sk::Rect::from_ltrb(b[0], b[1], b[2], b[3]) {
+            paint.set_color(sk::Color::from_rgba8(240, 138, 75, 255));
+            let path = sk::PathBuilder::from_rect(r);
+            pm.stroke_path(&path, &paint, &sk::Stroke { width: 2.0 / scale, dash: sk::StrokeDash::new(vec![6.0 / scale, 4.0 / scale], 0.0), ..Default::default() }, ts, None);
+            let num = id.rsplit('_').next().unwrap_or(id);
+            label(&mut pm, num, b[0] * scale + 2.0, (b[1] * scale - 12.0).max(1.0), sk::Color::from_rgba8(200, 90, 20, 255));
+        }
+    }
     pm.encode_png().map_err(|e| e.to_string())
 }
 

@@ -76,6 +76,20 @@ pub fn edit(ui: &mut Ui, key: &str, v: &mut Value, id: egui::Id) -> bool {
                 if is_color(s) {
                     changed |= color_button(ui, s);
                     changed |= ui.add(egui::TextEdit::singleline(s).desired_width(80.0)).changed();
+                } else if let Some(opts) = match key {
+                    "texture" => Some(&["", "pencil", "chalk", "charcoal", "soft", "marker", "watercolor"][..]),
+                    "kind" => Some(&["diamond", "dot", "shard"][..]),
+                    "mode" => Some(&["normal", "multiply", "screen", "overlay", "add", "soft_light"][..]),
+                    _ => None,
+                } {
+                    egui::ComboBox::from_id_salt(id.with(key)).selected_text(if s.is_empty() { "none" } else { s.as_str() }).show_ui(ui, |ui| {
+                        for o in opts {
+                            if ui.selectable_label(s == o, if o.is_empty() { "none" } else { o }).clicked() {
+                                *s = o.to_string();
+                                changed = true;
+                            }
+                        }
+                    });
                 } else if key == "type" {
                     ui.monospace(s.as_str());
                 } else {

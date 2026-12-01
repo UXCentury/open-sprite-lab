@@ -207,11 +207,15 @@ pub struct Style {
     pub opacity: f32,
     /// Draw the built-in detail/shading parts of generator shapes (highlights, facets...).
     pub details: bool,
+    /// Media texture: "" (clean), "pencil", "chalk", "charcoal", "soft" (airbrush), "marker", "watercolor".
+    pub texture: String,
+    /// Erase what's under this item on the same layer instead of painting.
+    pub erase: bool,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Style { fill: Some(Paint::Solid(Color::WHITE)), stroke: None, wobble: 0.0, seed: 0, opacity: 1.0, details: true }
+        Style { fill: Some(Paint::Solid(Color::WHITE)), stroke: None, wobble: 0.0, seed: 0, opacity: 1.0, details: true, texture: String::new(), erase: false }
     }
 }
 
@@ -428,6 +432,62 @@ pub enum Shape {
         #[serde(default)]
         spacing: f32,
     },
+    /// Stylized fire: several swaying tongues with hot cores. Base at the origin, grows up.
+    Flame {
+        w: f32,
+        h: f32,
+        #[serde(default = "d_tongues")]
+        tongues: u32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Jagged lightning bolt from the top to the bottom, with forks.
+    Lightning {
+        length: f32,
+        width: f32,
+        #[serde(default = "d_branches")]
+        branches: u32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Comic impact burst / starburst with irregular spikes.
+    Burst {
+        radius: f32,
+        #[serde(default)]
+        inner_radius: Option<f32>,
+        #[serde(default = "d_spikes")]
+        spikes: u32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Ring or arc (shockwaves, halos, magic circles). `sweep` < 360 makes a tapered crescent arc.
+    Ring {
+        radius: f32,
+        thickness: f32,
+        #[serde(default = "d_sweep")]
+        sweep: f32,
+        #[serde(default)]
+        start: f32,
+    },
+    /// Spiral vortex arms (magic, portals, wind).
+    Swirl {
+        radius: f32,
+        width: f32,
+        #[serde(default = "d_arms")]
+        arms: u32,
+        #[serde(default = "d_turns")]
+        turns: f32,
+    },
+    /// Leaf / feather / petal / blade: pointed lens shape with a center vein.
+    Leaf {
+        length: f32,
+        width: f32,
+        /// Bend (-1..1).
+        #[serde(default)]
+        curve: f32,
+        #[serde(default = "d_true")]
+        vein: bool,
+    },
     /// Placed raster image (PNG path), w/h in pixels, centered.
     Image { path: String, w: f32, h: f32 },
 }
@@ -453,6 +513,24 @@ fn d_spark_kind() -> String {
 fn d_weight() -> f32 {
     0.2
 }
+fn d_tongues() -> u32 {
+    5
+}
+fn d_branches() -> u32 {
+    3
+}
+fn d_spikes() -> u32 {
+    14
+}
+fn d_sweep() -> f32 {
+    360.0
+}
+fn d_arms() -> u32 {
+    3
+}
+fn d_turns() -> f32 {
+    0.8
+}
 
 impl Shape {
     pub fn type_name(&self) -> &'static str {
@@ -470,6 +548,12 @@ impl Shape {
             Shape::Cloud { .. } => "cloud",
             Shape::Sparks { .. } => "sparks",
             Shape::Text { .. } => "text",
+            Shape::Flame { .. } => "flame",
+            Shape::Lightning { .. } => "lightning",
+            Shape::Burst { .. } => "burst",
+            Shape::Ring { .. } => "ring",
+            Shape::Swirl { .. } => "swirl",
+            Shape::Leaf { .. } => "leaf",
             Shape::Image { .. } => "image",
         }
     }
@@ -486,6 +570,12 @@ impl Shape {
             Shape::Sparks { .. } => Style::filled("#ff3b3b"),
             Shape::Text { .. } => Style::inked("#c77dff", "#3c0f5c", 4.0),
             Shape::Stroke { .. } => Style::filled("#1b1b22"),
+            Shape::Flame { .. } => Style::filled("#ff6a1f"),
+            Shape::Lightning { .. } => Style::filled("#7fd8ff"),
+            Shape::Burst { .. } => Style::inked("#ffd23f", "#2a1606", 3.0),
+            Shape::Ring { .. } => Style::filled("#9fe8ff"),
+            Shape::Swirl { .. } => Style::filled("#b46bff"),
+            Shape::Leaf { .. } => Style::inked("#5fbf4a", "#163010", 2.0),
             Shape::Path { closed: false, .. } => Style {
                 fill: None,
                 stroke: Some(StrokeStyle { color: Color::parse("#1b1b22").unwrap(), width: 3.0 }),
@@ -580,6 +670,35 @@ pub enum Effect {
         #[serde(default = "d_one")]
         contrast: f32,
     },
+    /// Toon / cel shading: hard-edged shadow and highlight bands from the silhouette's volume.
+    CelShade {
+        #[serde(default = "d_cel_shadow")]
+        shadow: Color,
+        #[serde(default = "d_cel_hl")]
+        highlight: Color,
+        #[serde(default = "d_angle")]
+        angle: f32,
+        /// How much of the form falls in shadow (0..1).
+        #[serde(default = "d_half")]
+        amount: f32,
+        /// Edge softness (0 = razor sharp).
+        #[serde(default = "d_soft")]
+        softness: f32,
+    },
+    /// Bright line along the edges that face the light.
+    RimLight {
+        color: Color,
+        width: f32,
+        #[serde(default = "d_angle")]
+        angle: f32,
+    },
+    /// Recolor by brightness through a gradient (draw in grays, map to fire/ice/poison).
+    GradientMap {
+        /// `[[0,"#dark"],[0.5,"#mid"],[1,"#bright"]]`
+        stops: Vec<(f32, Color)>,
+        #[serde(default = "d_one")]
+        opacity: f32,
+    },
     /// Gaussian-ish blur of the whole layer (smoke, motion, depth of field).
     Blur { radius: f32 },
     /// Pixel-art look: average into blocks, hard alpha, optional palette size.
@@ -611,6 +730,18 @@ fn d_hatch_spacing() -> f32 {
 fn d_hatch_cov() -> f32 {
     0.45
 }
+fn d_cel_shadow() -> Color {
+    Color([40, 20, 70, 110])
+}
+fn d_cel_hl() -> Color {
+    Color([255, 255, 255, 90])
+}
+fn d_half() -> f32 {
+    0.5
+}
+fn d_soft() -> f32 {
+    0.15
+}
 
 impl Effect {
     pub fn type_name(&self) -> &'static str {
@@ -624,6 +755,9 @@ impl Effect {
             Effect::Noise { .. } => "noise",
             Effect::Hatch { .. } => "hatch",
             Effect::ColorAdjust { .. } => "color_adjust",
+            Effect::CelShade { .. } => "cel_shade",
+            Effect::RimLight { .. } => "rim_light",
+            Effect::GradientMap { .. } => "gradient_map",
             Effect::Blur { .. } => "blur",
             Effect::Pixelate { .. } => "pixelate",
         }
@@ -673,6 +807,9 @@ pub struct Layer {
     pub opacity: f32,
     #[serde(default)]
     pub blend: BlendMode,
+    /// Clipping mask: only paint where the layer below (the nearest non-clipped one) has pixels.
+    #[serde(default)]
+    pub clip: bool,
     #[serde(default)]
     pub items: Vec<Item>,
     #[serde(default)]

@@ -90,3 +90,43 @@ pub fn layout(text: &str, size: f32, spacing: f32) -> Vec<Vec<P>> {
 pub fn supported_chars() -> &'static str {
     "0-9 A-Z : . ! - + / % space, runes ᚠ ᛏ ᚢ ᛉ ᚱ ᛟ"
 }
+
+/// Plain seven-segment digits for UI labels (coordinate grids): unambiguous, unlike the display font.
+pub fn layout_plain(text: &str, size: f32) -> Vec<Vec<P>> {
+    const SEG: [((f32, f32), (f32, f32)); 7] = [
+        ((0.0, 0.0), (0.6, 0.0)), // a top
+        ((0.6, 0.0), (0.6, 0.5)), // b
+        ((0.6, 0.5), (0.6, 1.0)), // c
+        ((0.0, 1.0), (0.6, 1.0)), // d bottom
+        ((0.0, 0.5), (0.0, 1.0)), // e
+        ((0.0, 0.0), (0.0, 0.5)), // f
+        ((0.0, 0.5), (0.6, 0.5)), // g middle
+    ];
+    let adv = size * 0.9;
+    let n = text.chars().count() as f32;
+    let x0 = -(n * adv - size * 0.3) / 2.0;
+    let mut out = vec![];
+    for (i, c) in text.chars().enumerate() {
+        let mask: u8 = match c {
+            '0' => 0b0111111,
+            '1' => 0b0000110,
+            '2' => 0b1011011,
+            '3' => 0b1001111,
+            '4' => 0b1100110,
+            '5' => 0b1101101,
+            '6' => 0b1111101,
+            '7' => 0b0000111,
+            '8' => 0b1111111,
+            '9' => 0b1101111,
+            '-' => 0b1000000,
+            _ => 0,
+        };
+        let gx = x0 + i as f32 * adv;
+        for (k, (a, b)) in SEG.iter().enumerate() {
+            if mask & (1 << k) != 0 {
+                out.push(vec![[gx + a.0 * size, (a.1 - 0.5) * size], [gx + b.0 * size, (b.1 - 0.5) * size]]);
+            }
+        }
+    }
+    out
+}

@@ -5,7 +5,7 @@
       "frame": {
         "h": 200,
         "w": 227,
-        "x": 192,
+        "x": 366,
         "y": 293
       },
       "pivot": {
@@ -30,7 +30,7 @@
         "h": 94,
         "w": 221,
         "x": 2,
-        "y": 648
+        "y": 837
       },
       "pivot": {
         "x": 0.5,
@@ -73,11 +73,35 @@
       },
       "trimmed": true
     },
+    "flame_sword": {
+      "frame": {
+        "h": 189,
+        "w": 169,
+        "x": 595,
+        "y": 293
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 189,
+        "w": 169,
+        "x": 50,
+        "y": 14
+      },
+      "trimmed": true
+    },
     "icon_tile": {
       "frame": {
         "h": 248,
         "w": 248,
-        "x": 378,
+        "x": 630,
         "y": 2
       },
       "pivot": {
@@ -97,12 +121,60 @@
       },
       "trimmed": true
     },
+    "impact": {
+      "frame": {
+        "h": 176,
+        "w": 201,
+        "x": 2,
+        "y": 518
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 176,
+        "w": 201,
+        "x": 28,
+        "y": 39
+      },
+      "trimmed": true
+    },
+    "portal": {
+      "frame": {
+        "h": 256,
+        "w": 250,
+        "x": 378,
+        "y": 2
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 256,
+        "w": 250,
+        "x": 3,
+        "y": 0
+      },
+      "trimmed": true
+    },
     "potion": {
       "frame": {
         "h": 223,
         "w": 172,
-        "x": 628,
-        "y": 2
+        "x": 2,
+        "y": 293
       },
       "pivot": {
         "x": 0.5,
@@ -125,7 +197,7 @@
       "frame": {
         "h": 212,
         "w": 188,
-        "x": 2,
+        "x": 176,
         "y": 293
       },
       "pivot": {
@@ -150,7 +222,7 @@
         "h": 139,
         "w": 854,
         "x": 2,
-        "y": 507
+        "y": 696
       },
       "pivot": {
         "x": 0.5,
@@ -169,12 +241,36 @@
       },
       "trimmed": true
     },
+    "slime": {
+      "frame": {
+        "h": 168,
+        "w": 187,
+        "x": 205,
+        "y": 518
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 168,
+        "w": 187,
+        "x": 35,
+        "y": 67
+      },
+      "trimmed": true
+    },
     "smoke_puff": {
       "frame": {
         "h": 141,
         "w": 224,
-        "x": 421,
-        "y": 293
+        "x": 394,
+        "y": 518
       },
       "pivot": {
         "x": 0.5,
@@ -200,8 +296,8 @@
     "image": "gallery_atlas.png",
     "scale": "1",
     "size": {
-      "h": 744,
-      "w": 856
+      "h": 933,
+      "w": 918
     },
     "version": "0.1.0"
   }

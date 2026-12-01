@@ -24,12 +24,29 @@ pub enum Tool {
     Cloud,
     Sparks,
     Text,
+    Flame,
+    Lightning,
+    Burst,
+    Ring,
+    Swirl,
+    Leaf,
+    Eraser,
+    Eyedropper,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DragMode {
+    Move,
+    Scale,
+    Rotate,
 }
 
 impl Tool {
-    const ALL: [(Tool, &'static str, &'static str, Option<Key>); 14] = [
+    const ALL: [(Tool, &'static str, &'static str, Option<Key>); 22] = [
         (Tool::Select, "⬉", "Select / move (V)", Some(Key::V)),
         (Tool::Brush, "✎", "Brush: pressure ink (B)", Some(Key::B)),
+        (Tool::Eraser, "⌫", "Eraser (X)", Some(Key::X)),
+        (Tool::Eyedropper, "💧", "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
         (Tool::Pen, "✒", "Pen: click points, Enter = closed shape, Shift+Enter = open line (P)", Some(Key::P)),
         (Tool::Rect, "▭", "Rectangle (R)", Some(Key::R)),
         (Tool::Ellipse, "◯", "Ellipse (E)", Some(Key::E)),
@@ -42,6 +59,12 @@ impl Tool {
         (Tool::Cloud, "☁", "Cloud / smoke", None),
         (Tool::Sparks, "✦", "Sparks / particles", None),
         (Tool::Text, "A", "Carved text / digits (T)", Some(Key::T)),
+        (Tool::Flame, "🔥", "Flame (drag up from the base)", None),
+        (Tool::Lightning, "⚡", "Lightning bolt", None),
+        (Tool::Burst, "💥", "Impact burst", None),
+        (Tool::Ring, "◎", "Ring / shockwave / halo", None),
+        (Tool::Swirl, "🌀", "Swirl / vortex", None),
+        (Tool::Leaf, "🍃", "Leaf / feather / petal", None),
     ];
 }
 
@@ -55,6 +78,9 @@ pub struct BrushSettings {
     outline_color: String,
     outline_width: f32,
     pressure_from_speed: bool,
+    texture: String,
+    opacity: f32,
+    mirror: bool,
 }
 
 pub struct EditorApp {
@@ -93,6 +119,12 @@ pub struct EditorApp {
     pen_pts: Vec<[f32; 2]>,
     show_new_sprite: bool,
     new_sprite: (String, u32, u32),
+    drag_mode: Option<DragMode>,
+    drag_transform: Option<Transform>,
+    last_render: Option<(tiny_skia::Pixmap, f32)>,
+    tablet_force: Option<f32>,
+    playing: Option<(String, f64)>,
+    fps: f32,
 }
 
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
@@ -135,6 +167,9 @@ impl EditorApp {
                 outline_color: "#1b1b22".into(),
                 outline_width: 2.0,
                 pressure_from_speed: true,
+                texture: String::new(),
+                opacity: 1.0,
+                mirror: false,
             },
             fill_color: "#e9dcbd".into(),
             ink_color: "#1b1b22".into(),
@@ -154,6 +189,12 @@ impl EditorApp {
             pen_pts: vec![],
             show_new_sprite: false,
             new_sprite: ("sprite".into(), 256, 256),
+            drag_mode: None,
+            drag_transform: None,
+            last_render: None,
+            tablet_force: None,
+            playing: None,
+            fps: 12.0,
         };
         if app.project.sprites.is_empty() {
             let id = app.project.add_sprite("sprite", 256, 256);
@@ -434,13 +475,22 @@ impl EditorApp {
             }
             ui.separator();
             match self.tool {
-                Tool::Brush => {
-                    inspector::color_button(ui, &mut self.brush.color);
+                Tool::Brush | Tool::Eraser => {
+                    if self.tool == Tool::Brush {
+                        inspector::color_button(ui, &mut self.brush.color);
+                    }
                     ui.add(egui::DragValue::new(&mut self.brush.width).range(0.5..=200.0).speed(0.2).prefix("size "));
                     ui.add(egui::DragValue::new(&mut self.brush.taper_start).range(0.0..=1.0).speed(0.01).prefix("taper in "));
                     ui.add(egui::DragValue::new(&mut self.brush.taper_end).range(0.0..=1.0).speed(0.01).prefix("out "));
                     ui.add(egui::DragValue::new(&mut self.brush.wobble).range(0.0..=10.0).speed(0.05).prefix("wobble "));
                     ui.checkbox(&mut self.brush.pressure_from_speed, "speed→pressure");
+                    egui::ComboBox::from_id_salt("tex").width(90.0).selected_text(if self.brush.texture.is_empty() { "ink" } else { self.brush.texture.as_str() }).show_ui(ui, |ui| {
+                        for t in ["", "pencil", "chalk", "charcoal", "soft", "marker", "watercolor"] {
+                            ui.selectable_value(&mut self.brush.texture, t.to_string(), if t.is_empty() { "ink" } else { t });
+                        }
+                    });
+                    ui.add(egui::DragValue::new(&mut self.brush.opacity).range(0.05..=1.0).speed(0.01).prefix("opacity "));
+                    ui.checkbox(&mut self.brush.mirror, "mirror ⇔");
                     ui.checkbox(&mut self.brush.outline, "ink");
                     if self.brush.outline {
                         inspector::color_button(ui, &mut self.brush.outline_color);
@@ -448,7 +498,10 @@ impl EditorApp {
                     }
                 }
                 Tool::Select => {
-                    ui.weak("click to select · drag to move · arrows nudge · Ctrl+D duplicate · Del delete · wheel zoom · middle-drag pan");
+                    ui.weak("click to select · drag to move · corner handles scale · top knob rotates (Shift snaps 15°) · arrows nudge · Ctrl+D · Del");
+                }
+                Tool::Eyedropper => {
+                    ui.weak("click the canvas to pick a color for fills and the brush");
                 }
                 _ => {
                     ui.label("fill");
@@ -509,6 +562,17 @@ impl EditorApp {
                         self.show_new_sprite = false;
                     }
                 });
+            });
+        }
+        // animation preview for frame sequences named <base>_NN
+        let base = self.current_sprite().and_then(|s| s.name.rsplit_once('_').filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).map(|(b, _)| b.to_string()));
+        if let Some(b) = base {
+            ui.horizontal(|ui| {
+                let playing = self.playing.is_some();
+                if ui.button(if playing { "⏸ stop" } else { "▶ play" }).on_hover_text(format!("preview the {b}_NN frames")).clicked() {
+                    self.playing = if playing { None } else { Some((b.clone(), 0.0)) };
+                }
+                ui.add(egui::DragValue::new(&mut self.fps).range(1.0..=60.0).suffix(" fps"));
             });
         }
         egui::ScrollArea::vertical().id_salt("sprites").max_height(220.0).show(ui, |ui| {
@@ -824,11 +888,35 @@ impl EditorApp {
                 Shape::Sparks { count: 20, rx: w / 2.0, ry: h / 2.0, size: (w.max(h) * 0.06).max(4.0), seed: (self.rev % 97) as u32, kind: "diamond".into() }
             }
             Tool::Text => Shape::Text { text: self.text_value.clone(), size: if clicked { 64.0 } else { h }, weight: 0.2, spacing: 0.0 },
+            Tool::Flame => {
+                style.stroke = None;
+                style.fill = Color::parse("#ff6a1f").map(Paint::Solid);
+                let base = if clicked { [a[0], a[1] + 48.0] } else { [c[0], a[1].max(b[1])] };
+                let id = self.project.add_item(&self.layer.clone().unwrap(), "flame", Shape::Flame { w, h, tongues: 5, seed: (self.rev % 97) as u32 }, Some(style), Transform::at(base[0], base[1]));
+                self.selected = id.ok();
+                return;
+            }
+            Tool::Lightning => {
+                style.stroke = None;
+                style.fill = Color::parse("#7fd8ff").map(Paint::Solid);
+                Shape::Lightning { length: h.max(w), width: (w.min(h) * 0.12).clamp(4.0, 40.0), branches: 3, seed: (self.rev % 97) as u32 }
+            }
+            Tool::Burst => Shape::Burst { radius: w.min(h) / 2.0, inner_radius: None, spikes: 14, seed: (self.rev % 97) as u32 },
+            Tool::Ring => {
+                style.stroke = None;
+                Shape::Ring { radius: w.min(h) / 2.0, thickness: (w.min(h) * 0.08).max(2.0), sweep: 360.0, start: 0.0 }
+            }
+            Tool::Swirl => {
+                style.stroke = None;
+                Shape::Swirl { radius: w.min(h) / 2.0, width: w.min(h) * 0.16, arms: 3, turns: 0.8 }
+            }
+            Tool::Leaf => Shape::Leaf { length: w.max(h), width: w.min(h) * 0.5, curve: 0.25, vein: true },
             _ => return,
         };
+        let rot = if matches!(self.tool, Tool::Leaf) && h > w { 90.0 } else { 0.0 };
         let name = shape.type_name().to_string();
         if let Some(l) = self.layer.clone() {
-            self.selected = self.project.add_item(&l, &name, shape, Some(style), Transform::at(c[0], c[1])).ok();
+            self.selected = self.project.add_item(&l, &name, shape, Some(style), Transform::at(c[0], c[1]).rot(rot)).ok();
         }
     }
 
@@ -917,6 +1005,7 @@ impl EditorApp {
         if self.rendered_key != Some(key) {
             let pm = render::render_sprite(&sprite, scale);
             let img = egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data());
+            self.last_render = Some((pm, scale));
             match &mut self.texture {
                 Some(t) => t.set(img, egui::TextureOptions::LINEAR),
                 None => self.texture = Some(ui.ctx().load_texture("sprite", img, egui::TextureOptions::LINEAR)),
@@ -929,12 +1018,42 @@ impl EditorApp {
         painter.rect_stroke(canvas_rect, 0.0, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
 
         // ---------------- interaction
+        // pen tablets / touch screens that report force drive brush pressure directly
+        if let Some(f) = ui.input(|i| i.events.iter().rev().find_map(|e| match e {
+            egui::Event::Touch { force: Some(f), .. } => Some(*f),
+            _ => None,
+        })) {
+            self.tablet_force = Some(f);
+        }
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.tablet_force = None;
+        }
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
         let primary_pressed = resp.drag_started_by(egui::PointerButton::Primary) || (resp.clicked() && self.tool != Tool::Pen && self.tool != Tool::Select);
         let space = ui.input(|i| i.key_down(Key::Space));
         match self.tool {
             Tool::Select => {
-                if (resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary)) && !space {
+                // transform handles grab first
+                let handle_hit = |p: Pos2| -> Option<DragMode> {
+                    let b = self.selected.as_ref().and_then(|s| self.project.item(s).ok()).and_then(render::item_bounds)?;
+                    let r = Rect::from_min_max(sprite_to_screen(origin, zoom, [b[0], b[1]]), sprite_to_screen(origin, zoom, [b[2], b[3]]));
+                    if p.distance(Pos2::new(r.center().x, r.min.y - 22.0)) < 9.0 {
+                        return Some(DragMode::Rotate);
+                    }
+                    [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()].iter().any(|c| c.distance(p) < 8.0).then_some(DragMode::Scale)
+                };
+                let mut grabbed = false;
+                if resp.drag_started_by(egui::PointerButton::Primary) && !space {
+                    if let (Some(p), Some(id)) = (pointer, self.selected.clone()) {
+                        if let Some(mode) = handle_hit(p) {
+                            grabbed = true;
+                            self.drag_mode = Some(mode);
+                            self.drag_start = Some(to_sprite(p));
+                            self.drag_transform = self.project.item(&id).ok().map(|i| i.transform);
+                        }
+                    }
+                }
+                if !grabbed && (resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary)) && !space {
                     if let Some(p) = pointer {
                         let sp = to_sprite(p);
                         let hit = sprite.layers.iter().rev().filter(|l| l.visible && !l.locked).find_map(|l| {
@@ -954,11 +1073,37 @@ impl EditorApp {
                         }
                         if resp.drag_started() {
                             self.drag_start = Some(sp);
+                            self.drag_mode = Some(DragMode::Move);
                             self.drag_item_origin = self.selected.as_ref().and_then(|s| self.project.item(s).ok()).map(|i| [i.transform.x, i.transform.y]);
                         }
                     }
                 }
-                if resp.dragged_by(egui::PointerButton::Primary) && !space {
+                if resp.dragged_by(egui::PointerButton::Primary) && !space && matches!(self.drag_mode, Some(DragMode::Scale | DragMode::Rotate)) {
+                    if let (Some(start), Some(t0), Some(p), Some(id)) = (self.drag_start, self.drag_transform, pointer, self.selected.clone()) {
+                        let sp = to_sprite(p);
+                        let c = [t0.x, t0.y];
+                        let shift = ui.input(|i| i.modifiers.shift);
+                        self.begin_edit();
+                        if let Ok(it) = self.project.item_mut(&id) {
+                            if self.drag_mode == Some(DragMode::Scale) {
+                                let d0 = ((start[0] - c[0]).powi(2) + (start[1] - c[1]).powi(2)).sqrt().max(1.0);
+                                let d1 = ((sp[0] - c[0]).powi(2) + (sp[1] - c[1]).powi(2)).sqrt();
+                                let k = (d1 / d0).max(0.02);
+                                it.transform.scale_x = t0.scale_x * k;
+                                it.transform.scale_y = t0.scale_y * k;
+                            } else {
+                                let a0 = (start[1] - c[1]).atan2(start[0] - c[0]);
+                                let a1 = (sp[1] - c[1]).atan2(sp[0] - c[0]);
+                                let mut r = t0.rotation + (a1 - a0).to_degrees();
+                                if shift {
+                                    r = (r / 15.0).round() * 15.0;
+                                }
+                                it.transform.rotation = ((r + 180.0).rem_euclid(360.0)) - 180.0;
+                            }
+                        }
+                        self.changed();
+                    }
+                } else if resp.dragged_by(egui::PointerButton::Primary) && !space {
                     if let (Some(start), Some(o), Some(p), Some(id)) = (self.drag_start, self.drag_item_origin, pointer, self.selected.clone()) {
                         let sp = to_sprite(p);
                         self.begin_edit();
@@ -972,9 +1117,30 @@ impl EditorApp {
                 if resp.drag_stopped() {
                     self.drag_start = None;
                     self.drag_item_origin = None;
+                    self.drag_mode = None;
+                    self.drag_transform = None;
                 }
             }
-            Tool::Brush => {
+            Tool::Eyedropper => {
+                if resp.clicked() {
+                    if let (Some(p), Some((pm, sc))) = (pointer, &self.last_render) {
+                        let sp = to_sprite(p);
+                        let (x, y) = ((sp[0] * sc) as i64, (sp[1] * sc) as i64);
+                        if x >= 0 && y >= 0 && (x as u32) < pm.width() && (y as u32) < pm.height() {
+                            let i = ((y as u32 * pm.width() + x as u32) * 4) as usize;
+                            let d = &pm.data()[i..i + 4];
+                            if d[3] > 0 {
+                                let un = |v: u8| ((v as f32 * 255.0 / d[3] as f32).round().min(255.0)) as u8;
+                                let hex = Color([un(d[0]), un(d[1]), un(d[2]), 255]).to_hex();
+                                self.fill_color = hex.clone();
+                                self.brush.color = hex.clone();
+                                self.status = format!("picked {hex}");
+                            }
+                        }
+                    }
+                }
+            }
+            Tool::Brush | Tool::Eraser => {
                 if resp.drag_started_by(egui::PointerButton::Primary) && !space {
                     self.stroke_pts.clear();
                     self.last_pt_time = ui.input(|i| i.time);
@@ -986,7 +1152,9 @@ impl EditorApp {
                         let min_d = 1.5 / self.zoom.max(0.25);
                         let far = self.stroke_pts.last().map(|l| ((l[0] - sp[0]).powi(2) + (l[1] - sp[1]).powi(2)).sqrt() >= min_d).unwrap_or(true);
                         if far {
-                            let pressure = if self.brush.pressure_from_speed {
+                            let pressure = if let Some(f) = self.tablet_force {
+                                f.clamp(0.05, 1.0)
+                            } else if self.brush.pressure_from_speed {
                                 let (dist, dt) = match self.stroke_pts.last() {
                                     Some(l) => (((l[0] - sp[0]).powi(2) + (l[1] - sp[1]).powi(2)).sqrt() * self.zoom, (now - self.last_pt_time).max(1e-3) as f32),
                                     None => (0.0, 1.0),
@@ -1006,16 +1174,27 @@ impl EditorApp {
                 }
                 if resp.drag_stopped() && !self.stroke_pts.is_empty() {
                     let pts = std::mem::take(&mut self.stroke_pts);
+                    let erase = self.tool == Tool::Eraser;
                     self.begin_edit();
                     if let Some(l) = self.target_layer() {
                         let style = Style {
                             fill: Color::parse(&self.brush.color).map(Paint::Solid),
-                            stroke: self.brush.outline.then(|| StrokeStyle { color: Color::parse(&self.brush.outline_color).unwrap_or(Color::BLACK), width: self.brush.outline_width }),
+                            stroke: (self.brush.outline && !erase).then(|| StrokeStyle { color: Color::parse(&self.brush.outline_color).unwrap_or(Color::BLACK), width: self.brush.outline_width }),
                             wobble: self.brush.wobble,
+                            texture: self.brush.texture.clone(),
+                            opacity: self.brush.opacity,
+                            erase,
                             ..Default::default()
                         };
-                        let shape = Shape::Stroke { points: pts, width: self.brush.width, taper_start: self.brush.taper_start, taper_end: self.brush.taper_end, smooth: true };
-                        let _ = self.project.add_item(&l, "stroke", shape, Some(style), Transform::default());
+                        let name = if erase { "eraser" } else { "stroke" };
+                        let mut all = vec![pts.clone()];
+                        if self.brush.mirror {
+                            all.push(pts.iter().map(|q| [sprite.width as f32 - q[0], q[1], q[2]]).collect());
+                        }
+                        for pts in all {
+                            let shape = Shape::Stroke { points: pts, width: self.brush.width, taper_start: self.brush.taper_start, taper_end: self.brush.taper_end, smooth: true };
+                            let _ = self.project.add_item(&l, name, shape, Some(style.clone()), Transform::default());
+                        }
                     }
                     self.editing = false;
                     self.changed();
@@ -1033,6 +1212,10 @@ impl EditorApp {
                         painter.line_segment([seg[0], seg[1]], Stroke::new(width.max(1.0), col));
                     }
                     let _ = pts;
+                }
+                if self.brush.mirror {
+                    let x = origin.x + sprite.width as f32 * zoom / 2.0;
+                    painter.line_segment([Pos2::new(x, canvas_rect.min.y), Pos2::new(x, canvas_rect.max.y)], Stroke::new(1.0, ACCENT.linear_multiply(0.5)));
                 }
                 // brush cursor
                 if let Some(hp) = resp.hover_pos() {
@@ -1088,6 +1271,16 @@ impl EditorApp {
         if let Some(b) = self.selected.as_ref().and_then(|s| self.project.item(s).ok()).and_then(render::item_bounds) {
             let r = Rect::from_min_max(sprite_to_screen(origin, self.zoom, [b[0], b[1]]), sprite_to_screen(origin, self.zoom, [b[2], b[3]]));
             painter.rect_stroke(r, 2.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Outside);
+            if self.tool == Tool::Select {
+                for c in [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()] {
+                    painter.rect_filled(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Color32::WHITE);
+                    painter.rect_stroke(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside);
+                }
+                let knob = Pos2::new(r.center().x, r.min.y - 22.0);
+                painter.line_segment([Pos2::new(r.center().x, r.min.y), knob], Stroke::new(1.0, ACCENT));
+                painter.circle_filled(knob, 6.0, Color32::WHITE);
+                painter.circle_stroke(knob, 6.0, Stroke::new(1.5, ACCENT));
+            }
         }
 
         // info
@@ -1167,6 +1360,26 @@ impl EditorApp {
 impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.poll_file();
+        if let Some((base, last)) = self.playing.clone() {
+            let now = ui.input(|i| i.time);
+            if now - last >= 1.0 / self.fps as f64 {
+                let mut frames: Vec<(String, String)> = self.project.sprites.iter()
+                    .filter(|s| s.name.rsplit_once('_').map(|(b, n)| b == base && n.chars().all(|c| c.is_ascii_digit())).unwrap_or(false))
+                    .map(|s| (s.name.clone(), s.id.clone())).collect();
+                frames.sort();
+                if frames.is_empty() {
+                    self.playing = None;
+                } else {
+                    let cur = frames.iter().position(|(_, id)| Some(id) == self.sprite.as_ref()).map(|i| (i + 1) % frames.len()).unwrap_or(0);
+                    self.sprite = Some(frames[cur].1.clone());
+                    self.layer = None;
+                    self.selected = None;
+                    self.fix_selection();
+                    self.playing = Some((base, now));
+                }
+            }
+            ui.ctx().request_repaint();
+        }
         self.shortcuts(ui);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
