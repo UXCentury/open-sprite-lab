@@ -609,6 +609,46 @@ pub enum Shape {
         /// Facet contrast.
         #[serde(default = "d_one")]
         contrast: f32,
+        /// Turn the outline (degrees clockwise) while the light stays top-left. Prefer this to
+        /// the item's `rotation`, which would turn the lighting with it.
+        #[serde(default)]
+        rotate: f32,
+    },
+    /// Ornamental scrollwork / filigree: tapered spiral volutes (S- and C-scrolls) with
+    /// acanthus-like leaf lobes, mirrored around a center piece. Origin = the attachment point
+    /// (top center, where the wings meet); the design hangs below it. Designed on a 100 × 36
+    /// grid and scaled uniformly to fit `w` × `h`. Put a `metal` effect on its layer for gold.
+    Scroll {
+        w: f32,
+        h: f32,
+        /// Turns of each spiral volute (0.5 = hook, 1.5 = classic scroll, 2+ = tight coil).
+        #[serde(default = "d_scroll_curl")]
+        curl: f32,
+        /// Mirror the wing to both sides of the center (false = one wing to the right).
+        #[serde(default = "d_true")]
+        mirror: bool,
+        /// Center piece: `clasp` (jewel bezel + drop), `corner` (leaf palmette), `flourish` (small diamond).
+        #[serde(default = "d_scroll_style")]
+        style: String,
+        /// Leaf lobes per wing (0..6).
+        #[serde(default = "d_scroll_leaves")]
+        leaves: u32,
+        /// Degrees each wing is raised: 0 hugs a flat edge, 45 hugs a 90° corner.
+        #[serde(default)]
+        spread: f32,
+        /// Line weight multiplier.
+        #[serde(default = "d_one")]
+        weight: f32,
+    },
+    /// Gold coin with raised rim, inner field, emblem ring and its own lighting, so piles of
+    /// coins stay distinct. Tilt it with `tilt` (0 = face-on, 0.8 = nearly edge-on).
+    Coin {
+        radius: f32,
+        #[serde(default)]
+        tilt: f32,
+        /// Edge thickness visible when tilted (px).
+        #[serde(default)]
+        thickness: Option<f32>,
     },
     /// Sparkle / lens glint: thin 4-ray (or 8-ray) star.
     Glint {
@@ -647,6 +687,15 @@ fn d_spark_kind() -> String {
 }
 fn d_weight() -> f32 {
     0.2
+}
+fn d_scroll_curl() -> f32 {
+    1.5
+}
+fn d_scroll_style() -> String {
+    "clasp".into()
+}
+fn d_scroll_leaves() -> u32 {
+    2
 }
 fn d_table() -> f32 {
     0.55
@@ -701,6 +750,8 @@ impl Shape {
             Shape::Diamond { .. } => "diamond",
             Shape::Cushion { .. } => "cushion",
             Shape::Glint { .. } => "glint",
+            Shape::Coin { .. } => "coin",
+            Shape::Scroll { .. } => "scroll",
             Shape::Facet { .. } => "facet",
             Shape::Brush { .. } => "brush",
             Shape::Image { .. } => "image",
@@ -725,6 +776,15 @@ impl Shape {
             }
             Shape::Stroke { points, .. } if points.iter().any(|p| p.iter().any(|v| !v.is_finite())) => {
                 Err("stroke has non-finite coordinates".into())
+            }
+            Shape::Scroll { w, h, curl, spread, weight, style, .. } => {
+                if ![*w, *h, *curl, *spread, *weight].iter().all(|v| v.is_finite()) {
+                    return Err("scroll has non-finite parameters".into());
+                }
+                if !matches!(style.as_str(), "" | "clasp" | "corner" | "flourish") {
+                    return Err(format!("unknown scroll style '{style}'. Styles: clasp, corner, flourish"));
+                }
+                Ok(())
             }
             Shape::Icon { name, .. } => crate::svg::icon_path(name)
                 .map(|_| ())
@@ -755,6 +815,8 @@ impl Shape {
             Shape::Diamond { .. } => Style::inked("#8fd8ff", "#0d2a4a", 2.0),
             Shape::Cushion { .. } => Style::inked("#5b2a9c", "#1c0b30", 2.0),
             Shape::Glint { .. } => Style::filled("#ffffff"),
+            Shape::Coin { .. } => Style::inked("#f0b420", "#5a2c02", 1.2),
+            Shape::Scroll { .. } => Style::inked("#e0b040", "#3a2206", 1.5),
             Shape::Facet { .. } => Style::filled("#2f9cf0"),
             Shape::Icon { .. } => Style::inked("#ffd23f", "#2a1606", 2.5),
             Shape::Path { closed: false, .. } => Style {
@@ -897,6 +959,25 @@ pub enum Effect {
         amount: f32,
         #[serde(default = "d_sharp_r")]
         radius: f32,
+    },
+    /// Procedural material texture inside the silhouette: wood | stone | fabric | leather | brushed.
+    Texture {
+        #[serde(default = "d_wood")]
+        kind: String,
+        /// Feature size in px.
+        #[serde(default = "d_tex_scale")]
+        scale: f32,
+        /// Grain direction in degrees.
+        #[serde(default)]
+        angle: f32,
+        /// Strength 0..1.
+        #[serde(default = "d_half")]
+        amount: f32,
+        /// Color the dark grain moves toward.
+        #[serde(default = "d_tex_color")]
+        color: Color,
+        #[serde(default)]
+        seed: u32,
     },
     /// Shadow cast inside the silhouette from its edge (engraved emblems, sockets, recesses).
     InnerShadow {
@@ -1063,6 +1144,15 @@ fn d_bloom_r() -> f32 {
 fn d_sharp_r() -> f32 {
     1.2
 }
+fn d_wood() -> String {
+    "wood".into()
+}
+fn d_tex_scale() -> f32 {
+    4.0
+}
+fn d_tex_color() -> Color {
+    Color([40, 18, 6, 255])
+}
 fn d_chisel() -> String {
     "chisel".into()
 }
@@ -1122,6 +1212,7 @@ impl Effect {
             Effect::Bevel { .. } => "bevel",
             Effect::Emboss { .. } => "emboss",
             Effect::FormLight { .. } => "form_light",
+            Effect::Texture { .. } => "texture",
             Effect::Gemstone { .. } => "gemstone",
             Effect::Bloom { .. } => "bloom",
             Effect::Sharpen { .. } => "sharpen",

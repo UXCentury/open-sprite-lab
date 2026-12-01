@@ -43,11 +43,13 @@ project
 | leaf | length, width, curve?, vein? | leaves, feathers, petals, blades |
 | svg | d (SVG path data), center? (true), even_odd?, scale? | **anything**: Bézier/arc outlines for goblets, crowns, weapons, creatures |
 | icon | name, size | built-in emblems: bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, goblet, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune |
-| facet | sides, radius, table? (0.55), contrast? | carved gem face: bevel facets up to a flat table |
+| facet | sides, radius, table? (0.55), contrast?, rotate? | cut gem face: girdle step, kite + star facets, bright table, crisp light/dark cut lines. `rotate` turns the outline while the light stays top-left (use it instead of the item's rotation) |
 | badge | sides, radius, thickness, corner?, ornaments? | symbol frame ring (3 triangle, 4 rhombus, 6 hexagon…) |
 | diamond | width, seed? | brilliant-cut diamond, 3/4 view, with sparkle |
 | cushion | w, h, trim?, tassels? | velvet pillow with piping and tassels (fill = velvet) |
 | glint | size, rays? (4 or 8) | sparkle star; put a `glow` on its layer |
+| coin | radius, tilt? (0 face-on … 0.9 edge-on), thickness? | self-lit gold coins with rim, reeded edge and emblem; piles stay distinct |
+| scroll | w, h, curl? (1.5 turns), mirror? (true), style? (clasp\|corner\|flourish), leaves? (2), spread? (0), weight? (1) | gold scrollwork / filigree: C-scrolls ending in spiral volutes, hooked tendrils and acanthus lobes around a center piece. Origin = top-center attachment point, the design hangs below (rotate 180 for a crest). `spread` raises the wings: 0 for a flat edge, 45 to hug a 90° corner. `clasp` has a round bezel at (0, 0.13·w) for a jewel. Render with `metal` |
 | image | path, w, h | imported PNGs |
 
 Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
@@ -68,6 +70,8 @@ Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
 - `texture`: traditional-media look for that item: `pencil`, `chalk`, `charcoal`, `soft`
   (airbrush), `marker`, `watercolor`. Empty = clean ink.
 - `erase: true` cuts the item's shape out of its layer (eraser).
+- When you pass a `style`, it is merged onto the shape's default look **except the ink
+  outline**: you only get a `stroke` if you include one.
 - Omit `style` and each shape gets an art-directed default look.
 
 ## Layers
@@ -92,6 +96,11 @@ and *wet paint* that picks up and mixes with what is already on the layer.
   paints passes of strokes that follow the form: shadow mass → core shadow → reflected light →
   light planes → blending → one confident highlight cluster. Strokes land on a new clipping
   layer above the mask, so nothing spills.
+
+Tips: `paint` takes `batch: [{color, brush, strokes}, ...]` for many colors in one call.
+`add_layer {above: layer_id}` inserts a layer (e.g. a clip paint layer) right above another.
+`light`-mode strokes on an empty clip layer lay down translucent light; for strong light on a
+separate layer use normal paint with the layer's `blend: "screen"` or `"add"`.
 
 How an artist would use it:
 1. Block in the silhouette with a vector shape (svg / path / ellipse) filled with the **midtone**.
@@ -125,7 +134,7 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 | color_overlay | paint (sprite coords), mode? normal\|multiply\|screen\|overlay\|add\|soft_light, opacity? |
 | noise | amount, scale?, seed? — painterly grain |
 | hatch | color?, spacing?, angle?, coverage? — pen hatching on the shadow side |
-| color_adjust | hue?, saturation?, brightness?, contrast? |
+| color_adjust | hue? (degrees), saturation? (multiplier, 1 = unchanged), brightness? (added, -1..1), contrast? (multiplier, 1 = unchanged) — small steps: 1.1–1.2 is already strong |
 | cel_shade | shadow?, highlight?, angle?, amount?, softness? — toon shading bands from the form's volume |
 | rim_light | color, width, angle? — bright edge on the lit side |
 | gradient_map | stops — recolor by brightness (paint fire/ice/poison in grays, then map) |
@@ -135,8 +144,9 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 | sharpen | amount?, radius? — crisp finish |
 | emboss | size, profile (chisel\|smooth\|dome\|ridge), depth?, angle?, elevation?, highlight?, shadow?, specular?, shininess?, inset? — rendered 3D bevel with specular; `inset: true` engraves |
 | inner_shadow | color, dx?, dy?, blur? — recess / engraving / socket shading |
-| metal | profile? (chisel\|smooth\|dome\|ridge), specular?, preset (gold, silver, bronze, copper, steel, rose_gold, obsidian) or ramp, size?, angle?, detail? — polished metal with banded reflections |
+| metal | presets also include `pale_gold` (the old lighter gold); profile? (chisel\|smooth\|dome\|ridge), specular?, preset (gold, silver, bronze, copper, steel, rose_gold, obsidian) or ramp, size?, angle?, detail? — polished metal with banded reflections |
 | gloss | opacity?, inset?, height? — glassy highlight across the top |
+| texture | kind (wood \| stone \| fabric \| leather \| brushed), scale?, angle?, amount?, color?, seed? — procedural material grain |
 | blur | radius |
 | pixelate | size, colors? (levels per channel) — pixel-art look |
 
@@ -175,6 +185,7 @@ Use them as a starting point, then `get_node` / `update_node` to art-direct.
   Face: `facet` with a radial gradient fill + `inner_glow` dark + `gloss`. Frame: `badge` on its
   own layer with `metal` (gold) + thin dark `outline` + `drop_shadow`. Emblem: `icon` or `svg` on
   a layer with `metal` or `bevel` + `outline` + offset `drop_shadow`. Finish with a `glint` (+glow).
+  Ornament: `scroll` on its own `metal` layer under the frame (clasp) and rotated 180 on top (crest).
   Avoid heavy black outlines: they read as clip-art. Define edges with light (emboss, metal)
   and at most a 1 px dark contact line. Engrave emblems: dark fill + `inner_shadow` +
   `emboss {inset: true}`. Shadows of saturated colors should go deeper in hue, not gray.

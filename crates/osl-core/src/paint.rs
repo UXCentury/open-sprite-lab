@@ -412,8 +412,18 @@ pub fn paint_strokes(buf: &mut Buf, strokes: &[Vec<[f32; 3]>], brush: &BrushSpec
                         }
                         "light" => {
                             let a = q[3];
-                            for c in 0..3 {
-                                q[c] += (a - q[c]) * carried[c] * k;
+                            if a < 0.02 {
+                                // nothing to lighten (e.g. an empty clip layer): lay the light
+                                // down as translucent paint so it isn't silently lost
+                                let ka = k * 0.6;
+                                for c in 0..3 {
+                                    q[c] = carried[c] * ka + q[c] * (1.0 - ka);
+                                }
+                                q[3] = ka + q[3] * (1.0 - ka);
+                            } else {
+                                for c in 0..3 {
+                                    q[c] += (a - q[c]) * carried[c] * k;
+                                }
                             }
                         }
                         "glow" => {
@@ -538,6 +548,8 @@ pub struct FormParams {
     pub base: bool,
     /// Opacity multiplier for the stroke passes.
     pub stroke_opacity: f32,
+    /// Paint the bloom + crisp highlight cluster (turn off for matte materials like velvet).
+    pub highlights: bool,
 }
 
 impl Default for FormParams {
@@ -559,6 +571,7 @@ impl Default for FormParams {
             seed: 1,
             base: true,
             stroke_opacity: 0.55,
+            highlights: true,
         }
     }
 }
@@ -792,7 +805,7 @@ pub fn form_passes(alpha: &[f32], w: usize, h: usize, fp: &FormParams) -> Vec<Pa
                 }
             }
         }
-        if best > f32::MIN {
+        if best > f32::MIN && fp.highlights {
             // soft bloom of light first
             let mut glow = BrushSpec::preset("soft");
             glow.size = size * 2.2;

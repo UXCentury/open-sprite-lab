@@ -138,7 +138,8 @@ pub fn noise1(x: f32, seed: u32) -> f32 {
 }
 
 pub fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32) -> Vec<P> {
-    let n = ((rx.max(ry) * 0.9).clamp(12.0, 96.0)) as usize;
+    // dense enough to stay round when supersampled / scaled up
+    let n = ((rx.max(ry) * 2.2).clamp(28.0, 180.0)) as usize;
     (0..n)
         .map(|i| {
             let a = i as f32 / n as f32 * TAU;
@@ -413,7 +414,9 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Diamond { width, seed: s } => brilliant(*width, s.wrapping_add(seed)),
         Shape::Cushion { w, h, trim, tassels } => cushion(*w, *h, trim.unwrap_or(crate::model::Color([224, 176, 64, 255])), *tassels),
         Shape::Glint { size, rays } => glint(*size, *rays),
-        Shape::Facet { sides, radius, table, contrast } => facet(*sides, *radius, *table, *contrast),
+        Shape::Coin { radius, tilt, thickness } => coin(*radius, *tilt, thickness.unwrap_or(radius * 0.14)),
+        Shape::Scroll { w, h, curl, mirror, style, leaves, spread, weight } => scroll(*w, *h, *curl, *mirror, style, *leaves, *spread, *weight),
+        Shape::Facet { sides, radius, table, contrast, rotate } => facet(*sides, *radius, *table, *contrast, *rotate),
         Shape::Brush { strokes, brush } => {
             let lines: Vec<Vec<P>> = strokes.iter().map(|s| s.iter().map(|p| [p[0], p[1]]).collect()).collect();
             vec![Prim::line(lines, brush.size, false)]
@@ -1186,29 +1189,287 @@ fn point_in_poly(p: P, poly: &[P]) -> bool {
     inside
 }
 
-fn facet(sides: u32, r: f32, table: f32, contrast: f32) -> Vec<Prim> {
+/// Keep the part of a convex polygon where `dot(p, n) >= c`.
+fn clip_half(poly: &[P], n: P, c: f32) -> Vec<P> {
+    let mut out = vec![];
+    let m = poly.len();
+    for i in 0..m {
+        let (a, b) = (poly[i], poly[(i + 1) % m]);
+        let (da, db) = (a[0] * n[0] + a[1] * n[1] - c, b[0] * n[0] + b[1] * n[1] - c);
+        if da >= 0.0 {
+            out.push(a);
+        }
+        if (da >= 0.0) != (db >= 0.0) && (da - db).abs() > 1e-6 {
+            out.push(lerp(a, b, da / (da - db)));
+        }
+    }
+    out
+}
+
+/// Brilliant-style cut seen from above: a narrow girdle step, kite + star crown facets and a
+/// bright flat table. Light comes from the top-left of the *canvas*: `rotate` turns the outline
+/// without turning the light (unlike the item's rotation).
+fn facet(sides: u32, r: f32, table: f32, contrast: f32, turn: f32) -> Vec<Prim> {
+    use crate::model::Color;
     let n = sides.max(3) as usize;
-    let outer = reg_poly(n, r);
-    let tc = [-r * 0.04, -r * 0.06];
-    let inner: Vec<P> = reg_poly(n, r * table.clamp(0.05, 0.95)).into_iter().map(|p| add(p, tc)).collect();
+    let rot = turn.to_radians();
+    let poly = |rad: f32| -> Vec<P> { reg_poly(n, rad).into_iter().map(|p| rotate(p, rot)).collect() };
+    let outer = poly(r);
+    let t = table.clamp(0.05, 0.95);
+    // the table sits a little towards the light: the stone is seen slightly from below-right
+    let tc = [-r * 0.035, -r * 0.05];
+    let step = 1.0 - (1.0 - t) * 0.26;
+    let girdle: Vec<P> = poly(r * step).into_iter().map(|p| add(p, mul(tc, 0.3))).collect();
+    let inner: Vec<P> = poly(r * t).into_iter().map(|p| add(p, tc)).collect();
     let light = norm([-0.55, -0.85]);
+    let lit = |p: P| -> f32 {
+        let d = norm(sub(p, tc));
+        d[0] * light[0] + d[1] * light[1]
+    };
+    let cen = |pts: &[P]| -> P {
+        let mut c = [0.0, 0.0];
+        for p in pts {
+            c = add(c, *p);
+        }
+        mul(c, 1.0 / pts.len() as f32)
+    };
+    let c = contrast.max(0.0);
+    // facets flash unevenly: a stone's reflections are never a smooth ramp
+    let flash = |i: u32| (hash01(i.wrapping_mul(2246822519).wrapping_add(n as u32 * 97)) - 0.5) * 0.22;
     let mut prims = vec![Prim::fill(vec![oriented(outer.clone(), true)])];
-    let mut edges = vec![];
+    let lw = (r * 0.011).max(0.55);
+    let (mut bright, mut soft, mut dark) = (vec![], vec![], vec![]);
+    let mut put_edge = |a: P, b: P, bias: f32| {
+        let d = lit(mul(add(a, b), 0.5)) + bias;
+        if d > 0.2 {
+            bright.push(vec![a, b]);
+        } else if d < -0.25 {
+            dark.push(vec![a, b]);
+        } else {
+            soft.push(vec![a, b]);
+        }
+    };
     for i in 0..n {
         let j = (i + 1) % n;
-        let mid = mul(add(outer[i], outer[j]), 0.5);
-        let nrm = norm(mid);
-        let d = nrm[0] * light[0] + nrm[1] * light[1];
-        prims.push(Prim::detail(vec![oriented(vec![outer[i], outer[j], inner[j], inner[i]], true)], d * 0.5 * contrast).graded(0.16 * contrast));
-        edges.push(vec![outer[i], inner[i]]);
+        // girdle step: steep, so it swings harder between light and dark than the crown
+        let q = [outer[i], outer[j], girdle[j], girdle[i]];
+        let d = lit(cen(&q));
+        prims.push(Prim::detail(vec![oriented(q.to_vec(), true)], ((d * 0.62 - 0.1) * c).clamp(-0.8, 0.8)).graded(0.1 * c));
+        // crown: a star facet on the table edge, flanked by the two halves of the corner kites
+        let m = lerp(mul(add(girdle[i], girdle[j]), 0.5), mul(add(inner[i], inner[j]), 0.5), 0.08);
+        let star = [m, inner[j], inner[i]];
+        let ds = lit(cen(&star));
+        prims.push(Prim::detail(vec![oriented(star.to_vec(), true)], ((ds * 0.42 + 0.16 + flash(i as u32 * 3)) * c).clamp(-0.8, 0.8)).graded(0.12 * c));
+        for (k, tri) in [[girdle[i], m, inner[i]], [m, girdle[j], inner[j]]].iter().enumerate() {
+            let dk = lit(cen(tri));
+            // neighbouring halves alternate a little so every facet reads as its own plane
+            let alt = if k == 0 { 0.11 } else { -0.11 };
+            prims.push(Prim::detail(vec![oriented(tri.to_vec(), true)], ((dk * 0.56 + alt - 0.02 + flash(i as u32 * 3 + 1 + k as u32)) * c).clamp(-0.8, 0.8)).graded(0.14 * c));
+        }
+        put_edge(outer[i], girdle[i], 0.0);
+        put_edge(girdle[i], inner[i], 0.0);
+        put_edge(girdle[i], girdle[j], 0.0);
+        put_edge(m, inner[i], -0.1);
+        put_edge(m, inner[j], -0.1);
     }
-    // table: lighter, with a soft inner bevel
-    prims.push(Prim::detail(vec![oriented(inner.clone(), true)], 0.12 * contrast).graded(0.22 * contrast));
-    let inner2: Vec<P> = inner.iter().map(|p| add(tc, mul(sub(*p, tc), 0.82))).collect();
-    prims.push(Prim::detail(vec![oriented(inner2, true)], 0.2 * contrast));
-    let mut ring = inner.clone();
-    ring.push(inner[0]);
-    edges.push(ring);
-    prims.push(Prim::line(edges, (r * 0.012).max(0.6), false).into_detail(0.45 * contrast));
+    // table: the brightest, cleanest plane
+    prims.push(Prim::detail(vec![oriented(inner.clone(), true)], (0.46 * c).min(0.8)).graded(0.08 * c));
+    // window reflection: a lighter band across the lit half of the table
+    let rt = r * t;
+    let local: Vec<P> = inner.iter().map(|p| sub(*p, tc)).collect();
+    let band = clip_half(&clip_half(&local, light, rt * 0.12), mul(light, -1.0), -rt * 0.62);
+    if band.len() >= 3 {
+        let band: Vec<P> = band.into_iter().map(|p| add(p, tc)).collect();
+        prims.push(Prim::detail(vec![oriented(band, true)], 0.0).colored(Color([255, 255, 255, (46.0 * c).clamp(0.0, 120.0) as u8])));
+    }
+    let far = clip_half(&local, mul(light, -1.0), rt * 0.3);
+    if far.len() >= 3 {
+        let far: Vec<P> = far.into_iter().map(|p| add(p, tc)).collect();
+        prims.push(Prim::detail(vec![oriented(far, true)], -0.14 * c));
+    }
+    // crisp cut lines: dark on the shadow side, soft elsewhere, bright where edges catch light
+    prims.push(Prim::line(dark, lw, false).into_detail(-0.5 * c));
+    prims.push(Prim::line(soft, lw * 0.9, false).into_detail(0.35 * c));
+    prims.push(Prim::line(bright, lw, false).into_detail(0.0).colored(Color([255, 255, 255, (120.0 * c).clamp(0.0, 230.0) as u8])));
+    let (mut tb, mut td) = (vec![], vec![]);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        if lit(mul(add(inner[i], inner[j]), 0.5)) > -0.1 { tb.push(vec![inner[i], inner[j]]) } else { td.push(vec![inner[i], inner[j]]) }
+    }
+    prims.push(Prim::line(td, lw * 1.1, false).into_detail(0.4 * c));
+    prims.push(Prim::line(tb, lw * 1.3, false).into_detail(0.0).colored(Color([255, 255, 255, (215.0 * c).clamp(0.0, 245.0) as u8])));
+    prims
+}
+
+/// Curve made of arcs whose radius changes smoothly: `(turn in radians, start radius, end
+/// radius)` per segment. Positive turn = clockwise on screen. A long turn with a shrinking
+/// radius is a spiral volute. Returns the points and the final heading.
+fn spiral_path(start: P, heading: f32, segs: &[(f32, f32, f32)]) -> (Vec<P>, f32) {
+    let (mut p, mut h) = (start, heading);
+    let mut out = vec![p];
+    for &(turn, r0, r1) in segs {
+        let (r0, r1) = (r0.max(0.05), r1.max(0.05));
+        let n = ((turn.abs() / 0.09).ceil() as usize).clamp(2, 600);
+        let dt = turn / n as f32;
+        for i in 0..n {
+            let r = r0 + (r1 - r0) * (i as f32 + 0.5) / n as f32;
+            h += dt * 0.5;
+            p = add(p, [h.cos() * r * dt.abs(), h.sin() * r * dt.abs()]);
+            h += dt * 0.5;
+            out.push(p);
+        }
+    }
+    (out, h)
+}
+
+/// Ribbon whose width runs from `w0` to `w1` along the curve (a tapering tendril).
+fn tendril(center: &[P], w0: f32, w1: f32) -> Vec<P> {
+    let (acc, total) = polyline_lengths(center);
+    let widths: Vec<f32> = acc.iter().map(|s| {
+        let t = if total > 0.0 { s / total } else { 0.0 };
+        w0 + (w1 - w0) * t.clamp(0.0, 1.0).powf(0.85)
+    }).collect();
+    oriented(ribbon(center, &widths, true), true)
+}
+
+/// Leaf lobe along a curve: pointed at the tip, fullest a third of the way along.
+fn lobe(center: &[P], width: f32) -> Vec<P> {
+    let (acc, total) = polyline_lengths(center);
+    let widths: Vec<f32> = acc.iter().map(|s| {
+        let t = if total > 0.0 { (s / total).clamp(0.0, 1.0) } else { 0.0 };
+        let bell = (t.powf(0.55) * PI).sin().max(0.0).powf(0.8);
+        (width * bell).max(0.25)
+    }).collect();
+    oriented(ribbon(center, &widths, false), true)
+}
+
+fn scroll(w: f32, h: f32, curl: f32, mirror: bool, style: &str, leaves: u32, spread: f32, weight: f32) -> Vec<Prim> {
+    let curl = if curl.is_finite() { curl.clamp(0.25, 3.5) } else { 1.25 };
+    let wt = if weight.is_finite() { weight.clamp(0.3, 3.0) } else { 1.0 };
+    let spread = if spread.is_finite() { spread.clamp(-90.0, 90.0).to_radians() } else { 0.0 };
+    let k = (w.abs() / 100.0).min(h.abs() / 36.0);
+    if !k.is_finite() || k <= 0.0 {
+        return vec![];
+    }
+    let deg = |d: f32| d.to_radians();
+    // ---- one wing, on the right of the center, in design units (y down, frame above)
+    let mut wing: Vec<Vec<P>> = vec![];
+    // C-scroll: an arch under the edge that winds into a big volute at the outer end and a
+    // smaller one beside the center piece. Built outwards from the top of the arch.
+    let top = [27.0, 6.2];
+    let (r0, r1) = (12.0, 1.6 + 0.5 * wt);
+    let out_arc = (deg(16.0), 42.0, 42.0);
+    let (main, mh) = spiral_path(top, deg(-4.0), &[out_arc, (curl * TAU, r0, r1)]);
+    let eye = add(*main.last().unwrap(), [-mh.sin() * r1, mh.cos() * r1]);
+    wing.push(tendril(&main, 6.0 * wt, 1.5 * wt));
+    // arm joining the arch to the center (the wing pivots here when `spread` raises it)
+    let pivot = [0.0, 4.0];
+    wing.push(tendril(&[pivot, lerp(pivot, top, 0.5), top], 4.4 * wt, 5.6 * wt));
+    wing.push(oriented(ellipse(eye[0], eye[1], r1 + 0.8 * wt, r1 + 0.8 * wt), true));
+    let (r0b, r1b) = (7.6, 1.3 + 0.4 * wt);
+    let (inner, ih) = spiral_path(top, deg(184.0), &[(deg(-14.0), 42.0, 42.0), (-(curl * 0.85) * TAU, r0b, r1b)]);
+    let eye2 = add(*inner.last().unwrap(), [ih.sin() * r1b, -ih.cos() * r1b]);
+    wing.push(tendril(&inner, 6.0 * wt, 1.3 * wt));
+    wing.push(oriented(ellipse(eye2[0], eye2[1], r1b + 0.7 * wt, r1b + 0.7 * wt), true));
+    // the arch splits where the big volute starts: a hooked tendril flicks up and out
+    let (arc_pts, ah) = spiral_path(top, deg(-4.0), &[out_arc]);
+    let junction = *arc_pts.last().unwrap();
+    let (hook, _) = spiral_path(junction, ah - deg(14.0), &[(deg(-112.0), 13.0, 4.0)]);
+    wing.push(tendril(&hook, 4.0 * wt, 0.7 * wt));
+    // acanthus lobes: one hangs between the volutes, the rest peel off the big volute's rim
+    let nl = leaves.min(6);
+    if nl > 0 {
+        let (lf, _) = spiral_path([top[0] - 2.0, top[1] + 1.0], deg(98.0), &[(deg(-26.0), 34.0, 26.0)]);
+        wing.push(lobe(&lf, 5.6 * wt));
+    }
+    let (acc, total) = polyline_lengths(&main);
+    let arc_len = polyline_lengths(&arc_pts).1;
+    // length of the volute's first turn (radius shrinks linearly with the angle)
+    let first = if curl > 1.0 { TAU * (r0 + (r1 - r0) * 0.5 / curl) } else { total - arc_len };
+    for i in 1..nl {
+        let t = (i as f32 - 0.5) / (nl - 1) as f32;
+        let s_at = (arc_len + first * (0.1 + 0.62 * t)).min(total * 0.98);
+        let (pt, tan) = at_length(&main, &acc, s_at);
+        let size = 1.05 - 0.35 * t;
+        let from = add(pt, mul(perp(tan), -1.0 * wt));
+        let (lf, _) = spiral_path(from, tan[1].atan2(tan[0]) - deg(54.0), &[(deg(98.0), 8.5 * size, 5.5 * size)]);
+        wing.push(lobe(&lf, 6.4 * wt * size));
+    }
+    // ---- place the wing(s)
+    let mut contours: Vec<Vec<P>> = vec![];
+    for c in &wing {
+        let r: Vec<P> = c.iter().map(|p| add(pivot, rotate(sub(*p, pivot), -spread))).collect();
+        if mirror {
+            contours.push(oriented(r.iter().map(|p| [-p[0], p[1]]).collect(), true));
+        }
+        contours.push(oriented(r, true));
+    }
+    // ---- center piece
+    let drop_line = |y0: f32, y1: f32| -> Vec<P> { (0..=10).map(|i| [0.0, y0 + (y1 - y0) * i as f32 / 10.0]).collect() };
+    match style {
+        "corner" => {
+            contours.push(lobe(&drop_line(1.0, 30.0), 8.0 * wt));
+            for sgn in [-1.0f32, 1.0] {
+                if sgn < 0.0 && !mirror {
+                    continue;
+                }
+                let (side, _) = spiral_path([sgn * 1.5, 5.0], deg(90.0 - sgn * 38.0), &[(sgn * deg(48.0), 22.0, 12.0)]);
+                contours.push(lobe(&side, 5.4 * wt));
+            }
+            contours.push(oriented(ellipse(0.0, 4.5, 4.2 + wt, 4.2 + wt), true));
+        }
+        "flourish" => {
+            contours.push(oriented(vec![[0.0, 0.5], [6.0 + wt, 9.0], [0.0, 19.0], [-6.0 - wt, 9.0]], true));
+        }
+        _ => {
+            // collar under the frame, round bezel for a jewel at (0, 13), pointed drop below
+            contours.push(oriented(ellipse(0.0, 13.0, 7.2 + 0.6 * wt, 7.2 + 0.6 * wt), true));
+            contours.push(lobe(&drop_line(18.0, 36.0), 6.0 * wt));
+        }
+    }
+    for c in contours.iter_mut() {
+        for p in c.iter_mut() {
+            *p = mul(*p, k);
+        }
+    }
+    vec![Prim::fill(contours)]
+}
+
+/// Coin with rim, field and emblem ring; self-lit (lit top-left) so overlapping coins separate.
+fn coin(r: f32, tilt: f32, th: f32) -> Vec<Prim> {
+    let ry = r * (1.0 - tilt.clamp(0.0, 0.92));
+    let edge_h = th * tilt.clamp(0.0, 1.0);
+    let mut prims = vec![];
+    if edge_h > 0.3 {
+        // the visible edge band: lower half of the face outline, down to the same curve shifted
+        let lower = |dy: f32| -> Vec<P> { arc(0.0, 0.0, 1.0, 0.0, PI, 40).into_iter().map(|p| [p[0] * r, p[1] * ry + dy]).collect() };
+        let mut side = lower(0.0);
+        side.extend(lower(edge_h).into_iter().rev());
+        prims.push(Prim::fill(vec![oriented(side, true)]).into_detail(-0.35));
+        // reeded edge
+        let reeds: Vec<Vec<P>> = (1..14)
+            .map(|i| {
+                let a = PI * i as f32 / 14.0;
+                let (x, y) = (a.cos() * r, a.sin() * ry);
+                vec![[x, y + edge_h * 0.15], [x, y + edge_h * 0.85]]
+            })
+            .collect();
+        prims.push(Prim::line(reeds, (r * 0.03).max(0.5), false).into_detail(-0.55));
+    }
+    prims.push(Prim::fill(vec![oriented(ellipse(0.0, 0.0, r, ry), true)]));
+    // raised rim: lit top-left, shadowed bottom-right
+    prims.push(Prim::line(vec![arc(0.0, 0.0, 1.0, PI * 0.75, PI * 1.85, 30).into_iter().map(|p| [p[0] * r * 0.9, p[1] * ry * 0.9]).collect()], (r * 0.1).max(0.8), false).into_detail(0.45));
+    prims.push(Prim::line(vec![arc(0.0, 0.0, 1.0, -PI * 0.15, PI * 0.75, 30).into_iter().map(|p| [p[0] * r * 0.9, p[1] * ry * 0.9]).collect()], (r * 0.1).max(0.8), false).into_detail(-0.35));
+    // field and emblem ring
+    prims.push(Prim::detail(vec![oriented(ellipse(0.0, 0.0, r * 0.74, ry * 0.74), true)], -0.08).graded(0.22));
+    prims.push(Prim::line(vec![ellipse(0.0, 0.0, r * 0.5, ry * 0.5)], (r * 0.05).max(0.5), true).into_detail(0.35));
+    let star: Vec<P> = (0..10).map(|i| {
+        let a = -PI / 2.0 + i as f32 * PI / 5.0;
+        let rr = if i % 2 == 0 { r * 0.3 } else { r * 0.13 };
+        [a.cos() * rr, a.sin() * rr * (ry / r)]
+    }).collect();
+    prims.push(Prim::detail(vec![oriented(star, true)], 0.3).graded(0.25));
+    // specular glint
+    prims.push(Prim::detail(vec![ellipse(-r * 0.35, -ry * 0.42, r * 0.18, ry * 0.08)], 0.85));
     prims
 }

@@ -24,7 +24,7 @@ pub const RECIPES: &[RecipeInfo] = &[
     RecipeInfo { name: "slime", about: "Cute cel-shaded slime monster with rim light and big eyes", params: "color, size" },
     RecipeInfo { name: "portal", about: "Glowing magic vortex portal with rings and sparks", params: "color, size" },
     RecipeInfo { name: "impact", about: "Comic impact burst VFX with shockwave ring and shards (try make_frames on it)", params: "color, size" },
-    RecipeInfo { name: "slot_symbol", about: "Premium slot/match-3 symbol: hand-painted faceted gem in a polished metal frame, engraved emblem, clasp", params: "style (painted|clean), shape (rhombus|triangle|triangle_up|hexagon|hexagon_flat|square|octagon), color, icon (any icon name), icon_metal (none = engraved|gold|silver|steel|bronze), icon_color, frame (gold|silver|bronze|rose_gold|steel|obsidian), clasp (bool), seed, size" },
+    RecipeInfo { name: "slot_symbol", about: "Premium slot/match-3 symbol: hand-painted faceted gem in a polished metal frame, engraved emblem, gold scrollwork", params: "style (painted|clean), shape (rhombus|triangle|triangle_up|hexagon|hexagon_flat|square|octagon), color, icon (any icon name), icon_metal (none = engraved|gold|silver|steel|bronze), icon_color, frame (gold|silver|bronze|rose_gold|steel|obsidian), clasp (bool: scrollwork under the frame), flourish (bool: small crest on top), seed, size" },
     RecipeInfo { name: "jewel_cushion", about: "Hand-painted treasure resting on a painted velvet cushion with gold piping and tassels", params: "style (painted|clean), object (diamond|goblet|apple|crown|any icon name), velvet (color), trim (color), metal (gold|silver|...), color, seed, size" },
 ];
 
@@ -354,16 +354,16 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                     // gem face: vivid radial body, soft pillow edge, deep inner shade, gloss
                     let seed0 = u(params, "seed", 7);
                     let face = layer(p, &sid, "face", json!({"effects": [
-                        {"type": "gemstone", "angle": 120, "glow": 1.0, "sparkles": 4, "seed": seed0},
-                        {"type": "emboss", "profile": "smooth", "size": 9, "depth": 0.6, "specular": 0.7, "shininess": 40, "highlight": "#ffffff60", "shadow": "#00000060"},
-                        {"type": "inner_glow", "color": col.deepen(0.92).with_alpha(0.6), "radius": 9}]}))?;
-                    put(p, &face, json!([{"name":"face","shape":{"type":"facet","sides":sides,"radius":fr - thick * k * 0.55,"table":0.46,"contrast":1.5},
-                        "style":{"fill":{"radial":{"center":[-fr * 0.12, -fr * 0.28],"radius":fr * 0.95,"stops":[[0, col.brighten(0.32)],[0.3, col],[0.7, col.deepen(0.42)],[1, col.deepen(0.8)]]}},"stroke":null},"rotation":rot}]))?;
+                        {"type": "gemstone", "angle": 120, "glow": 1.25, "sparkles": 4, "seed": seed0},
+                        {"type": "emboss", "profile": "smooth", "size": 4, "depth": 0.5, "specular": 0.6, "shininess": 40, "highlight": "#ffffff50", "shadow": "#00000050"},
+                        {"type": "inner_glow", "color": col.deepen(0.9).with_alpha(0.5), "radius": 6}]}))?;
+                    put(p, &face, json!([{"name":"face","shape":{"type":"facet","sides":sides,"radius":fr - thick * k * 0.55,"table":0.5,"contrast":1.3,"rotate":rot},
+                        "style":{"fill":{"radial":{"center":[-fr * 0.1, -fr * 0.2],"radius":fr * 0.95,"stops":[[0, col.brighten(0.3)],[0.4, col],[0.8, col.deepen(0.3)],[1, col.deepen(0.55)]]}},"stroke":null}}]))?;
                     let is_painted = s(params, "style", "painted") != "clean";
                     let seed = u(params, "seed", 7);
                     if is_painted {
                         // brushwork only as texture: the gemstone effect does the lighting
-                        let fp = crate::paint::FormParams { shadow: col.deepen(0.6), light: col.brighten(0.5), highlight: col.brighten(0.9), brush: "oil".into(), direction: "cross".into(), density: 0.6, blend: 0.9, seed, base: false, stroke_opacity: 0.24, shadow_amount: 0.45, ..Default::default() };
+                        let fp = crate::paint::FormParams { shadow: col.deepen(0.6), light: col.brighten(0.5), highlight: col.brighten(0.9), brush: "oil".into(), direction: "cross".into(), density: 0.6, blend: 0.9, seed, base: false, stroke_opacity: 0.1, shadow_amount: 0.45, ..Default::default() };
                         p.paint_form(&face, None, &fp)?;
                     }
                     // emblem: engraved into the gem (or raised metal)
@@ -405,14 +405,37 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                         let a = (-90.0 + rot + i as f32 * 360.0 / sides as f32).to_radians();
                         128.0 + a.sin() * fr
                     }).fold(f32::MIN, f32::max);
+                    let ymin = (0..sides).map(|i| {
+                        let a = (-90.0 + rot + i as f32 * 360.0 / sides as f32).to_radians();
+                        128.0 + a.sin() * fr
+                    }).fold(f32::MAX, f32::min);
+                    // does the outline end in a corner (vs a flat edge) at the bottom / top?
+                    let corner_at = |target: f32| (0..sides).any(|i| {
+                        let a = (-90.0 + rot + i as f32 * 360.0 / sides as f32 - target).rem_euclid(360.0);
+                        !(1.0..=359.0).contains(&a)
+                    });
+                    let corner_spread = 90.0 - 90.0 * (sides as f32 - 2.0) / sides as f32;
+                    let scroll_fx = json!([
+                        {"type": "metal", "preset": frame_metal, "size": 2.6, "profile": "smooth", "specular": 1.1},
+                        {"type": "outline", "color": "#2c1a06", "width": 1.1},
+                        {"type": "drop_shadow", "color": "#00000080", "dx": 0, "dy": 3, "blur": 3}]);
+                    if b(params, "flourish", true) {
+                        // small crest of scrollwork on top of the frame
+                        let spread = if corner_at(-90.0) { corner_spread } else { 0.0 };
+                        let kk = ((ymin + 3.0 - 6.0) / 30.0).clamp(0.3, 0.62);
+                        let tl = layer(p, &sid, "crest", json!({"effects": scroll_fx.clone()}))?;
+                        put(p, &tl, json!([{"name":"crest","shape":{"type":"scroll","w":100.0 * kk,"h":36.0 * kk,"style":"corner","curl":1.25,"leaves":1,"spread":spread,"weight":1.25},"style":{"fill":"#d8a030","stroke":null},"y":ymin + 3.0,"rotation":180}]))?;
+                    }
                     if b(params, "clasp", true) {
-                        let tl = layer(p, &sid, "clasp", json!({"effects": [
-                            {"type": "metal", "preset": frame_metal, "size": 3.5, "profile": "smooth", "specular": 1.0},
-                            {"type": "outline", "color": "#2c1a06", "width": 1.2},
-                            {"type": "drop_shadow", "color": "#00000080", "dx": 0, "dy": 3, "blur": 3}]}))?;
-                        put(p, &tl, json!([{"name":"clasp","shape":{"type":"icon","name":"clasp","size":46},"style":{"fill":"#d8a030","stroke":null},"y":ymax + 4.0}]))?;
+                        // scrollwork clasp hugging the bottom of the frame, with a small jewel
+                        let spread = if corner_at(90.0) { corner_spread } else { 0.0 };
+                        // on a corner the jewel sits on the tip and the wings climb the two edges
+                        let y0 = if spread > 0.0 { ymax - 10.0 } else { ymax - 8.0 };
+                        let kk = ((251.0 - y0) / 36.0).clamp(0.5, 1.1);
+                        let tl = layer(p, &sid, "clasp", json!({"effects": scroll_fx}))?;
+                        put(p, &tl, json!([{"name":"clasp","shape":{"type":"scroll","w":100.0 * kk,"h":36.0 * kk,"style":"clasp","curl":1.5,"leaves":2,"spread":spread,"weight":1.15},"style":{"fill":"#d8a030","stroke":null},"y":y0}]))?;
                         let gl = layer(p, &sid, "clasp_jewel", json!({"effects":[{"type":"emboss","profile":"dome","size":4,"specular":1.4},{"type":"outline","color":"#1a0a04","width":1}]}))?;
-                        put(p, &gl, json!([{"name":"jewel","shape":{"type":"ellipse","rx":4.5,"ry":5.5},"style":{"fill": col.deepen(0.15),"stroke":null},"y":ymax + 12.0}]))?;
+                        put(p, &gl, json!([{"name":"jewel","shape":{"type":"ellipse","rx":5.0 * kk,"ry":5.0 * kk},"style":{"fill": col.deepen(0.15),"stroke":null},"y":y0 + 13.0 * kk}]))?;
                     }
                     let gl = layer(p, &sid, "glint", json!({"effects":[{"type":"glow","color":"#fff6c8","radius":5}]}))?;
                     put(p, &gl, json!([{"name":"glint","shape":{"type":"glint","size":22,"rays":8},"x":128.0 + fr * 0.4,"y":128.0 - fr * 0.55}]))?;
@@ -437,7 +460,7 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                     if is_painted {
                         // velvet body painted loosely; trim drawn on its own metal layer above
                         put(p, &cu, json!([{"name":"cushion","shape":{"type":"cushion","w":196,"h":104,"tassels":false},"style":{"fill":velvet,"stroke":null,"details":false},"y":172}]))?;
-                        let fp = crate::paint::FormParams { shadow: vcol.deepen(0.78), light: vcol.brighten(0.38), highlight: vcol.brighten(0.8), brush: "oil".into(), direction: "loose".into(), density: 1.1, blend: 0.9, seed, shadow_amount: 0.45, ..Default::default() };
+                        let fp = crate::paint::FormParams { shadow: vcol.deepen(0.78), light: vcol.brighten(0.38), highlight: vcol.brighten(0.8), brush: "oil".into(), direction: "loose".into(), density: 1.1, blend: 0.9, seed, shadow_amount: 0.45, highlights: false, ..Default::default() };
                         let (pl, _, _) = p.paint_form(&cu, None, &fp)?;
                         // contact shadow where the treasure sits in the velvet
                         let mut glaze = crate::paint::BrushSpec::preset("glaze");

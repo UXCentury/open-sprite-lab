@@ -525,7 +525,7 @@ impl EditorApp {
                 }
                 Tool::Stamp => {
                     egui::ComboBox::from_id_salt("stamp").selected_text(self.stamp.as_str()).show_ui(ui, |ui| {
-                        for k in ["icon", "facet", "badge", "diamond", "cushion", "glint"] {
+                        for k in ["icon", "facet", "badge", "diamond", "cushion", "glint", "scroll"] {
                             ui.selectable_value(&mut self.stamp, k.to_string(), k);
                         }
                     });
@@ -984,7 +984,7 @@ impl EditorApp {
                 match self.stamp.as_str() {
                     "facet" => {
                         style.stroke = None;
-                        Shape::Facet { sides: self.stamp_sides, radius: m / 2.0, table: 0.5, contrast: 1.0 }
+                        Shape::Facet { sides: self.stamp_sides, radius: m / 2.0, table: 0.5, contrast: 1.0, rotate: 0.0 }
                     }
                     "badge" => Shape::Badge { sides: self.stamp_sides, radius: m / 2.0, thickness: m * 0.08, corner: m * 0.04, ornaments: true },
                     "diamond" => Shape::Diamond { width: w, seed: (self.rev % 97) as u32 },
@@ -993,6 +993,12 @@ impl EditorApp {
                         style.stroke = None;
                         style.fill = Some(Paint::Solid(Color::WHITE));
                         Shape::Glint { size: m, rays: 8 }
+                    }
+                    "scroll" => {
+                        // the shape hangs below its origin: lift it so it fills the dragged box
+                        let id = self.project.add_item(&self.layer.clone().unwrap(), "scroll", Shape::Scroll { w, h, curl: 1.5, mirror: true, style: "clasp".into(), leaves: 2, spread: 0.0, weight: 1.0 }, Some(style), Transform::at(c[0], c[1] - h / 2.0));
+                        self.selected = id.ok();
+                        return;
                     }
                     _ => Shape::Icon { name: self.stamp_icon.clone(), size: m },
                 }

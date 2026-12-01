@@ -278,7 +278,7 @@ fn finishing_effects_and_supersampling() {
     let mut p = Project::new("t");
     let sid = p.add_sprite("s", 96, 96);
     let l = p.add_layer(&sid, "").unwrap();
-    p.add_item(&l, "", Shape::Facet { sides: 6, radius: 40.0, table: 0.5, contrast: 1.0 }, Some(Style::filled("#2f8ff0")), Transform::at(48.0, 48.0)).unwrap();
+    p.add_item(&l, "", Shape::Facet { sides: 6, radius: 40.0, table: 0.5, contrast: 1.0, rotate: 0.0 }, Some(Style::filled("#2f8ff0")), Transform::at(48.0, 48.0)).unwrap();
     p.patch(&l, &json!({"effects":[{"type":"form_light"},{"type":"gemstone","sparkles":5},{"type":"bloom"},{"type":"sharpen"}]})).unwrap();
     p.patch(&sid, &json!({"post":[{"type":"bloom","threshold":0.6},{"type":"sharpen","amount":0.8}]})).unwrap();
     let s = p.sprite(&sid).unwrap();
@@ -302,4 +302,68 @@ fn s_grade_recipes_render() {
         assert!(render::alpha_bounds(&render::render_sprite_hq(s, 0.5)).is_some(), "{r}");
     }
     assert!(Project::from_json(&p.to_json()).is_ok());
+}
+
+#[test]
+fn scroll_ornament_renders_clean() {
+    let variants = [
+        json!({"type":"scroll","w":120,"h":44}),
+        json!({"type":"scroll","w":120,"h":44,"style":"corner","spread":45,"leaves":6,"curl":3.5}),
+        json!({"type":"scroll","w":120,"h":44,"style":"flourish","mirror":false,"leaves":0,"curl":0.25,"weight":3.0}),
+        json!({"type":"scroll","w":90,"h":200,"spread":-90,"curl":0.0,"weight":0.0}),
+        json!({"type":"scroll","w":0,"h":0}),
+    ];
+    for v in variants {
+        let shape: Shape = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!(shape.type_name(), "scroll");
+        shape.validate().unwrap();
+        // geometry is finite for every parameter combination
+        let prims = osl_core::geom::build(&shape, 0);
+        assert!(prims.iter().flat_map(|p| p.contours.iter().flatten()).all(|p| p[0].is_finite() && p[1].is_finite()), "{v}: NaN in geometry");
+        let mut p = Project::new("t");
+        let sid = p.add_sprite("s", 160, 120);
+        let l = p.add_layer(&sid, "").unwrap();
+        p.patch(&l, &json!({"effects":[{"type":"metal","preset":"gold","size":3},{"type":"outline","color":"#2c1a06","width":1},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":3,"blur":3}]})).unwrap();
+        p.add_item(&l, "", shape, None, Transform::at(80.0, 40.0)).unwrap();
+        let pm = render::render_sprite_hq(p.sprite(&sid).unwrap(), 1.0);
+        if v["w"].as_f64().unwrap() > 0.0 {
+            assert!(pm.data().chunks(4).filter(|c| c[3] > 200).count() > 150, "{v}: renders pixels");
+        }
+        assert!(pm.data().chunks(4).all(|c| c[0] <= c[3] && c[1] <= c[3] && c[2] <= c[3]), "{v}: premultiplied invariant");
+        // round-trips through the file format
+        let back = Project::from_json(&p.to_json()).unwrap();
+        assert_eq!(back, p);
+    }
+    assert!(serde_json::from_value::<Shape>(json!({"type":"scroll","w":10,"h":10,"style":"nope"})).unwrap().validate().is_err());
+    // old files without the new facet field still load, and the turned facet stays clean
+    let old: Shape = serde_json::from_value(json!({"type":"facet","sides":4,"radius":40})).unwrap();
+    assert!(matches!(old, Shape::Facet { rotate, .. } if rotate == 0.0));
+    for (sides, rot) in [(3u32, 180.0f32), (4, 45.0), (5, 13.0), (12, 0.0)] {
+        let prims = osl_core::geom::build(&Shape::Facet { sides, radius: 40.0, table: 0.5, contrast: 3.0, rotate: rot }, 0);
+        assert!(prims.iter().flat_map(|p| p.contours.iter().flatten()).all(|p| p[0].is_finite() && p[1].is_finite()));
+    }
+}
+
+#[test]
+fn coins_textures_and_small_forms() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 128, 128);
+    let l = p.add_layer(&sid, "").unwrap();
+    for (x, t) in [(30.0, 0.0), (60.0, 0.6), (90.0, 0.9)] {
+        p.add_item(&l, "", Shape::Coin { radius: 16.0, tilt: t, thickness: None }, None, Transform::at(x, 40.0)).unwrap();
+    }
+    let w = p.add_layer(&sid, "").unwrap();
+    p.add_item(&w, "", Shape::Rect { w: 80.0, h: 30.0, radius: 4.0, chamfer: 0.0 }, Some(Style::filled("#8a4a1e")), Transform::at(64.0, 90.0)).unwrap();
+    for kind in ["wood", "stone", "fabric", "leather", "brushed"] {
+        p.patch(&w, &json!({"effects":[{"type":"texture","kind":kind},{"type":"form_light"},{"type":"metal","preset":"gold"}]})).unwrap();
+        let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+        assert!(pm.data().chunks(4).all(|c| c[0] <= c[3] && c[1] <= c[3] && c[2] <= c[3]), "{kind}");
+    }
+    // a small pearl under form_light stays light, not gray
+    let pl = p.add_layer(&sid, "").unwrap();
+    p.add_item(&pl, "", Shape::Ellipse { rx: 6.0, ry: 6.0 }, Some(Style::filled("#f2ece6")), Transform::at(110.0, 110.0)).unwrap();
+    p.patch(&pl, &json!({"effects":[{"type":"form_light","shadow":"#7a6a80","light":"#ffffff"}]})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let i = ((110 * 128 + 110) * 4) as usize;
+    assert!(pm.data()[i] > 170, "pearl center stays light: {:?}", &pm.data()[i..i + 4]);
 }

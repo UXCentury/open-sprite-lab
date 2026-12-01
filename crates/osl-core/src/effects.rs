@@ -217,6 +217,13 @@ fn dilate(alpha: &[f32], w: usize, h: usize, width: f32) -> Vec<f32> {
 /// Unit surface normals from a crisp distance-field height map.
 /// `profile`: chisel | smooth | dome | ridge. `size` in buffer px.
 pub fn height_normals(alpha: &[f32], w: usize, h: usize, size: f32, profile: &str, depth: f32, inset: bool) -> Vec<[f32; 3]> {
+    height_normals_smooth(alpha, w, h, size, profile, depth, inset, 1.2)
+}
+
+/// Like `height_normals`, with extra smoothing of the height field (px). Large smoothing rounds
+/// off the distance field's medial-axis ridges (the "roof" crease on rectangles).
+#[allow(clippy::too_many_arguments)]
+pub fn height_normals_smooth(alpha: &[f32], w: usize, h: usize, size: f32, profile: &str, depth: f32, inset: bool, smooth: f32) -> Vec<[f32; 3]> {
     let outside: Vec<bool> = alpha.iter().map(|&a| a < 0.5).collect();
     let d = distance_to(&outside, w, h);
     let size = size.max(0.5);
@@ -246,7 +253,8 @@ pub fn height_normals(alpha: &[f32], w: usize, h: usize, size: f32, profile: &st
             prof(dd.max(0.0) / size) * size
         })
         .collect();
-    hgt = blur(&hgt, w, h, 1.2);
+    hgt = blur(&hgt, w, h, smooth.max(1.2));
+    // keep the silhouette edge: smoothing must not raise the outside
     let k = depth * if inset { -1.0 } else { 1.0 };
     let mut n = vec![[0.0f32, 0.0, 1.0]; alpha.len()];
     for y in 0..h {
@@ -569,7 +577,7 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
             let d = distance_to(&outside, w, h);
             let dmax = d.iter().cloned().fold(0.0f32, f32::max).max(1.0);
             let sz = if *size > 0.0 { size * scale } else { dmax * 0.95 };
-            let n = height_normals(&a, w, h, sz, "dome", 1.0, false);
+            let n = height_normals_smooth(&a, w, h, sz, "dome", 1.0, false, sz * 0.35);
             let l = light_dir(*angle, *elevation);
             let flat = l[2];
             let hv = { let v = [l[0], l[1], l[2] + 1.0]; let m = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / m, v[1] / m, v[2] / m] };
@@ -585,10 +593,12 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 let c = [q[0] / al, q[1] / al, q[2] / al];
                 let nn = n[i];
                 let lam = nn[0] * l[0] + nn[1] * l[1] + nn[2] * l[2];
-                let s_amt = smoothstep(flat + 0.04, flat - 0.5, lam);
+                let s_amt = smoothstep(flat + 0.04, flat - 0.5, lam) * (0.55 + 0.45 * smoothstep(3.0, 14.0, dmax / scale.max(0.01)));
                 let l_amt = smoothstep(flat - 0.02, flat + 0.38, lam);
                 let edge = 1.0 - smoothstep(0.0, sz * 0.32, d[i]);
-                let occ = (occlusion * edge * (0.35 + 0.65 * s_amt)).min(1.0);
+                // tiny forms (pearls, studs) are almost all edge: fade occlusion out for them
+                let small = smoothstep(3.0, 14.0, dmax / scale.max(0.01));
+                let occ = (occlusion * edge * (0.35 + 0.65 * s_amt) * small).min(1.0);
                 let sp = (nn[0] * hv[0] + nn[1] * hv[1] + nn[2] * hv[2]).max(0.0).powf(*shininess);
                 let spec = (((sp - flat_spec) / (1.0 - flat_spec).max(1e-3)).max(0.0) * specular).min(1.0);
                 let mut o = [0.0f32; 3];
@@ -687,15 +697,18 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                     let glow_k = ((1.0 - gd).max(0.0)).powf(1.2) * g * 1.15;
                     let hot = ((1.0 - gd * 2.4).max(0.0)).powi(2) * g;
                     let proj = ((fx - cx) * lx + (fy - cy) * ly) / ext;
-                    let dark_k = smoothstep(0.0, 1.0, proj) * 0.24;
-                    let rim_k = (1.0 - smoothstep(0.0, ext * 0.16, d[i])) * 0.38;
+                    let dark_k = smoothstep(0.0, 1.0, proj) * 0.1;
+                    let rim_k = (1.0 - smoothstep(0.0, ext * 0.1, d[i])) * 0.3;
                     let deep = c.deepen(0.55).f32();
                     let bright = c.brighten(0.55).f32();
                     let hotc = c.brighten(0.92).f32();
                     let mut o = c.f32();
                     for ch in 0..3 {
                         o[ch] += (deep[ch] - o[ch]) * (dark_k + rim_k).min(1.0);
-                        o[ch] = 1.0 - (1.0 - o[ch]) * (1.0 - bright[ch] * glow_k.min(1.0) * 0.85);
+                        // light leaving the stone multiplies what is there, so facet planes keep
+                        // their contrast while the far side turns luminous
+                        o[ch] = 1.0 - (1.0 - o[ch]).clamp(0.0, 1.0).powf(1.0 + 1.5 * glow_k.min(1.2));
+                        o[ch] = 1.0 - (1.0 - o[ch]) * (1.0 - bright[ch] * glow_k.min(1.0) * 0.35);
                         o[ch] += (hotc[ch] - o[ch]) * hot.min(1.0);
                         let s = sp_cov[i];
                         o[ch] += (1.0 - o[ch]) * s * (0.75 + 0.25 * hotc[ch]);
@@ -739,6 +752,50 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
             for (i, q) in buf.px.iter_mut().enumerate() {
                 for c in 0..3 {
                     q[c] = (q[c] + (q[c] - chans[c][i]) * amount).clamp(0.0, q[3].max(0.0));
+                }
+            }
+        }
+        Effect::Texture { kind, scale: ts, angle, amount, color, seed } => {
+            let (sa, ca) = angle.to_radians().sin_cos();
+            let tint = color.f32();
+            let s0 = (ts * scale).max(0.2);
+            for y in 0..h {
+                for x in 0..w {
+                    let q = &mut buf.px[y * w + x];
+                    if q[3] <= 0.0 {
+                        continue;
+                    }
+                    // texture space: rotated, in sprite px / scale
+                    let (fx, fy) = (x as f32, y as f32);
+                    let u = (fx * ca + fy * sa) / s0;
+                    let v = (-fx * sa + fy * ca) / s0;
+                    let n = |a: f32, b: f32, k: u32| value_noise2(a, b, seed.wrapping_add(k));
+                    let m = match kind.as_str() {
+                        // grain lines along u, warped by low-frequency noise, with knots
+                        "wood" => {
+                            let warp = n(u / 18.0, v / 6.0, 1) * 3.0 + n(u / 5.0, v / 2.0, 2) * 0.6;
+                            let rings = ((v * 0.9 + warp) * PI).sin();
+                            let fine = n(u / 1.2, v * 1.6, 3) * 0.35;
+                            (rings * 0.65 + fine).clamp(-1.0, 1.0)
+                        }
+                        "stone" => n(u / 6.0, v / 6.0, 4) * 0.6 + n(u / 1.5, v / 1.5, 5) * 0.4,
+                        "fabric" => ((u * 2.2).sin() * (v * 2.2).sin()) * 0.6 + n(u / 2.0, v / 2.0, 6) * 0.4,
+                        "leather" => {
+                            let c = n(u / 2.0, v / 2.0, 7).abs();
+                            (0.4 - c) * 1.6 + n(u / 0.8, v / 0.8, 8) * 0.2
+                        }
+                        // brushed metal: long fine streaks
+                        _ => n(u / 25.0, v * 3.0, 9) * 0.7 + n(u / 4.0, v * 6.0, 10) * 0.3,
+                    };
+                    let k = amount * m.max(0.0);
+                    let lift = amount * 0.35 * (-m).max(0.0);
+                    let al = q[3];
+                    for c in 0..3 {
+                        // dark grain toward the tint color, light grain lifts a little
+                        let v0 = q[c] / al;
+                        let dv = v0 + (tint[c] - v0) * k * tint[3];
+                        q[c] = (dv + (1.0 - dv) * lift * 0.5).clamp(0.0, 1.0) * al;
+                    }
                 }
             }
         }
@@ -796,7 +853,12 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                     let (rx, ry) = (2.0 * nn[2] * nn[0], 2.0 * nn[2] * nn[1]);
                     let up = -ry;
                     let side = rx * lxy[0] + ry * lxy[1];
-                    let env = 0.08 - 0.16 * ((y as f32 - y0 as f32) / hgt);
+                    let yr = (y as f32 - y0 as f32) / hgt;
+                    // studio environment: bright sky above, a dark horizon band, warm ground
+                    // bounce below; flat plateaus mirror it instead of turning one color
+                    let flatness = nn[2].powi(4);
+                    let horizon = -0.22 * (-((yr - 0.56) / 0.09).powi(2)).exp() + 0.1 * (-((yr - 0.3) / 0.12).powi(2)).exp();
+                    let env = 0.08 - 0.16 * yr + horizon * flatness;
                     let t = 0.5 + 0.4 * up + 0.14 * side + env + detail * (lum - 0.55);
                     let c = sample_stops(&stops, t);
                     p[0] = c[0] * al;
@@ -923,6 +985,8 @@ pub fn metal_ramp(preset: &str) -> Vec<(f32, Color)> {
         "copper" => hexs(&[(0.0, "#240a04"), (0.15, "#6b2a12"), (0.28, "#c25e33"), (0.4, "#7d3519"), (0.52, "#d46e40"), (0.65, "#f3a37a"), (0.75, "#ffe1cf"), (0.87, "#c6603a"), (1.0, "#fff1e8")]),
         "rose_gold" => hexs(&[(0.0, "#2e1414"), (0.15, "#7a3f3f"), (0.3, "#d08b7f"), (0.4, "#93524c"), (0.52, "#e0a090"), (0.65, "#f6cabc"), (0.75, "#fff0ea"), (0.86, "#cf8a7c"), (1.0, "#fff7f4")]),
         "obsidian" => hexs(&[(0.0, "#030305"), (0.3, "#12121a"), (0.45, "#262636"), (0.55, "#4a4a66"), (0.62, "#191924"), (0.8, "#2c2c40"), (0.9, "#8a8ab0"), (1.0, "#d0d0f0")]),
-        _ => hexs(&[(0.0, "#2e1802"), (0.12, "#6b420a"), (0.25, "#c08a22"), (0.36, "#8a5a10"), (0.5, "#e2ad32"), (0.62, "#f7d466"), (0.72, "#fff4c4"), (0.84, "#f0c048"), (1.0, "#fffbe8")]),
+        "pale_gold" => hexs(&[(0.0, "#2e1802"), (0.12, "#6b420a"), (0.25, "#c08a22"), (0.36, "#8a5a10"), (0.5, "#e2ad32"), (0.62, "#f7d466"), (0.72, "#fff4c4"), (0.84, "#f0c048"), (1.0, "#fffbe8")]),
+        // rich saturated gold: orange-brown shadows, deep yellow body, cream highlights
+        _ => hexs(&[(0.0, "#2a1000"), (0.1, "#5e2c02"), (0.22, "#b5650a"), (0.32, "#7a3e04"), (0.46, "#e49a12"), (0.58, "#ffc21f"), (0.68, "#ffe27a"), (0.76, "#fff6d2"), (0.86, "#f2a81a"), (1.0, "#fffbe6")]),
     }
 }

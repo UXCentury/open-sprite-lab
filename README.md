@@ -30,7 +30,7 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
 - **Premium detail.** SVG path shapes (Bézier curves and arcs) for any outline, 27 built-in
   emblems, polished **metal** materials (gold, silver, bronze, copper, steel, rose gold,
   obsidian) with banded reflections, glassy gloss, carved faceted gem faces, brilliant-cut
-  diamonds, velvet cushions with piping and tassels, symbol frames and sparkle glints.
+  diamonds, velvet cushions with piping and tassels, symbol frames, parametric gold scrollwork (`scroll`) and sparkle glints.
 - **Game-art generators.** Bones, chains, claw slashes, card frames, faceted gems, clouds, sparks,
   flames, lightning, impact bursts, rings and shockwaves, swirls, leaves, and a chunky carved
   display font (0-9, A-Z, runes). Each one comes with shading details.
@@ -46,6 +46,8 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
   sends the agent a picture of its own work, optionally with a labelled coordinate grid and
   highlighted item bounds so it can place things precisely. The editor watches the same file, so you see the
   agent draw live and the agent sees your edits.
+
+<p align="center"><img src="docs/hero_symbols.png" alt="Hero symbols painted by an AI agent through the MCP server: a goblet with a purple glass bowl on a velvet cushion, an open treasure chest with painted wood grain, gold bands and glowing coins, a jeweled crown on red velvet, and an emerald clover symbol in a ruby-studded gold frame" width="720" /><br/><sub><i>Painted by an AI agent (Claude Fable) entirely through the MCP tools: shapes, metal, painted brushwork and hand strokes. Project: <code>examples/hero/hero_symbols.osl</code>.</i></sub></p>
 
 <p align="center"><img src="docs/slot_symbols.png" alt="Slot symbols made with the slot_symbol and jewel_cushion recipes: gold, silver, bronze, obsidian and rose-gold framed faceted gems with bolt, moon, trident, clover, seven, bell, skull and heart emblems, and a diamond, goblet, golden apple and crown on velvet cushions" width="720" /></p>
 
@@ -110,7 +112,7 @@ the `openspritelab://guide` resource.
 | **T** text | carved display text and digits |
 | Inspector | every parameter of the selected item, layer, effect and sprite |
 | 🖌 Paint form | paints the selected layer's shape with shadow, light and highlight strokes on a clipping layer |
-| **S** stamp | icons, faceted gem faces, symbol frames, diamonds, cushions, glints |
+| **S** stamp | icons, faceted gem faces, symbol frames, diamonds, cushions, glints, scrollwork |
 | Recipes menu | complete sprites in one click: slot_symbol, jewel_cushion, flame_sword, slime, portal, impact, bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion |
 | ▶ play | previews `name_01…` frame sequences at the chosen fps |
 
