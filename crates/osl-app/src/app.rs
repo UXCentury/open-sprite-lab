@@ -6,6 +6,9 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
+/// Layers panel row: id, name, visible, items (id, name, type).
+type LayerRow = (String, String, bool, Vec<(String, String, String)>);
+
 const ACCENT: Color32 = Color32::from_rgb(240, 138, 75);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -643,7 +646,7 @@ impl EditorApp {
                 self.changed();
             }
         });
-        let layers: Vec<(String, String, bool, Vec<(String, String, String)>)> = self
+        let layers: Vec<LayerRow> = self
             .current_sprite()
             .map(|s| {
                 s.layers

@@ -665,7 +665,7 @@ fn sheet(p: &Project, ids: &[String], cell: u32) -> R<Vec<u8>> {
     for (i, px) in pm.pixels_mut().iter_mut().enumerate() {
         let x = i as u32 % (cols * cell);
         let y = i as u32 / (cols * cell);
-        let v = if ((x / 8) + (y / 8)) % 2 == 0 { 236 } else { 214 };
+        let v = if ((x / 8) + (y / 8)).is_multiple_of(2) { 236 } else { 214 };
         *px = sk::PremultipliedColorU8::from_rgba(v, v, v, 255).unwrap();
     }
     for (i, id) in ids.iter().enumerate() {
@@ -694,7 +694,7 @@ pub fn run_stdio(path: Option<PathBuf>) {
         let resp = match serde_json::from_str::<Value>(line) {
             Ok(Value::Array(batch)) => {
                 let r: Vec<Value> = batch.iter().filter_map(|m| server.handle(m)).collect();
-                (!r.is_empty()).then(|| Value::Array(r))
+                (!r.is_empty()).then_some(Value::Array(r))
             }
             Ok(msg) => server.handle(&msg),
             Err(e) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}})),

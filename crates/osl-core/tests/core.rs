@@ -441,7 +441,7 @@ fn item_effects_stay_on_their_item() {
     assert_eq!(rgba_at(&pm, 62, 24)[3], 0, "neighbour untouched");
     // round-trips, and empty stacks are not serialized
     let json = p.to_json();
-    assert_eq!(json.matches("\"effects\": [").count(), 2 + 0, "{json}");
+    assert_eq!(json.matches("\"effects\": [").count(), 2, "{json}");
     assert_eq!(Project::from_json(&json).unwrap(), p);
 }
 

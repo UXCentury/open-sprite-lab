@@ -199,6 +199,7 @@ fn edt_1d(f: &[f64], d: &mut [f64], v: &mut [usize], z: &mut [f64]) {
         z[k + 1] = f64::INFINITY;
     }
     k = 0;
+    #[allow(clippy::needless_range_loop)] // q is both the index and the coordinate
     for q in 0..n {
         while z[k + 1] < q as f64 {
             k += 1;
@@ -467,8 +468,8 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
         Effect::Bevel { size, angle, strength, highlight, shadow } => {
             let a = buf.alpha();
             let f = facing(&a, w, h, size * scale, *angle);
-            let hl: Vec<f32> = f.iter().map(|v| (v * strength).max(0.0).min(1.0)).collect();
-            let sh: Vec<f32> = f.iter().map(|v| (-v * strength).max(0.0).min(1.0)).collect();
+            let hl: Vec<f32> = f.iter().map(|v| (v * strength).clamp(0.0, 1.0)).collect();
+            let sh: Vec<f32> = f.iter().map(|v| (-v * strength).clamp(0.0, 1.0)).collect();
             buf.atop(*highlight, &hl);
             buf.atop(*shadow, &sh);
         }

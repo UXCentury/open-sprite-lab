@@ -478,7 +478,7 @@ fn apply_texture(pm: &mut sk::Pixmap, item: &Item, scale: f32) {
             let (k, darken) = match tex {
                 "pencil" => {
                     // graphite: diagonal streaks + paper tooth catching the lead, mostly solid
-                    let (u, v) = ((sx + sy) * 0.7071, (sy - sx) * 0.7071);
+                    let (u, v) = ((sx + sy) * std::f32::consts::FRAC_1_SQRT_2, (sy - sx) * std::f32::consts::FRAC_1_SQRT_2);
                     let streak = value_noise2(u / 6.0, v / 0.7, seed ^ 0x99);
                     (smoothstep(-0.9, 0.1, streak * 0.6 + tooth * 0.5 + fine * 0.25) * 0.9, 0.0)
                 }
@@ -489,8 +489,8 @@ fn apply_texture(pm: &mut sk::Pixmap, item: &Item, scale: f32) {
                 _ => (1.0, 0.0),
             };
             let k = k.clamp(0.0, 1.0);
-            for c in 0..3 {
-                p[c] *= k * (1.0 - darken);
+            for v in p.iter_mut().take(3) {
+                *v *= k * (1.0 - darken);
             }
             p[3] *= k;
         }
@@ -513,7 +513,7 @@ pub fn render_preview_png(s: &Sprite, scale: f32, checker: bool) -> Result<Vec<u
     for (i, px) in pm.pixels_mut().iter_mut().enumerate() {
         let x = i as u32 % art.width();
         let y = i as u32 / art.width();
-        let v = if ((x / cell) + (y / cell)) % 2 == 0 { 236 } else { 212 };
+        let v = if ((x / cell) + (y / cell)).is_multiple_of(2) { 236 } else { 212 };
         *px = sk::PremultipliedColorU8::from_rgba(v, v, v, 255).unwrap();
     }
     pm.draw_pixmap(0, 0, art.as_ref(), &sk::PixmapPaint::default(), sk::Transform::identity(), None);

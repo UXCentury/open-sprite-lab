@@ -707,7 +707,7 @@ fn flame(w: f32, h: f32, tongues: u32, seed: u32) -> Vec<Prim> {
     let mut specs = vec![([0.0f32, 0.0f32], h, w * 0.3, rng.range(-0.15, 0.15), rng.range(0.6, 1.0), rng.f() * TAU)];
     for k in 1..tongues.max(1) {
         let side = if k % 2 == 1 { -1.0 } else { 1.0 };
-        let j = ((k + 1) / 2) as f32;
+        let j = k.div_ceil(2) as f32;
         let x = side * w * (0.1 + 0.11 * j) * rng.range(0.8, 1.15);
         let th = h * rng.range(0.42, 0.78) / (1.0 + 0.25 * (j - 1.0));
         specs.push(([x, -h * 0.02], th, w * rng.range(0.15, 0.22), side * rng.range(0.25, 0.6), rng.range(0.5, 1.2), rng.f() * TAU));
@@ -1346,6 +1346,7 @@ fn lobe(center: &[P], width: f32) -> Vec<P> {
     oriented(ribbon(center, &widths, false), true)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scroll(w: f32, h: f32, curl: f32, mirror: bool, style: &str, leaves: u32, spread: f32, weight: f32) -> Vec<Prim> {
     let curl = if curl.is_finite() { curl.clamp(0.25, 3.5) } else { 1.25 };
     let wt = if weight.is_finite() { weight.clamp(0.3, 3.0) } else { 1.0 };
@@ -1394,7 +1395,7 @@ fn scroll(w: f32, h: f32, curl: f32, mirror: bool, style: &str, leaves: u32, spr
         let s_at = (arc_len + first * (0.1 + 0.62 * t)).min(total * 0.98);
         let (pt, tan) = at_length(&main, &acc, s_at);
         let size = 1.05 - 0.35 * t;
-        let from = add(pt, mul(perp(tan), -1.0 * wt));
+        let from = add(pt, mul(perp(tan), -wt));
         let (lf, _) = spiral_path(from, tan[1].atan2(tan[0]) - deg(54.0), &[(deg(98.0), 8.5 * size, 5.5 * size)]);
         wing.push(lobe(&lf, 6.4 * wt * size));
     }
@@ -1508,7 +1509,8 @@ fn jewel_unit(cut: &str, a: f32) -> f32 {
         "cushion" => (c.abs().powf(3.0) + s.abs().powf(3.0)).powf(-1.0 / 3.0),
         "marquise" => lens(1.0, 0.5),
         // point on top, round below
-        "pear" => if s < 0.0 { lens(1.3, 1.0) } else { 1.0 },
+        "pear" if s < 0.0 => lens(1.3, 1.0),
+        "pear" => 1.0,
         "heart" => {
             // implicit heart (x²+y²-1)³ - x²y³ = 0 with y up, star-shaped around the origin
             let f = |r: f32| {

@@ -792,7 +792,7 @@ pub fn form_passes(alpha: &[f32], w: usize, h: usize, fp: &FormParams) -> Vec<Pa
     {
         // find the brightest spot of the form
         let (mut best, mut bx, mut by) = (f32::MIN, 0.0f32, 0.0f32);
-        let stepg = ((w.max(h) / 96).max(1)) as usize;
+        let stepg = (w.max(h) / 96).max(1);
         for y in (0..h).step_by(stepg) {
             for x in (0..w).step_by(stepg) {
                 if inside[y * w + x] && d[y * w + x] > size * 0.4 {
