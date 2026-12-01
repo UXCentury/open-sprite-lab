@@ -671,6 +671,10 @@ pub enum Shape {
         fire: f32,
         #[serde(default)]
         seed: u32,
+        /// Main facets around the table (default 8). Fewer = bigger, bolder facets that still
+        /// read at 64 px; more = a busier, finer stone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mains: Option<u32>,
     },
     /// Box seen in 3/4 view (chests, crates, blocks): front face `w` × `h` centered on the origin,
     /// a receding right side face `depth` px deep, and an optional lid on top: `flat` or `dome`
@@ -689,6 +693,17 @@ pub enum Shape {
         lid_h: Option<f32>,
         #[serde(default)]
         planks: u32,
+        /// Metal straps for `part: bands`: x positions across the front as fractions of `w`
+        /// (-0.5 = left edge, 0 = center). Each runs down the front and over the vault.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bands: Vec<f32>,
+        /// Strap width (default 0.12 × w).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        band_w: Option<f32>,
+        /// body (the wooden box) | bands (straps following the lid curve, a rim band along
+        /// the lid seam and an arched band around the end cap; give it a metal material).
+        #[serde(default = "d_body", skip_serializing_if = "is_body")]
+        part: String,
     },
     /// Cylinder / disc seen from slightly above: elliptical top face (`rx` × `ry`) and a body
     /// `h` tall. With rotation 90 it is a coin seen at an angle (face + thick edge); `ridges`
@@ -702,6 +717,10 @@ pub enum Shape {
         /// Bottom radius relative to the top (1 = straight; <1 = cup / flared top, >1 = pedestal).
         #[serde(default = "d_one")]
         taper: f32,
+        /// Open cup: no top face, and the body's top edge follows the front rim, so whatever
+        /// sits in the cup (an orb, a gem, liquid on a layer below) shows above that rim.
+        #[serde(default, skip_serializing_if = "is_false")]
+        open: bool,
     },
     /// Round-bottomed potion flask, origin at the bulb center. One shape gives every part, so
     /// a potion is the same spec repeated with a different `part`: `glass` (bulb + neck flowing
@@ -845,6 +864,15 @@ fn d_curl_bend() -> f32 {
 }
 fn d_curl_taper() -> f32 {
     0.55
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn d_body() -> String {
+    "body".into()
+}
+fn is_body(s: &str) -> bool {
+    s == "body"
 }
 fn d_box_depth() -> f32 {
     24.0

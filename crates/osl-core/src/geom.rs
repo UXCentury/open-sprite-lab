@@ -417,10 +417,16 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Coin { radius, tilt, thickness } => coin(*radius, *tilt, thickness.unwrap_or(radius * 0.14)),
         Shape::Scroll { w, h, curl, mirror, style, leaves, spread, weight } => scroll(*w, *h, *curl, *mirror, style, *leaves, *spread, *weight),
         Shape::Facet { sides, radius, table, contrast, rotate } => facet(*sides, *radius, *table, *contrast, *rotate),
-        Shape::Jewel { cut, w, h, table, contrast, fire, seed: s } => jewel(cut, *w, *h, *table, *contrast, *fire, s.wrapping_add(seed)),
+        Shape::Jewel { cut, w, h, table, contrast, fire, seed: s, mains } => jewel(cut, *w, *h, *table, *contrast, *fire, s.wrapping_add(seed), *mains),
         Shape::Streak { w, h, turns, width, seed: s } => streak(*w, *h, *turns, width.unwrap_or(w * 0.07), s.wrapping_add(seed)),
-        Shape::Box3 { w, h, depth, lid, lid_h, planks } => box3(*w, *h, *depth, lid, *lid_h, *planks),
-        Shape::Cylinder { rx, ry, h, ridges, taper } => cylinder(*rx, *ry, *h, *ridges, *taper),
+        Shape::Box3 { w, h, depth, lid, lid_h, planks, bands, band_w, part } => {
+            if part == "bands" {
+                box3_bands(*w, *h, *depth, lid, *lid_h, *planks, bands, band_w.unwrap_or(w * 0.12))
+            } else {
+                box3(*w, *h, *depth, lid, *lid_h, *planks)
+            }
+        }
+        Shape::Cylinder { rx, ry, h, ridges, taper, open } => cylinder(*rx, *ry, *h, *ridges, *taper, *open),
         Shape::Flask { r, squash, neck_w, neck_h, lip, wall, level, part } => {
             let f = FlaskDims::new(*r, *squash, *neck_w, *neck_h, *lip, *wall);
             flask(&f, *level, part)
@@ -1574,7 +1580,8 @@ pub fn jewel_point(cut: &str, w: f32, h: Option<f32>, a: f32) -> P {
 }
 
 /// Front-view faceted gem (see `Shape::Jewel`). Facet shades are relative to the fill color.
-fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32, seed: u32) -> Vec<Prim> {
+#[allow(clippy::too_many_arguments)]
+fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32, seed: u32, mains: Option<u32>) -> Vec<Prim> {
     use crate::model::Color;
     let h = h.unwrap_or_else(|| jewel_default_h(cut, w));
     let c = contrast.max(0.0);
@@ -1660,7 +1667,7 @@ fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32
             facets.push(((0..8).map(|j| corner(t * s, j)).collect(), v));
         }
     } else {
-        let n: usize = if cut == "trillion" { 6 } else { 8 };
+        let n: usize = mains.map(|m| m.clamp(3, 16) as usize).unwrap_or(if cut == "trillion" { 6 } else { 8 });
         let step = 2.0 * PI / (2 * n) as f32;
         let phi = |k: usize| -PI / 2.0 + step * k as f32;
         let tc: Vec<P> = (0..n).map(|i| at(t, phi(2 * i))).collect();
@@ -1702,7 +1709,18 @@ fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32
         // the pavilion seen through the table: dark arrows toward the mains, lighter wedges
         // between them, and a bow-tie across the short axis of elongated cuts
         let culet = add(center, mul(light, -rr * 0.04));
-        for i in 0..n {
+        // a bold stone (fewer than 8 mains) shows the pavilion as big alternating triangles that
+        // still read at 64 px; a fine stone shows thin arrows and wedges
+        let bold = n < 8;
+        for i in (0..n).filter(|_| bold) {
+            let j = (i + 1) % n;
+            let tri = vec![culet, at(t * 0.97, phi(2 * i)), at(t * 0.97, phi(2 * j))];
+            let d = lit(cen(&tri));
+            let v = if i % 2 == 0 { -0.42 + d * 0.2 } else { 0.3 + d * 0.25 };
+            facets.push((tri, v + flash(i as u32 * 7 + 4) * 0.5));
+            edge(culet, at(t * 0.97, phi(2 * i)), -0.2);
+        }
+        for i in (0..n).filter(|_| !bold) {
             let a = phi(2 * i);
             let shaft = vec![culet, at(t * 0.93, a - step * 0.28), at(t * 0.99, a), at(t * 0.93, a + step * 0.28)];
             let d = lit(cen(&shaft));
@@ -1799,6 +1817,65 @@ fn grain(a: P, b: P, across: P, span: f32, lines: usize, seed: u32) -> Vec<Vec<P
         .collect()
 }
 
+/// How far along a `box3` dome's arch (0..1) the vault stays visible: past the crest, up to
+/// where the surface turns away from the viewer.
+fn vault_reach(dy: f32, lh: f32) -> f32 {
+    if lh <= 0.0 {
+        return 0.5;
+    }
+    ((dy / (lh * PI)).clamp(-1.0, 1.0).acos() / PI).clamp(0.5, 0.75)
+}
+
+/// Metal straps for a `box3` (see `Shape::Box3`): each strap runs down the front and over the
+/// vault band by band with the vault's shading, so the metal shows the lid's curvature. Adds a
+/// rim band along the lid seam and an arched band around the dome's end cap.
+#[allow(clippy::too_many_arguments)]
+fn box3_bands(w: f32, h: f32, depth: f32, lid: &str, lid_h: Option<f32>, planks: u32, bands: &[f32], bw: f32) -> Vec<Prim> {
+    let (dx, dy) = (depth * 0.62, -depth * 0.5);
+    let (x0, x1, y0, y1) = (-w / 2.0, w / 2.0, -h / 2.0, h / 2.0);
+    let lh = lid_h.unwrap_or(h * 0.45).max(0.0);
+    let dome = lid == "dome" && lh > 0.0;
+    let bw = bw.abs().clamp(1.0, w * 0.5);
+    let rim = bw * 0.62;
+    let arch = |a: P, b: P, t: f32| -> P { let q = lerp(a, b, t); [q[0], q[1] - lh * (t * PI).sin()] };
+    let nv = (planks.max(1) as usize).max(3) * 2;
+    let reach = vault_reach(dy, lh);
+    let mut prims = vec![];
+    for &f in bands {
+        let xc = (f.clamp(-0.5, 0.5) * w).clamp(x0 + bw * 0.5, x1 - bw * 0.5);
+        let (xa, xb) = (xc - bw * 0.5, xc + bw * 0.5);
+        prims.push(face(vec![[xa, y0], [xb, y0], [xb, y1], [xa, y1]], 0.0, 0.12));
+        if dome {
+            for k in 0..nv {
+                let (ta, tb) = (reach * k as f32 / nv as f32, reach * (k + 1) as f32 / nv as f32);
+                let (la, lb, ra, rb) = ([xa, y0], [xa + dx, y0 + dy], [xb, y0], [xb + dx, y0 + dy]);
+                let mut q: Vec<P> = (0..=3).map(|i| arch(la, lb, ta + (tb - ta) * i as f32 / 3.0)).collect();
+                q.extend((0..=3).rev().map(|i| arch(ra, rb, ta + (tb - ta) * i as f32 / 3.0)));
+                let up = (k as f32 + 0.5) / nv as f32;
+                prims.push(face(q, -0.2 + 0.6 * up.powf(0.9), 0.04));
+            }
+        }
+    }
+    // rim band along the lid seam: front and side
+    prims.push(face(vec![[x0 - 2.0, y0 - rim * 0.5], [x1, y0 - rim * 0.5], [x1, y0 + rim * 0.5], [x0 - 2.0, y0 + rim * 0.5]], 0.04, 0.1));
+    prims.push(face(vec![[x1, y0 - rim * 0.5], [x1 + dx, y0 + dy - rim * 0.5], [x1 + dx, y0 + dy + rim * 0.5], [x1, y0 + rim * 0.5]], -0.26, 0.06));
+    if dome {
+        // arched band around the end cap, inset from its edge
+        let (ra, rb) = ([x1, y0], [x1 + dx, y0 + dy]);
+        let n = 24;
+        let outer: Vec<P> = (0..=n).map(|i| arch(ra, rb, i as f32 / n as f32)).collect();
+        let inner: Vec<P> = (0..=n).map(|i| {
+            let t = i as f32 / n as f32;
+            let p = arch(ra, rb, t);
+            [p[0], p[1] + rim * (0.35 + 0.65 * (t * PI).sin())]
+        }).collect();
+        let mut cap = outer;
+        cap.extend(inner.into_iter().rev());
+        prims.push(face(cap, -0.12, 0.1));
+    }
+    prims
+}
+
 /// Box in 3/4 view; see `Shape::Box3`. Front face centered on the origin, depth recedes up-right.
 /// With `planks`, every plank is its own face (slightly different tone), separated by dark gaps
 /// with a light catch line under each, and carries a few grain lines.
@@ -1831,12 +1908,13 @@ fn box3(w: f32, h: f32, depth: f32, lid: &str, lid_h: Option<f32>, planks: u32) 
             // the vault, one band per plank from the base up to the crest: the bands turn
             // toward the light as they rise, so the shading itself draws the curvature
             let nv = np.max(3);
+            let reach = vault_reach(dy, lh);
             for k in 0..nv {
-                let (ta, tb) = (0.5 * k as f32 / nv as f32, 0.5 * (k + 1) as f32 / nv as f32);
+                let (ta, tb) = (reach * k as f32 / nv as f32, reach * (k + 1) as f32 / nv as f32);
                 let mut band: Vec<P> = (0..=6).map(|i| arch(la, lb, ta + (tb - ta) * i as f32 / 6.0)).collect();
                 band.extend((0..=6).rev().map(|i| arch(ra, rb, ta + (tb - ta) * i as f32 / 6.0)));
                 let up = (k as f32 + 0.5) / nv as f32;
-                prims.push(face(band, -0.04 + 0.3 * up.powf(0.8) + tone(k + 80), 0.1));
+                prims.push(face(band, -0.1 + 0.4 * up.powf(0.8) + tone(k + 80), 0.1));
                 let (pa, pb) = (arch(la, lb, ta), arch(ra, rb, ta));
                 if k > 0 {
                     seams.push(vec![pa, pb]);
@@ -1896,7 +1974,7 @@ fn box3(w: f32, h: f32, depth: f32, lid: &str, lid_h: Option<f32>, planks: u32) 
 }
 
 /// Cylinder from slightly above; see `Shape::Cylinder`. `taper` scales the bottom radius.
-fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32, taper: f32) -> Vec<Prim> {
+fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32, taper: f32, open: bool) -> Vec<Prim> {
     let tp = if taper.is_finite() { taper.clamp(0.05, 4.0) } else { 1.0 };
     let (yt, yb) = (-h / 2.0, h / 2.0);
     let (bx, by) = (rx * tp, ry * tp);
@@ -1906,6 +1984,10 @@ fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32, taper: f32) -> Vec<Prim> {
         [bx * a.cos(), yb + by * a.sin()]
     }));
     body.push([rx, yt]);
+    let front_rim = |dy: f32| -> Vec<P> { (0..=32).map(|i| { let a = PI * i as f32 / 32.0; [rx * a.cos(), yt + dy + ry * a.sin()] }).collect() };
+    if open {
+        body.extend(front_rim(0.0).into_iter().skip(1));
+    }
     let mut prims = vec![face(body, -0.22, 0.3)];
     if ridges > 0 {
         let lines: Vec<Vec<P>> = (1..ridges)
@@ -1916,7 +1998,15 @@ fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32, taper: f32) -> Vec<Prim> {
             .collect();
         prims.push(Prim::line(lines, (rx * 0.012).max(0.6), false).into_detail(-0.45));
     }
-    prims.push(face(ellipse(0.0, yt, rx, ry), 0.16, 0.12));
+    if open {
+        // the lip: a bright band just under the front rim
+        let lip = (ry * 0.35).max(1.0);
+        let mut band = front_rim(0.0);
+        band.extend(front_rim(lip).into_iter().rev());
+        prims.push(face(band, 0.22, 0.1));
+    } else {
+        prims.push(face(ellipse(0.0, yt, rx, ry), 0.16, 0.12));
+    }
     prims
 }
 
@@ -1991,7 +2081,7 @@ fn flask(f: &FlaskDims, level: f32, part: &str) -> Vec<Prim> {
             // seated: the bottom half sits inside the neck, the top stands above the lip
             let rx = (f.neck - f.wall * 0.7).max(1.0);
             let (y0, y1) = (top - f.r * 0.34, top + f.neck_h * 0.6);
-            let mut prims = cylinder(rx * 1.06, rx * 0.3, y1 - y0, 0, 0.9);
+            let mut prims = cylinder(rx * 1.06, rx * 0.3, y1 - y0, 0, 0.9, false);
             for pr in prims.iter_mut() {
                 for c in pr.contours.iter_mut() {
                     for q in c.iter_mut() {

@@ -263,3 +263,15 @@ Lessons from tuning:
 - At 64 px a curved crown band reads as a smiling mouth. Keep `curve` near 0.03 on coins.
 - The glass material's inner band is proportional to the material `size`. On a large flask, size 8 keeps the wall visible without turning the bulb lavender. The window reflection has to sit inside that band, otherwise the band hides it.
 - A deeper liquid colour, with a dark `inner_glow` toward the edges, gives the depth of the reference.
+
+## Round 7: coin face, barrel lid, bold gem, cup stand
+
+| gap | change |
+|---|---|
+| The coin had a raised inner disc and a heavy bar | One face with a thin raised rim ring. The crown's body, band and tips each get a light-following `drop_shadow` so they stand in relief. The band is thinner, with a gentle curve |
+| The chest lid read as a slab, and the straps were flat paths | `box3` with `part: bands` draws the straps from the box's own geometry. They run down the front and over the vault band by band, shaded lighter toward the crest, so they bend back with the lid. The vault is now drawn up to its real silhouette past the crest (`vault_reach`), and a deeper box (depth 64, lid 50) gives the ref's barrel read |
+| The gem was busy at 64 px | `jewel.mains`: 6 mains give bigger facets, and below 8 mains the pavilion is drawn as big alternating light and dark triangles. The gem is now round, deep navy, contrast 1.4 |
+| The orb's cup floated under the sphere | `cylinder.open`: no top face, and the top edge follows the front rim, so the sphere sits in the cup. The legs are C-curls with ball knobs at both ends |
+| The glints were heavy | Material sparkle: one glint at 2.0×size (was two at 2.4×); the gem stone has 2 sparkles (was 3) |
+
+Outline weight now matches the refs: about 1–1.5 px of warm dark ink at 256 px, heavier on the shadow side.

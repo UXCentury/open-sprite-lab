@@ -82,7 +82,7 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
         "metal" => (vec![metal("")], c.deepen(0.92), c.brighten(0.85).with_alpha(0.7), true),
         "gem" => (
             vec![
-                json!({"type": "gemstone", "angle": 120, "glow": 1.1, "sparkles": 3}),
+                json!({"type": "gemstone", "angle": 120, "glow": 1.1, "sparkles": 2}),
                 json!({"type": "rim_light", "color": hx(c.brighten(0.75).with_alpha(0.85)), "width": s * 0.9, "angle": 300, "softness": 0.7}),
                 json!({"type": "rim_light", "color": "#ffffffcc", "width": (s * 0.2).max(0.8), "angle": 120}),
             ],
@@ -215,7 +215,7 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
         v.push(json!({"type": "outline_stack", "rings": rings, "light": 0.5, "angle": 120}));
     }
     if m.sparkle.unwrap_or(glints) {
-        v.push(json!({"type": "sparkle", "count": 2, "size": s * 2.4, "threshold": 0.88}));
+        v.push(json!({"type": "sparkle", "count": 1, "size": s * 2.0, "threshold": 0.9}));
     }
     if m.shadow && !emissive {
         v.push(json!({"type": "drop_shadow", "color": "#00000070", "dx": 0, "dy": s * 0.6, "blur": s * 0.7}));

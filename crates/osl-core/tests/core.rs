@@ -811,3 +811,52 @@ fn cylinder_taper_and_chest_planks() {
     let lum = |y: u32| { let c = rgba_at(&pm, 50, y); c[0] as u32 + c[1] as u32 + c[2] as u32 };
     assert!(lum(38) > lum(57) + 20, "crest {} base {}", lum(38), lum(57));
 }
+
+#[test]
+fn jewel_mains_make_bolder_facets() {
+    let count = |m: u32| geom::build(&shape_of(json!({"type":"jewel","cut":"round","w":120,"mains":m,"fire":0})), 0).len();
+    let fine = geom::build(&shape_of(json!({"type":"jewel","cut":"round","w":120,"fire":0})), 0).len();
+    assert_eq!(count(8), fine, "8 mains is the default");
+    assert!(count(6) + 8 < fine, "6 mains: fewer, bigger facets ({} vs {fine})", count(6));
+    // the bold pavilion still alternates light and dark through the table
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 128, 128);
+    p.add_item(&sid, "", shape_of(json!({"type":"jewel","cut":"round","w":120,"mains":6,"fire":0,"contrast":1.4})), Some(Style::filled("#2050e0")), Transform::at(64.0, 64.0)).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let lums: Vec<i32> = (0..12).map(|k| {
+        let a = (k as f32 * 30.0 + 15.0).to_radians();
+        let c = rgba_at(&pm, (64.0 + 16.0 * a.cos()) as u32, (64.0 + 16.0 * a.sin()) as u32);
+        c[0] as i32 + c[1] as i32 + c[2] as i32
+    }).collect();
+    let (lo, hi) = (lums.iter().min().unwrap(), lums.iter().max().unwrap());
+    assert!(hi - lo > 150, "bold pavilion contrast {lums:?}");
+}
+
+#[test]
+fn box3_straps_follow_the_vault() {
+    let spec = |lid: &str| json!({"type":"box3","w":150,"h":100,"depth":64,"lid":lid,"lid_h":50,"part":"bands","bands":[-0.3,0.3],"band_w":20});
+    let dome = bounds_of(spec("dome"));
+    let flat = bounds_of(spec("none"));
+    // over a dome the straps climb past the front edge, almost to the crest
+    assert!(dome[1] < flat[1] - 25.0, "dome {dome:?} none {flat:?}");
+    let body = bounds_of(json!({"type":"box3","w":150,"h":100,"depth":64,"lid":"dome","lid_h":50}));
+    assert!(dome[1] >= body[1] - 0.5 && dome[2] <= body[2] + 2.5, "straps stay on the chest: {dome:?} {body:?}");
+    // the straps lean back with the depth as they rise (curving over the lid)
+    let prims = geom::build(&shape_of(spec("dome")), 0);
+    let top_x = prims.iter().flat_map(|p| p.contours.iter().flatten()).filter(|q| q[0] < 0.0).min_by(|a, b| a[1].partial_cmp(&b[1]).unwrap()).unwrap()[0];
+    assert!(top_x > -45.0 + 10.0, "left strap top shifts right: {top_x}");
+    // and they are shaded lighter toward the crest
+    let shades: Vec<f32> = prims.iter().map(|p| p.shade).collect();
+    assert!(shades.iter().cloned().fold(f32::MIN, f32::max) > shades[0] + 0.3, "{shades:?}");
+}
+
+#[test]
+fn open_cylinder_is_a_cup() {
+    let solid = geom::build(&shape_of(json!({"type":"cylinder","rx":40,"ry":12,"h":20,"taper":0.5})), 0);
+    let cup = geom::build(&shape_of(json!({"type":"cylinder","rx":40,"ry":12,"h":20,"taper":0.5,"open":true})), 0);
+    // the back of the rim is open (whatever sits in the cup shows there); the front rim is solid
+    let back = [0.0, -10.0 - 6.0];
+    assert!(geom::hit(&solid, back, 0.0) && !geom::hit(&cup, back, 0.0));
+    assert!(geom::hit(&cup, [0.0, -10.0 + 12.0 + 2.0], 0.0));
+    assert_eq!(geom::bounds(&cup).unwrap()[3], geom::bounds(&solid).unwrap()[3]);
+}
