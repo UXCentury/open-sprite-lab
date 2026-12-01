@@ -1,5 +1,6 @@
 use crate::inspector;
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use osl_core::ops::{History, NodeRef};
 use osl_core::*;
 use serde_json::{json, Value};
@@ -145,6 +146,7 @@ pub struct EditorApp {
     last_render: Option<(tiny_skia::Pixmap, f32)>,
     render_job: Option<RenderJob>,
     drag_preview: Option<DragPreview>,
+    dock: DockState<Panel>,
     tablet_force: Option<f32>,
     playing: Option<(String, f64)>,
     fps: f32,
@@ -264,6 +266,74 @@ fn to_texture(ui: &Ui, name: &str, pm: &tiny_skia::Pixmap) -> egui::TextureHandl
     ui.ctx().load_texture(name, img, egui::TextureOptions::LINEAR)
 }
 
+/// Dockable panels: drag a tab to rearrange, split or float it; View › Panels reopens closed ones.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Panel {
+    Canvas,
+    Sprites,
+    Layers,
+    Inspector,
+}
+
+impl Panel {
+    const TOOLS: [Panel; 3] = [Panel::Sprites, Panel::Layers, Panel::Inspector];
+
+    fn title(self) -> &'static str {
+        match self {
+            Panel::Canvas => "Canvas",
+            Panel::Sprites => "Sprites",
+            Panel::Layers => "Layers",
+            Panel::Inspector => "Inspector",
+        }
+    }
+}
+
+/// Sprites and Layers stacked on the left, canvas in the middle, inspector on the right.
+fn default_dock() -> DockState<Panel> {
+    let mut dock = DockState::new(vec![Panel::Canvas]);
+    let tree = dock.main_surface_mut();
+    let [center, left] = tree.split_left(NodeIndex::root(), 0.17, vec![Panel::Sprites]);
+    tree.split_below(left, 0.3, vec![Panel::Layers]);
+    tree.split_right(center, 0.76, vec![Panel::Inspector]);
+    dock
+}
+
+struct PanelViewer<'a>(&'a mut EditorApp);
+
+impl TabViewer for PanelViewer<'_> {
+    type Tab = Panel;
+
+    fn id(&mut self, tab: &mut Panel) -> egui::Id {
+        egui::Id::NULL.with(("osl_panel", tab.title()))
+    }
+
+    fn title(&mut self, tab: &mut Panel) -> egui::WidgetText {
+        tab.title().into()
+    }
+
+    fn ui(&mut self, ui: &mut Ui, tab: &mut Panel) {
+        match tab {
+            Panel::Canvas => self.0.canvas(ui),
+            Panel::Sprites => self.0.sprites_panel(ui),
+            Panel::Layers => self.0.layers_panel(ui),
+            Panel::Inspector => self.0.inspector_panel(ui),
+        }
+    }
+
+    fn is_closeable(&self, tab: &Panel) -> bool {
+        *tab != Panel::Canvas
+    }
+
+    fn allowed_in_windows(&self, tab: &mut Panel) -> bool {
+        *tab != Panel::Canvas
+    }
+
+    // every panel scrolls itself; the canvas must get the whole area
+    fn scroll_bars(&self, _tab: &Panel) -> [bool; 2] {
+        [false, false]
+    }
+}
+
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
     Pos2::new(origin.x + p[0] * zoom, origin.y + p[1] * zoom)
 }
@@ -333,6 +403,7 @@ impl EditorApp {
             last_render: None,
             render_job: None,
             drag_preview: None,
+            dock: default_dock(),
             tablet_force: None,
             playing: None,
             fps: 12.0,
@@ -548,6 +619,25 @@ impl EditorApp {
                     self.delete_selected();
                 }
             });
+            bar_menu(ui, "View", |ui| {
+                ui.label(egui::RichText::new("Panels").weak());
+                for p in Panel::TOOLS {
+                    let open = self.dock.find_tab(&p);
+                    let mut shown = open.is_some();
+                    if ui.checkbox(&mut shown, p.title()).changed() {
+                        match open {
+                            Some(path) => {
+                                self.dock.remove_tab(path);
+                            }
+                            None => self.dock.push_to_first_leaf(p),
+                        }
+                    }
+                }
+                ui.separator();
+                if ui.button("Reset layout").clicked() {
+                    self.dock = default_dock();
+                }
+            });
             bar_menu(ui, "Recipes", |ui| {
                 ui.label("Build a complete sprite:");
                 for r in recipes::RECIPES {
@@ -758,10 +848,10 @@ impl EditorApp {
 
     // ------------------------------------------------------------ UI: left panel (tree)
 
-    fn tree_panel(&mut self, ui: &mut Ui) {
+    fn sprites_panel(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.heading("Sprites");
-            if ui.small_button("+").on_hover_text("New sprite").clicked() {
+            // the tab title already says "Sprites"
+            if ui.small_button("＋ New sprite").clicked() {
                 self.show_new_sprite = true;
             }
         });
@@ -810,7 +900,7 @@ impl EditorApp {
                 ui.add(egui::DragValue::new(&mut self.fps).range(1.0..=60.0).suffix(" fps"));
             });
         }
-        egui::ScrollArea::vertical().id_salt("sprites").max_height(220.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("sprites").show(ui, |ui| {
             let mut pick = None;
             for s in &self.project.sprites {
                 let sel = self.sprite.as_deref() == Some(&s.id);
@@ -826,12 +916,15 @@ impl EditorApp {
                 self.rev += 1;
             }
         });
-        ui.separator();
+    }
 
-        let Some(sid) = self.sprite.clone() else { return };
+    fn layers_panel(&mut self, ui: &mut Ui) {
+        let Some(sid) = self.sprite.clone() else {
+            ui.weak("No sprite selected");
+            return;
+        };
         ui.horizontal(|ui| {
-            ui.heading("Layers");
-            if ui.small_button("+").on_hover_text("New layer").clicked() {
+            if ui.small_button("＋ New layer").clicked() {
                 self.begin_edit();
                 self.layer = self.project.add_layer(&sid, "").ok();
                 self.editing = false;
@@ -1832,9 +1925,18 @@ impl eframe::App for EditorApp {
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("tools").show(ui, |ui| self.toolbar(ui));
-        egui::Panel::left("tree").resizable(true).default_size(230.0).show(ui, |ui| self.tree_panel(ui));
-        egui::Panel::right("inspector").resizable(true).default_size(300.0).show(ui, |ui| self.inspector_panel(ui));
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.canvas(ui));
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+            let mut dock = std::mem::replace(&mut self.dock, DockState::new(vec![]));
+            let mut style = egui_dock::Style::from_egui(ui.style());
+            style.tab_bar.fill_tab_bar = true;
+            DockArea::new(&mut dock)
+                .id(egui::Id::NULL.with("osl_dock"))
+                .style(style)
+                .show_leaf_collapse_buttons(false)
+                .show_leaf_close_all_buttons(false)
+                .show_inside(ui, &mut PanelViewer(self));
+            self.dock = dock;
+        });
 
         // end of an interaction: close the undo group and persist
         if !ui.input(|i| i.pointer.any_down()) {
