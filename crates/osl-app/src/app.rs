@@ -411,6 +411,60 @@ fn pressure_curve_preview(ui: &mut Ui, gamma: f32) {
     painter.add(egui::Shape::line(pts, Stroke::new(1.5, ACCENT)));
 }
 
+/// Dock look: a solid, filled preview of where a dragged panel will land (egui_dock's
+/// default drop buttons are thin outlines that are hard to see), the rest of the UI dimmed
+/// while dragging, and clear active tabs.
+fn dock_style(egui_style: &egui::Style) -> egui_dock::Style {
+    let mut st = egui_dock::Style::from_egui(egui_style);
+    let v = &egui_style.visuals;
+    let panel = v.panel_fill;
+    let bar = v.extreme_bg_color;
+
+    st.tab_bar.fill_tab_bar = true;
+    st.tab_bar.bg_fill = bar;
+    st.tab_bar.height = 26.0;
+    st.tab_bar.hline_color = Color32::from_gray(52);
+    st.tab.tab_body.bg_fill = panel;
+    st.tab.tab_body.stroke = Stroke::new(1.0, Color32::from_gray(52));
+    st.tab.hline_below_active_tab_name = true;
+    st.tab.active.bg_fill = panel;
+    st.tab.active.text_color = Color32::from_gray(235);
+    st.tab.active.outline_color = Color32::from_gray(60);
+    st.tab.focused = st.tab.active.clone();
+    st.tab.focused.text_color = Color32::WHITE;
+    st.tab.inactive.bg_fill = bar;
+    st.tab.inactive.text_color = Color32::from_gray(150);
+    st.tab.inactive.outline_color = Color32::TRANSPARENT;
+    st.tab.hovered.bg_fill = Color32::from_gray(44);
+    st.tab.hovered.text_color = Color32::from_gray(225);
+
+    st.separator.width = 2.0;
+    st.separator.extra_interact_width = 4.0;
+    st.separator.color_idle = Color32::from_gray(40);
+    st.separator.color_hovered = ACCENT.linear_multiply(0.7);
+    st.separator.color_dragged = ACCENT;
+
+    let o = &mut st.overlay;
+    // egui_dock's drop *buttons* are outline-only and can't be filled, so show filled areas
+    // instead: the exact region the panel will take is tinted as you move over it
+    o.overlay_type = egui_dock::OverlayType::HighlightedAreas;
+    o.selection_color = ACCENT.linear_multiply(0.42);
+    o.selection_stroke_width = 2.0;
+    o.button_color = ACCENT;
+    o.button_border_stroke = Stroke::new(1.5, ACCENT);
+    o.max_button_size = 64.0;
+    o.button_spacing = 8.0;
+    o.surface_fade_opacity = 0.45;
+    o.hovered_leaf_highlight = egui_dock::LeafHighlighting {
+        color: ACCENT.linear_multiply(0.07),
+        corner_radius: egui::CornerRadius::same(6),
+        stroke: Stroke::new(2.0, ACCENT.linear_multiply(0.85)),
+        expansion: -2.0,
+    };
+    o.feel.interact_expansion = 12.0;
+    st
+}
+
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
     Pos2::new(origin.x + p[0] * zoom, origin.y + p[1] * zoom)
 }
@@ -2180,14 +2234,22 @@ impl eframe::App for EditorApp {
         egui::Panel::top("tools").show(ui, |ui| self.toolbar(ui));
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let mut dock = std::mem::replace(&mut self.dock, DockState::new(vec![]));
-            let mut style = egui_dock::Style::from_egui(ui.style());
-            style.tab_bar.fill_tab_bar = true;
+            let style = dock_style(ui.style());
             DockArea::new(&mut dock)
                 .id(egui::Id::NULL.with("osl_dock"))
                 .style(style)
                 .show_leaf_collapse_buttons(false)
                 .show_leaf_close_all_buttons(false)
                 .show_inside(ui, &mut PanelViewer(self));
+            // a panel dropped out of the dock opens as a usable floating window, not a sliver
+            for surface in dock.iter_surfaces_mut() {
+                if let egui_dock::Surface::Window(_, state) = surface {
+                    let r = state.rect();
+                    if !state.dragged() && (!r.is_positive() || r.width() < 260.0) {
+                        state.set_size(Vec2::new(300.0, r.height().max(440.0)));
+                    }
+                }
+            }
             self.dock = dock;
         });
 
