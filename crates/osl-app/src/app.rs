@@ -99,6 +99,8 @@ pub struct EditorApp {
     path: Option<PathBuf>,
     last_mtime: Option<SystemTime>,
     last_poll: Instant,
+    /// When an outside process (the MCP agent) last changed the open file.
+    last_agent_edit: Option<Instant>,
     dirty: bool,
     status: String,
 
@@ -146,6 +148,11 @@ pub struct EditorApp {
 /// another menu and clicking it closed the menu. Here a click on a title always opens (or keeps open) its menu;
 /// clicking outside, choosing an item or Escape closes it.
 fn bar_menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
+    bar_menu_with(ui, title, egui::PopupCloseBehavior::CloseOnClick, content);
+}
+
+/// [`bar_menu`] with a chosen close behaviour (panels with buttons that shouldn't dismiss it).
+fn bar_menu_with(ui: &mut Ui, title: &str, close: egui::PopupCloseBehavior, content: impl FnOnce(&mut Ui)) {
     let resp = ui.button(title);
     let bar_key = ui.scope_id().with("osl_open_bar_menu");
     let popup_id = egui::Popup::default_response_id(&resp);
@@ -161,7 +168,7 @@ fn bar_menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
     let open = (resp.clicked() || (resp.hovered() && neighbour_open)).then_some(egui::SetOpenCommand::Bool(true));
     let shown = egui::Popup::menu(&resp)
         .open_memory(open)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .close_behavior(close)
         .show(content);
     if shown.is_some() {
         ui.data_mut(|d| d.insert_temp(bar_key, popup_id));
@@ -173,6 +180,60 @@ fn bar_menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
         ui.data_mut(|d| d.insert_temp(bar_key, popup_id));
         ui.ctx().request_repaint();
     }
+}
+
+/// Quote a path for a POSIX shell if it needs it.
+fn shell_quote(s: &str) -> String {
+    if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+:=@".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// Shorten long text in the middle: `/home/…/scratchpad`.
+fn middle_ellipsis(s: &str, max: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= max {
+        return s.to_string();
+    }
+    let keep = (max - 1) / 2;
+    let head: String = chars[..keep].iter().collect();
+    let tail: String = chars[chars.len() - keep..].iter().collect();
+    format!("{head}…{tail}")
+}
+
+/// Monospace text in a code-styled box with a Copy button that confirms the copy.
+fn copy_block(ui: &mut Ui, id: &str, text: &str) {
+    let copied_key = ui.scope_id().with(("osl_copied", id));
+    let now = ui.input(|i| i.time);
+    let copied_at: Option<f64> = ui.data(|d| d.get_temp(copied_key));
+    egui::Frame::new()
+        .fill(ui.visuals().extreme_bg_color)
+        .stroke(Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color))
+        .corner_radius(6.0)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                let copy_w = 78.0;
+                // a left-aligned (not justified) column, so wrapped lines keep normal spacing
+                ui.allocate_ui_with_layout(Vec2::new(ui.available_width() - copy_w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(text).monospace().size(12.0)).wrap().selectable(true));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    let recent = copied_at.is_some_and(|t| now - t < 1.8);
+                    let label = if recent { "✔ Copied" } else { "📋 Copy" };
+                    if ui.add(egui::Button::new(label).min_size(Vec2::new(copy_w - 8.0, 0.0))).clicked() {
+                        ui.ctx().copy_text(text.to_string());
+                        ui.data_mut(|d| d.insert_temp(copied_key, now));
+                    }
+                    if recent {
+                        ui.ctx().request_repaint_after(Duration::from_millis(200));
+                    }
+                });
+            });
+        });
 }
 
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
@@ -199,6 +260,7 @@ impl EditorApp {
             path,
             last_mtime,
             last_poll: Instant::now(),
+            last_agent_edit: None,
             dirty: false,
             status: String::new(),
             sprite: None,
@@ -340,6 +402,7 @@ impl EditorApp {
                     self.fix_selection();
                     self.rev += 1;
                     self.status = "⟳ updated by agent".into();
+                    self.last_agent_edit = Some(Instant::now());
                 }
                 self.last_mtime = m;
             }
@@ -475,27 +538,84 @@ impl EditorApp {
                     }
                 }
             });
-            bar_menu(ui, "Agent", |ui| {
-                // menus lay out justified, which letter-spaces wrapped labels; use a plain column
-                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.set_max_width(520.0);
-                    ui.label("Let an AI agent draw (MCP):");
-                    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("openspritelab".into());
-                    let cmd = format!("claude mcp add openspritelab -- {exe} mcp");
-                    ui.code(&cmd);
-                    if ui.button("Copy command").clicked() {
-                        ui.ctx().copy_text(cmd);
-                    }
-                    ui.separator();
-                    ui.label(format!("Live file: {}", self.path.as_ref().map(|p| p.display().to_string()).unwrap_or("none".into())));
-                });
-            });
+            // Copy buttons and the JSON section are used in place, so only a click outside closes it
+            bar_menu_with(ui, "Agent", egui::PopupCloseBehavior::CloseOnClickOutside, |ui| self.agent_menu(ui));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new("OpenSpriteLab").color(ACCENT).strong());
                 if !self.status.is_empty() {
                     ui.weak(&self.status);
                 }
             });
+        });
+    }
+
+    /// Agent menu: how to connect an MCP client to the file open in this editor.
+    fn agent_menu(&mut self, ui: &mut Ui) {
+        // menus lay out justified, which letter-spaces wrapped labels; use a plain column
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_width(440.0);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("openspritelab".into());
+            // point the agent at the file shown here, unless it is the default live file
+            let file_arg = match &self.path {
+                Some(p) if *p != osl_core::live_path() => format!(" --file {}", shell_quote(&p.display().to_string())),
+                _ => String::new(),
+            };
+            let cmd = format!("claude mcp add openspritelab -- {} mcp{file_arg}", shell_quote(&exe));
+            let mut args = vec![json!("mcp")];
+            if let Some(p) = self.path.as_ref().filter(|p| **p != osl_core::live_path()) {
+                args.push(json!("--file"));
+                args.push(json!(p.display().to_string()));
+            }
+            let config = serde_json::to_string_pretty(&json!({"mcpServers": {"openspritelab": {"command": exe, "args": args}}})).unwrap_or_default();
+
+            ui.label(egui::RichText::new("🤖  Let an AI agent draw").strong().size(15.0));
+            ui.weak("Connect Claude Code, Cursor or any MCP client. Whatever the agent draws appears here live, and it sees your edits too.");
+
+            // connection status
+            ui.horizontal(|ui| {
+                let (dot, text) = match self.last_agent_edit.map(|t| t.elapsed().as_secs()) {
+                    Some(s) if s < 60 => (Color32::from_rgb(90, 200, 120), format!("Agent active · last edit {s}s ago")),
+                    Some(s) => (Color32::from_rgb(200, 170, 80), format!("Agent connected earlier · last edit {} min ago", s / 60)),
+                    None => (Color32::from_gray(110), "No agent edits yet this session".to_string()),
+                };
+                ui.label(egui::RichText::new("●").color(dot));
+                ui.weak(text);
+            });
+            ui.separator();
+
+            ui.label(egui::RichText::new("1  Add the server (Claude Code)").strong());
+            copy_block(ui, "agent_cmd", &cmd);
+
+            egui::CollapsingHeader::new(egui::RichText::new("Other clients: JSON config").weak())
+                .id_salt("agent_json")
+                .show(ui, |ui| {
+                    ui.weak("Paste into your client's MCP settings (Cursor, Claude Desktop, …):");
+                    copy_block(ui, "agent_json_cfg", &config);
+                });
+
+            ui.label(egui::RichText::new("2  Ask it to draw").strong());
+            ui.weak("e.g. \u{201c}Draw a premium gold coin with a crown, check it with critique_sprite.\u{201d}");
+            ui.separator();
+
+            ui.label(egui::RichText::new("Live file").strong());
+            match &self.path {
+                Some(p) => {
+                    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let dir = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(format!("📄 {name}")).monospace());
+                        if ui.small_button("Copy path").clicked() {
+                            ui.ctx().copy_text(p.display().to_string());
+                        }
+                    });
+                    ui.add(egui::Label::new(egui::RichText::new(middle_ellipsis(&dir, 64)).weak().small()).truncate())
+                        .on_hover_text(p.display().to_string());
+                }
+                None => {
+                    ui.weak("No file open — use File › Save as… so an agent can share it.");
+                }
+            }
         });
     }
 
