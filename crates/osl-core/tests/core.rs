@@ -625,3 +625,69 @@ fn critique_ordering_bad_flat_premium() {
     assert!(flat_max + 8 <= prem_min, "flat {flat_scores:?} vs premium {prem:?}");
     assert!(prem.iter().all(|x| x.1 < 100), "100 should be rare: {prem:?}");
 }
+
+// ---------------------------------------------------------------- 3/4 solids, ink weight, nebula
+
+#[test]
+fn box3_and_cylinder_render_with_faces() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 256, 256);
+    let flat = p.add_item(&sid, "", serde_json::from_value(json!({"type":"box3","w":120,"h":60,"depth":30,"lid":"none","planks":3})).unwrap(), None, Transform::at(110.0, 150.0)).unwrap();
+    let b_flat = render::item_bounds(p.item(&flat).unwrap()).unwrap();
+    p.patch(&flat, &json!({"shape":{"lid":"dome","lid_h":40}})).unwrap();
+    let b_dome = render::item_bounds(p.item(&flat).unwrap()).unwrap();
+    assert!(b_dome[1] < b_flat[1] - 30.0, "dome lid rises above the box: {b_flat:?} {b_dome:?}");
+    assert!(b_dome[2] > 110.0 + 60.0 + 10.0, "side face recedes to the right");
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    // front face and side face are shaded differently
+    let (front, side) = (rgba_at(&pm, 110, 160), rgba_at(&pm, 110 + 60 + 8, 160));
+    assert!(front[3] == 255 && side[3] == 255 && front[0] > side[0], "{front:?} {side:?}");
+    assert!(p.patch(&flat, &json!({"shape":{"lid":"pyramid"}})).is_err());
+    let cyl = p.add_sprite("c", 128, 128);
+    let it = p.add_item(&cyl, "", serde_json::from_value(json!({"type":"cylinder","rx":40,"ry":12,"h":50,"ridges":20})).unwrap(), None, Transform::at(64.0, 64.0)).unwrap();
+    let b = render::item_bounds(p.item(&it).unwrap()).unwrap();
+    assert!((b[3] - b[1] - 74.0).abs() < 3.0 && (b[2] - b[0] - 80.0).abs() < 3.0, "{b:?}");
+}
+
+#[test]
+fn outline_weight_follows_the_light() {
+    let mut p = Project::new("t");
+    let (sid, l) = one_rect(&mut p, json!([{"type":"outline_stack","light":0.8,"angle":120,"rings":[{"color":"#000000","width":4}]}]));
+    let ink_reach = |pm: &tiny_skia::Pixmap, x0: u32, dx: i32| (0..10).take_while(|k| rgba_at(pm, (x0 as i32 + dx * k) as u32, 32)[3] > 128).count();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    // rect spans x 22..42: light from the left → thin ink on the left, heavy on the right
+    let (left, right) = (ink_reach(&pm, 21, -1), ink_reach(&pm, 42, 1));
+    assert!(right > left + 2, "left {left} right {right}");
+    // the sprite light swings it around
+    p.patch(&sid, &json!({"light": {"angle": 300}})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let (left2, right2) = (ink_reach(&pm, 21, -1), ink_reach(&pm, 42, 1));
+    assert!(left2 > right2 + 2, "relit: left {left2} right {right2}");
+    let _ = l;
+}
+
+#[test]
+fn nebula_and_glitter_stay_inside() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 96, 96);
+    let l = p.add_layer(&sid, "l").unwrap();
+    p.add_item(&l, "", Shape::Ellipse { rx: 40.0, ry: 40.0 }, Some(Style::filled("#401080")), Transform::at(48.0, 48.0)).unwrap();
+    let before = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    p.patch(&l, &json!({"effects":[{"type":"nebula","color":"#ff80ff","arms":2,"amount":1.2,"seed":3},{"type":"glitter","count":20,"size":5,"seed":2}]})).unwrap();
+    let after = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let lum = |c: [u8; 4]| c[0] as u32 + c[1] as u32 + c[2] as u32;
+    let (mut brighter, mut outside_changed) = (0, 0);
+    for y in 0..96 {
+        for x in 0..96 {
+            let (a, b) = (rgba_at(&before, x, y), rgba_at(&after, x, y));
+            if a[3] == 0 && b[3] != 0 {
+                outside_changed += 1;
+            }
+            if lum(b) > lum(a) + 30 {
+                brighter += 1;
+            }
+        }
+    }
+    assert_eq!(outside_changed, 0);
+    assert!(brighter > 300, "{brighter}");
+}

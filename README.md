@@ -38,7 +38,9 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
   glass, jelly, velvet, wood, stone, pearl…) that owns its fill and lights it with a ramp,
   bevel, outline stack, specular and shadow. Set one key light per sprite (`set_light`) and
   every effect follows it. `critique_sprite` scores the art at full size and at 64 px and
-  says what to fix, so an agent can reach premium quality from primitives alone.
+  says what to fix, so an agent can reach premium quality from primitives alone. 3/4-view
+  `box3` and `cylinder` primitives, light-aware warm ink outlines, satin gold, and `liquid` /
+  `crystal` materials (nebula swirl + glitter) cover chests, coins, potions and orbs.
 - **Premium detail.** SVG path shapes (Bézier curves and arcs) for any outline, 27 built-in
   emblems, polished **metal** materials (gold, silver, bronze, copper, steel, rose gold,
   obsidian) with banded reflections, glassy gloss, carved faceted gem faces, brilliant-cut

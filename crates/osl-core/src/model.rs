@@ -672,6 +672,34 @@ pub enum Shape {
         #[serde(default)]
         seed: u32,
     },
+    /// Box seen in 3/4 view (chests, crates, blocks): front face `w` × `h` centered on the origin,
+    /// a receding right side face `depth` px deep, and an optional lid on top: `flat` or `dome`
+    /// (barrel vault: front surface plus the arched end cap). `planks` draws seams on the faces.
+    /// Faces are pre-shaded (top light, side darker), so a material keeps them readable.
+    Box3 {
+        w: f32,
+        h: f32,
+        #[serde(default = "d_box_depth")]
+        depth: f32,
+        /// none | flat | dome
+        #[serde(default = "d_none")]
+        lid: String,
+        /// Lid height in px (default 0.45 × h).
+        #[serde(default)]
+        lid_h: Option<f32>,
+        #[serde(default)]
+        planks: u32,
+    },
+    /// Cylinder / disc seen from slightly above: elliptical top face (`rx` × `ry`) and a body
+    /// `h` tall. With rotation 90 it is a coin seen at an angle (face + thick edge); `ridges`
+    /// draws reeding on the side.
+    Cylinder {
+        rx: f32,
+        ry: f32,
+        h: f32,
+        #[serde(default)]
+        ridges: u32,
+    },
     /// Sparkle / lens glint: thin 4-ray (or 8-ray) star.
     Glint {
         size: f32,
@@ -689,6 +717,15 @@ pub enum Shape {
     Image { path: String, w: f32, h: f32 },
 }
 
+fn d_box_depth() -> f32 {
+    24.0
+}
+fn d_none() -> String {
+    "none".into()
+}
+fn d_two() -> u32 {
+    2
+}
 fn d_round() -> String {
     "round".into()
 }
@@ -779,6 +816,8 @@ impl Shape {
             Shape::Cushion { .. } => "cushion",
             Shape::Glint { .. } => "glint",
             Shape::Jewel { .. } => "jewel",
+            Shape::Box3 { .. } => "box3",
+            Shape::Cylinder { .. } => "cylinder",
             Shape::Coin { .. } => "coin",
             Shape::Scroll { .. } => "scroll",
             Shape::Facet { .. } => "facet",
@@ -815,6 +854,7 @@ impl Shape {
                 }
                 Ok(())
             }
+            Shape::Box3 { lid, .. } if !matches!(lid.as_str(), "none" | "flat" | "dome") => Err(format!("unknown box3 lid '{lid}': none, flat or dome")),
             Shape::Jewel { cut, w, h, .. } => {
                 if !w.is_finite() || h.is_some_and(|h| !h.is_finite()) {
                     return Err("jewel has non-finite size".into());
@@ -857,6 +897,8 @@ impl Shape {
             Shape::Scroll { .. } => Style::inked("#e0b040", "#3a2206", 1.5),
             Shape::Facet { .. } => Style::filled("#2f9cf0"),
             Shape::Jewel { .. } => Style::filled("#2a6bff"),
+            Shape::Box3 { .. } => Style::filled("#9a5a2c"),
+            Shape::Cylinder { .. } => Style::filled("#e0a020"),
             Shape::Icon { .. } => Style::inked("#ffd23f", "#2a1606", 2.5),
             Shape::Path { closed: false, .. } => Style {
                 fill: None,
@@ -1106,7 +1148,15 @@ pub enum Effect {
     /// the silhouette outward, e.g. a light inner line, a saturated band and a dark outer ink.
     /// `inner: true` rings are drawn inside the edge instead (a bright lip just inside the form).
     /// A ring with `bottom` fades vertically from `color` (top) to `bottom`.
-    OutlineStack { rings: Vec<OutlineRing> },
+    /// `light` (0..1) varies the outer rings' weight with the key light: thinner on the lit
+    /// side, up to (1 + light) × thicker on the shadow side, like a confident inked line.
+    OutlineStack {
+        rings: Vec<OutlineRing>,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        light: f32,
+        #[serde(default = "d_angle")]
+        angle: f32,
+    },
     /// Solid 3D extrusion behind the silhouette (block letters, chunky badges): `dx`,`dy` is the
     /// depth direction and length, shaded from `color` (near) to `far`.
     Extrude {
@@ -1125,6 +1175,40 @@ pub enum Effect {
         center: f32,
         #[serde(default = "d_fresnel_w")]
         width: f32,
+    },
+    /// Procedural swirling nebula / galaxy / liquid wisps inside the form (crystal balls, potions,
+    /// magic): spiral arms warped by noise, brightest toward a hot core, added as light.
+    Nebula {
+        #[serde(default = "d_white")]
+        color: Color,
+        /// Core color (default: a lighter `color`).
+        #[serde(default)]
+        core: Option<Color>,
+        /// Spiral arms (0 = loose wisps only).
+        #[serde(default = "d_two")]
+        arms: u32,
+        /// How tightly the arms wind.
+        #[serde(default = "d_one")]
+        twist: f32,
+        /// Feature scale relative to the form (1 = default).
+        #[serde(default = "d_neb_scale")]
+        scale: f32,
+        #[serde(default = "d_one")]
+        amount: f32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Scattered tiny stars and dots inside the form (potion glitter, starfields in orbs).
+    Glitter {
+        #[serde(default = "d_twelve")]
+        count: u32,
+        /// Largest star size in px.
+        #[serde(default = "d_six")]
+        size: f32,
+        #[serde(default = "d_white")]
+        color: Color,
+        #[serde(default)]
+        seed: u32,
     },
     /// Star glints on the brightest highlights (polished gold, gems): `count` 4-ray sparkles,
     /// biggest on the hottest pixels.
@@ -1202,6 +1286,15 @@ pub enum Effect {
 
 fn d_angle() -> f32 {
     120.0
+}
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+fn d_neb_scale() -> f32 {
+    1.0
+}
+fn d_twelve() -> u32 {
+    12
 }
 fn d_fresnel_c() -> f32 {
     0.25
@@ -1352,6 +1445,8 @@ impl Effect {
             Effect::Extrude { .. } => "extrude",
             Effect::Sparkle { .. } => "sparkle",
             Effect::Fresnel { .. } => "fresnel",
+            Effect::Nebula { .. } => "nebula",
+            Effect::Glitter { .. } => "glitter",
             Effect::GradientMap { .. } => "gradient_map",
             Effect::Blur { .. } => "blur",
             Effect::Pixelate { .. } => "pixelate",

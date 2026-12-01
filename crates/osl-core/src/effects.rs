@@ -409,7 +409,13 @@ pub fn relight(fx: &Effect, light: &crate::model::Light) -> Effect {
         *dy = -(x * sn + ym * cs);
     };
     match &mut e {
-        Effect::Bevel { angle, .. } | Effect::Gemstone { angle, .. } | Effect::Metal { angle, .. } | Effect::CelShade { angle, .. } | Effect::Hatch { angle, .. } | Effect::RimLight { angle, .. } => turn(angle),
+        Effect::Bevel { angle, .. }
+        | Effect::Gemstone { angle, .. }
+        | Effect::Metal { angle, .. }
+        | Effect::CelShade { angle, .. }
+        | Effect::Hatch { angle, .. }
+        | Effect::RimLight { angle, .. }
+        | Effect::OutlineStack { angle, .. } => turn(angle),
         Effect::Emboss { angle, elevation, .. } | Effect::FormLight { angle, elevation, .. } => {
             turn(angle);
             if let Some(el) = light.elevation {
@@ -597,7 +603,7 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 .collect();
             buf.atop(*color, &cov);
         }
-        Effect::OutlineStack { rings } => {
+        Effect::OutlineStack { rings, light, angle } => {
             let a = buf.alpha();
             let inside: Vec<bool> = a.iter().map(|&v| v >= 0.5).collect();
             if !inside.iter().any(|b| *b) {
@@ -629,10 +635,28 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 buf.atop_with(&cov, ring_color(r));
                 cum += wpx;
             }
+            // weight follows the light: thin where the edge faces it, heavy on the shadow side
+            let weight: Vec<f32> = if *light > 0.0 {
+                let ang = angle.to_radians();
+                let (lx, ly) = (ang.cos(), -ang.sin());
+                let at = |x: isize, y: isize| d_out[(y.clamp(0, h as isize - 1) as usize) * w + x.clamp(0, w as isize - 1) as usize];
+                let raw: Vec<f32> = (0..w * h)
+                    .map(|i| {
+                        let (x, y) = ((i % w) as isize, (i / w) as isize);
+                        let (gx, gy) = (at(x + 1, y) - at(x - 1, y), at(x, y + 1) - at(x, y - 1));
+                        let l = (gx * gx + gy * gy).sqrt();
+                        if l < 1e-4 { 0.0 } else { (gx * lx + gy * ly) / l }
+                    })
+                    .collect();
+                // smooth so the line swells gradually around corners
+                blur(&raw, w, h, (tot * 1.5).max(2.0)).iter().map(|f| (1.0 - light * f * 1.4).clamp(1.0 - light, 1.0 + light)).collect()
+            } else {
+                vec![1.0; w * h]
+            };
             cum = 0.0;
             for r in rings.iter().filter(|r| !r.inner) {
                 cum += r.width * scale;
-                let cov: Vec<f32> = d_out.iter().map(|d| (cum - d + 0.5).clamp(0.0, 1.0)).collect();
+                let cov: Vec<f32> = d_out.iter().zip(&weight).map(|(d, k)| (cum * k - d + 0.5).clamp(0.0, 1.0)).collect();
                 buf.behind_with(&cov, ring_color(r));
             }
         }
@@ -684,6 +708,95 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 let k = 1.0 - (1.0 - c) * t;
                 for v in q.iter_mut() {
                     *v *= k;
+                }
+            }
+        }
+        Effect::Nebula { color, core, arms, twist, scale: ns, amount, seed } => {
+            let (mut cx, mut cy, mut n) = (0.0f32, 0.0f32, 0.0f32);
+            for (i, q) in buf.px.iter().enumerate() {
+                if q[3] >= 0.5 {
+                    cx += (i % w) as f32;
+                    cy += (i / w) as f32;
+                    n += 1.0;
+                }
+            }
+            if n < 4.0 {
+                return;
+            }
+            cx /= n;
+            cy /= n;
+            let r0 = (n / PI).sqrt();
+            let (col, corec) = (color.f32(), core.unwrap_or(color.brighten(0.7)).f32());
+            let f = 2.6 / ns.max(0.05);
+            for (i, q) in buf.px.iter_mut().enumerate() {
+                if q[3] <= 0.0 {
+                    continue;
+                }
+                let (u, v) = (((i % w) as f32 - cx) / r0, ((i / w) as f32 - cy) / r0);
+                let r = (u * u + v * v).sqrt();
+                let th = v.atan2(u);
+                let fbm = value_noise2(u * f, v * f, *seed) * 0.55 + value_noise2(u * f * 2.3, v * f * 2.3, seed ^ 0x51) * 0.3 + value_noise2(u * f * 5.1, v * f * 5.1, seed ^ 0xa7) * 0.15;
+                // arms: a soft glowing band with a thin hot streak along its middle
+                let (arm, streak) = if *arms > 0 {
+                    let a = (*arms as f32 * (th + twist * 2.4 * (r + 0.08).ln()) + fbm * 1.8).cos();
+                    (smoothstep(0.35, 1.0, a).powf(1.4), smoothstep(0.9, 1.0, a))
+                } else {
+                    (smoothstep(0.1, 0.7, fbm), smoothstep(0.55, 0.75, fbm))
+                };
+                let body = (1.0 - r).clamp(0.0, 1.0).powf(0.6);
+                let hot = (-(r / 0.22).powi(2)).exp();
+                let k = (amount * (body * (arm * (0.55 + 0.6 * fbm) + streak * 0.9) + hot * 0.5)).clamp(0.0, 1.0);
+                if k <= 0.0 {
+                    continue;
+                }
+                let al = q[3];
+                for c in 0..3 {
+                    let cc = col[c] + (corec[c] - col[c]) * hot;
+                    let base = q[c] / al;
+                    // screen: light added without blowing out
+                    let v = 1.0 - (1.0 - base) * (1.0 - cc * k);
+                    q[c] = v.clamp(0.0, 1.0) * al;
+                }
+            }
+        }
+        Effect::Glitter { count, size, color, seed } => {
+            let mut rng = crate::geom::Rng::new(seed.wrapping_mul(7919) ^ 0x611);
+            let col = color.f32();
+            let base = (size * scale).max(1.0);
+            let mut placed = 0;
+            let mut tries = 0;
+            while placed < *count && tries < count * 40 + 40 {
+                tries += 1;
+                let (x, y) = (rng.f() * w as f32, rng.f() * h as f32);
+                let i = (y as usize).min(h - 1) * w + (x as usize).min(w - 1);
+                if buf.px[i][3] < 0.6 {
+                    continue;
+                }
+                placed += 1;
+                let r = base * rng.range(0.3, 1.0);
+                let star = rng.f() < 0.65;
+                let bright = rng.range(0.55, 1.0);
+                let (x0, x1) = (((x - r).floor().max(0.0)) as usize, ((x + r).ceil() as usize).min(w - 1));
+                let (y0, y1) = (((y - r).floor().max(0.0)) as usize, ((y + r).ceil() as usize).min(h - 1));
+                for yy in y0..=y1 {
+                    for xx in x0..=x1 {
+                        let (dx, dy) = (xx as f32 + 0.5 - x, yy as f32 + 0.5 - y);
+                        let d = (dx * dx + dy * dy).sqrt();
+                        let m = if star {
+                            let ray = |a: f32, b: f32| { let t = 1.0 - a.abs() / r; if t <= 0.0 { 0.0 } else { (1.0 - b.abs() / (r * 0.08 * t + 0.45)).clamp(0.0, 1.0) * t * t } };
+                            ray(dx, dy).max(ray(dy, dx)) + (-(d / (r * 0.18)).powi(2)).exp()
+                        } else {
+                            (1.0 - d / (r * 0.35)).clamp(0.0, 1.0)
+                        };
+                        let k = (m * bright * col[3]).clamp(0.0, 1.0);
+                        let p = &mut buf.px[yy * w + xx];
+                        if k <= 0.0 || p[3] <= 0.0 {
+                            continue;
+                        }
+                        for c in 0..3 {
+                            p[c] = p[c] * (1.0 - k) + col[c] * k * p[3];
+                        }
+                    }
                 }
             }
         }
@@ -1228,6 +1341,9 @@ pub fn metal_ramp(preset: &str) -> Vec<(f32, Color)> {
         "slot_gold" => hexs(&[(0.0, "#5a1600"), (0.1, "#a83c00"), (0.21, "#ea7a00"), (0.31, "#d46200"), (0.42, "#ffac00"), (0.52, "#ffcc00"), (0.62, "#ffe31c"), (0.72, "#fff59c"), (0.83, "#ffd000"), (1.0, "#fffff2")]),
         // pink / lavender gold for fantasy and candy themes
         "pink_gold" => hexs(&[(0.0, "#2a0622"), (0.1, "#5e1a50"), (0.22, "#c45a98"), (0.32, "#7e2c68"), (0.45, "#ec8cbc"), (0.57, "#fbc0d8"), (0.67, "#fff2ea"), (0.79, "#c86ea2"), (1.0, "#fffaf6")]),
+        // satin gold: broad warm faces from deep orange-brown to lemon, cream specular
+        "satin_gold" => hexs(&[(0.0, "#5a2600"), (0.12, "#8a4206"), (0.26, "#c46e0e"), (0.38, "#e0981a"), (0.5, "#f4bc2c"), (0.62, "#ffd84a"), (0.72, "#ffe98a"), (0.82, "#fff3c0"), (0.9, "#ffe070"), (1.0, "#fffdf0")]),
+        "satin_silver" => hexs(&[(0.0, "#2a3240"), (0.14, "#5a6678"), (0.3, "#9aa6b6"), (0.45, "#c4ccd8"), (0.6, "#e2e8ef"), (0.72, "#f6f9fc"), (0.84, "#d6dde6"), (1.0, "#ffffff")]),
         // chunky polished silver: blue-black troughs, hard white crests
         "polished_silver" => hexs(&[(0.0, "#10161e"), (0.11, "#323e4e"), (0.23, "#b4c2d2"), (0.33, "#4a586c"), (0.45, "#ccd6e2"), (0.57, "#eef3f9"), (0.67, "#ffffff"), (0.79, "#7e8ca2"), (1.0, "#ffffff")]),
         "pale_gold" => hexs(&[(0.0, "#2e1802"), (0.12, "#6b420a"), (0.25, "#c08a22"), (0.36, "#8a5a10"), (0.5, "#e2ad32"), (0.62, "#f7d466"), (0.72, "#fff4c4"), (0.84, "#f0c048"), (1.0, "#fffbe8")]),

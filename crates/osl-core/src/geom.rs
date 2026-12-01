@@ -418,6 +418,8 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Scroll { w, h, curl, mirror, style, leaves, spread, weight } => scroll(*w, *h, *curl, *mirror, style, *leaves, *spread, *weight),
         Shape::Facet { sides, radius, table, contrast, rotate } => facet(*sides, *radius, *table, *contrast, *rotate),
         Shape::Jewel { cut, w, h, table, contrast, fire, seed: s } => jewel(cut, *w, *h, *table, *contrast, *fire, s.wrapping_add(seed)),
+        Shape::Box3 { w, h, depth, lid, lid_h, planks } => box3(*w, *h, *depth, lid, *lid_h, *planks),
+        Shape::Cylinder { rx, ry, h, ridges } => cylinder(*rx, *ry, *h, *ridges),
         Shape::Brush { strokes, brush } => {
             let lines: Vec<Vec<P>> = strokes.iter().map(|s| s.iter().map(|p| [p[0], p[1]]).collect()).collect();
             vec![Prim::line(lines, brush.size, false)]
@@ -1753,5 +1755,92 @@ fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32
     prims.push(Prim::line(dark, lw, false).into_detail(-0.6 * c));
     prims.push(Prim::line(soft, lw * 0.85, false).into_detail(0.3 * c));
     prims.push(Prim::line(bright, lw * 1.1, false).into_detail(0.0).colored(Color([255, 255, 255, (150.0 * c).clamp(0.0, 235.0) as u8])));
+    prims
+}
+
+
+// ---------------------------------------------------------------- 3/4 view solids
+
+fn face(pts: Vec<P>, shade: f32, grad: f32) -> Prim {
+    let mut p = Prim::fill(vec![oriented(pts, true)]);
+    p.shade = shade;
+    p.grad = grad;
+    p
+}
+
+/// Box in 3/4 view; see `Shape::Box3`. Front face centered on the origin, depth recedes up-right.
+fn box3(w: f32, h: f32, depth: f32, lid: &str, lid_h: Option<f32>, planks: u32) -> Vec<Prim> {
+    let (dx, dy) = (depth * 0.62, -depth * 0.5);
+    let (x0, x1, y0, y1) = (-w / 2.0, w / 2.0, -h / 2.0, h / 2.0);
+    let lh = lid_h.unwrap_or(h * 0.45).max(0.0);
+    let seam = (h.min(w) * 0.012).max(0.8);
+    let mut prims = vec![];
+    let mut seams: Vec<Vec<P>> = vec![];
+    // receding right side
+    prims.push(face(vec![[x1, y0], [x1 + dx, y0 + dy], [x1 + dx, y1 + dy], [x1, y1]], -0.32, 0.08));
+    // arch over a base segment a→b, `t` in 0..1 along it
+    let arch = |a: P, b: P, t: f32| -> P { let q = lerp(a, b, t); [q[0], q[1] - lh * (t * PI).sin()] };
+    match lid {
+        "dome" if lh > 0.0 => {
+            let (ra, rb) = ([x1, y0], [x1 + dx, y0 + dy]);
+            let (la, lb) = ([x0, y0], [x0 + dx, y0 + dy]);
+            // right end cap: the whole arch
+            let mut cap: Vec<P> = (0..=24).map(|i| arch(ra, rb, i as f32 / 24.0)).collect();
+            cap.push(ra);
+            prims.push(face(cap, -0.18, 0.12));
+            // the vault: front base edge, up the left arch to the crest, along it, down the right arch
+            let mut vault: Vec<P> = (0..=12).map(|i| arch(la, lb, i as f32 / 24.0)).collect();
+            vault.extend((0..=12).rev().map(|i| arch(ra, rb, i as f32 / 24.0)));
+            prims.push(face(vault, 0.1, 0.22));
+            for k in 1..planks.max(1) {
+                let t = 0.5 * k as f32 / planks.max(1) as f32;
+                seams.push(vec![arch(la, lb, t), arch(ra, rb, t)]);
+            }
+        }
+        "flat" if lh > 0.0 => {
+            let yt = y0 - lh;
+            prims.push(face(vec![[x1, yt], [x1 + dx, yt + dy], [x1 + dx, y0 + dy], [x1, y0]], -0.3, 0.08));
+            prims.push(face(vec![[x0, yt], [x1, yt], [x1 + dx, yt + dy], [x0 + dx, yt + dy]], 0.28, 0.1));
+            prims.push(face(vec![[x0, yt], [x1, yt], [x1, y0], [x0, y0]], 0.06, 0.12));
+            seams.push(vec![[x0, y0], [x1, y0]]);
+        }
+        _ => {
+            prims.push(face(vec![[x0, y0], [x1, y0], [x1 + dx, y0 + dy], [x0 + dx, y0 + dy]], 0.28, 0.1));
+        }
+    }
+    prims.push(face(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], 0.0, 0.14));
+    for k in 1..planks {
+        let y = y0 + h * k as f32 / planks as f32;
+        seams.push(vec![[x0, y], [x1, y]]);
+        seams.push(vec![[x1, y], [x1 + dx, y + dy]]);
+    }
+    if !seams.is_empty() {
+        prims.push(Prim::line(seams, seam, false).into_detail(-0.5));
+    }
+    prims
+}
+
+/// Cylinder from slightly above; see `Shape::Cylinder`.
+fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32) -> Vec<Prim> {
+    let (yt, yb) = (-h / 2.0, h / 2.0);
+    let mut body = vec![[-rx, yt]];
+    body.extend((0..=32).map(|i| {
+        let a = PI - PI * i as f32 / 32.0;
+        [rx * a.cos(), yb + ry * a.sin()]
+    }));
+    body.push([rx, yt]);
+    let mut prims = vec![face(body, -0.22, 0.3)];
+    if ridges > 0 {
+        let lines: Vec<Vec<P>> = (1..ridges)
+            .map(|i| {
+                let a = PI * i as f32 / ridges as f32;
+                let x = rx * a.cos();
+                let o = ry * a.sin();
+                vec![[x, yt + o], [x, yb + o]]
+            })
+            .collect();
+        prims.push(Prim::line(lines, (rx * 0.012).max(0.6), false).into_detail(-0.45));
+    }
+    prims.push(face(ellipse(0.0, yt, rx, ry), 0.16, 0.12));
     prims
 }

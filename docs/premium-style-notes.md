@@ -221,3 +221,26 @@ Known blind spot: the critique can't judge *quality of rendering* inside a good 
 old painted cushion crown (blotchy brushwork, but a distinctive silhouette and a clear focal
 point) still scores 96. Painterly noise vs. clean form needs a texture-coherence measure,
 which is open.
+
+---
+
+## Round 4: the generated reference set (six symbols)
+
+The user supplied four AI-generated sheets of six symbols: horseshoe, chest, potion, oval gem,
+crown coin and crystal ball. We rebuilt each one through MCP calls only (primitives +
+materials, no recipe code) and compared them side by side at 256 and 64 px. These are the
+engine changes that closed most of the gap:
+
+| what the references do | engine change |
+|---|---|
+| **Satin gold:** broad faces from deep orange-brown to lemon, chunky bevels, white speculars on the curvature, faint surface grain | `satin_gold` / `satin_silver` ramps. The gold and silver materials add a crisp chisel edge bevel and a 10% brushed texture on top of the smooth metal |
+| **Warm brown ink**, heavier on the shadow side, with a thin light rim inside | `outline_stack {light, angle}`: the outer weight follows the key light (thin toward it, up to 1+light× on the far side) and `set_light` rotates it. Material inks mix the material's own deepest shade into a warm brown |
+| **3/4 construction:** chest with a barrel-vault lid and a visible side; coin with a thick perspective edge | `box3` (front + receding side + flat or dome lid, plank seams, pre-shaded faces) and `cylinder` (top ellipse + body + reeding; rotate −90 for a coin) |
+| **Potion liquid:** depth gradient, a swirling glowing streak, glitter, bright meniscus | `nebula` (spiral arms warped by noise, with a hot streak along each arm) and `glitter` effects. A `liquid` material: gradient + nebula + glitter + top rim light as the meniscus |
+| **Crystal ball:** galaxy swirl, starfield, window highlight | A `crystal` material: deep form light + 2-arm nebula + glitter + dark refraction rim + gloss window |
+| **Clear glass** over coloured contents | glass fresnel centre lowered to 0.08 with a stronger gloss window |
+
+Still open after round 4:
+- The potion's swirl is a soft cloud. The references show a crisp, glowing ribbon. That needs a path-following "streak" primitive, or `nebula` with a ribbon profile.
+- The references show warm reflected light from the environment on the gold. We have no environment colour.
+- Their gems have larger, brighter crown facets.

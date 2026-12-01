@@ -15,13 +15,15 @@ pub struct MaterialInfo {
 }
 
 pub const MATERIALS: &[MaterialInfo] = &[
-    MaterialInfo { name: "gold", about: "polished slot gold: banded lemon-to-orange reflections, cream specular, glints", color: "#f0b020" },
-    MaterialInfo { name: "silver", about: "chunky polished silver, blue-black troughs, white crests", color: "#c8d0da" },
+    MaterialInfo { name: "gold", about: "satin slot gold: broad warm faces from orange-brown to lemon, chunky bevels, soft brushed grain, cream speculars, warm ink", color: "#f0b020" },
+    MaterialInfo { name: "silver", about: "satin polished silver, blue-grey shadows, white crests", color: "#c8d0da" },
     MaterialInfo { name: "pink_gold", about: "pink / lavender gold", color: "#e8a0c0" },
     MaterialInfo { name: "bronze", about: "warm bronze with brown troughs", color: "#c08040" },
     MaterialInfo { name: "metal", about: "banded polished metal generated from `color` (any hue)", color: "#40c080" },
     MaterialInfo { name: "gem", about: "transparent stone: light through the body, far-side kicker, deep outline, glints (best on jewel / facet / diamond)", color: "#2a6bff" },
     MaterialInfo { name: "glass", about: "clear tinted glass: see-through middle (fresnel), dense refraction rim, bounce light, hard specular, gloss — put contents on a layer below", color: "#8fdcff" },
+    MaterialInfo { name: "liquid", about: "potion liquid: depth gradient, swirling wisps, glitter, bright meniscus line on top — put it on a layer below a glass item", color: "#ff2a8a" },
+    MaterialInfo { name: "crystal", about: "magic crystal ball / orb: deep glassy body with a spiral nebula, starfield, refraction-dark rim, window highlight", color: "#7a2cff" },
     MaterialInfo { name: "jelly", about: "candy / jelly: saturated gradient body, glowing inner light, domed bevel, gloss band", color: "#ff2fa8" },
     MaterialInfo { name: "velvet", about: "velvet / cloth: soft rendered volume, edge sheen, fine fiber noise", color: "#b0122e" },
     MaterialInfo { name: "wood", about: "varnished wood: grain texture, rounded edges, soft specular", color: "#9a5a2c" },
@@ -59,10 +61,21 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
             json!({"type": "metal", "preset": preset, "size": s * 1.2, "profile": "smooth", "specular": 1.3, "detail": 0.25})
         }
     };
+    // satin metal: broad reflections, a crisp lit edge bevel, faint brushed grain
+    let satin = |preset: &str| -> Vec<Value> {
+        let mut v = vec![if m.color.is_some() {
+            json!({"type": "metal", "color": hx(c), "bands": 2, "size": s * 1.4, "profile": "smooth", "specular": 1.4, "detail": 0.3})
+        } else {
+            json!({"type": "metal", "preset": preset, "size": s * 1.4, "profile": "smooth", "specular": 1.4, "detail": 0.3})
+        }];
+        v.push(json!({"type": "emboss", "profile": "chisel", "size": (s * 0.35).max(1.0), "depth": 0.8, "specular": 0.6, "highlight": "#fffbe8b0", "shadow": "#40180060"}));
+        v.push(json!({"type": "texture", "kind": "brushed", "scale": (s * 0.4).max(1.0), "angle": 25, "amount": 0.1, "color": hx(c.deepen(0.6))}));
+        v
+    };
     // (body effects, ink color, lip color, sparkle by default)
     let (mut v, ink, lip, glints): (Vec<Value>, Color, Color, bool) = match i.name {
-        "gold" => (vec![metal("slot_gold")], Color::parse("#4a1200").unwrap(), Color::parse("#fff4b0b0").unwrap(), true),
-        "silver" => (vec![metal("polished_silver")], Color::parse("#0e141c").unwrap(), Color::parse("#ffffffb0").unwrap(), true),
+        "gold" => (satin("satin_gold"), Color::parse("#3e1a02").unwrap(), Color::parse("#fff4b0c0").unwrap(), true),
+        "silver" => (satin("satin_silver"), Color::parse("#1a202a").unwrap(), Color::parse("#ffffffc0").unwrap(), true),
         "pink_gold" => (vec![metal("pink_gold")], Color::parse("#3a0a30").unwrap(), Color::parse("#fff0f6b0").unwrap(), true),
         "bronze" => (vec![metal("bronze")], Color::parse("#2a1004").unwrap(), Color::parse("#ffe0b090").unwrap(), false),
         "metal" => (vec![metal("")], c.deepen(0.92), c.brighten(0.85).with_alpha(0.7), true),
@@ -82,11 +95,37 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
                 json!({"type": "inner_glow", "color": hx(c.deepen(0.75).with_alpha(0.85)), "radius": s * 1.4, "strength": 0.9}),
                 json!({"type": "rim_light", "color": hx(c.brighten(0.85).with_alpha(0.9)), "width": s * 0.9, "angle": 300, "softness": 0.6}),
                 // clear in the middle, dense at the rim: what makes it read as glass
-                json!({"type": "fresnel", "center": 0.22, "width": s * 2.6}),
-                json!({"type": "gloss", "opacity": 0.6, "inset": s * 0.5, "height": 0.4}),
+                json!({"type": "fresnel", "center": 0.08, "width": s * 2.0}),
+                json!({"type": "gloss", "opacity": 0.75, "inset": s * 0.45, "height": 0.38}),
             ],
             c.deepen(0.9),
             Color::parse("#ffffffc0").unwrap(),
+            true,
+        ),
+        "liquid" => (
+            vec![
+                json!({"type": "color_overlay", "fit": true, "paint": {"linear": {"from": [0, 0], "to": [0, 1], "stops": [[0.0, hx(c.brighten(0.4))], [0.45, hx(c)], [1.0, hx(c.deepen(0.55))]]}}}),
+                json!({"type": "nebula", "color": hx(c.brighten(0.8)), "core": "#ffffff", "arms": 1, "twist": 1.1, "scale": 0.9, "amount": 1.7, "seed": 3}),
+                json!({"type": "glitter", "count": 22, "size": s * 1.1, "color": "#fff6ffe8", "seed": 5}),
+                json!({"type": "inner_glow", "color": hx(c.deepen(0.7).with_alpha(0.7)), "radius": s * 1.2, "strength": 0.6}),
+                // the meniscus: a bright line along the surface
+                json!({"type": "rim_light", "color": hx(c.brighten(0.9)), "width": (s * 0.45).max(1.0), "angle": 90, "softness": 0.2, "strength": 1.6}),
+            ],
+            c.deepen(0.9),
+            c.brighten(0.7).with_alpha(0.0),
+            false,
+        ),
+        "crystal" => (
+            vec![
+                json!({"type": "form_light", "shadow": hx(c.deepen(0.9)), "light": hx(c.brighten(0.45)), "highlight": "#ffffff", "occlusion": 0.6, "specular": 0.2, "shininess": 20}),
+                json!({"type": "nebula", "color": hx(c.brighten(0.7)), "core": "#ffd0ff", "arms": 2, "twist": 1.0, "scale": 1.0, "amount": 1.35, "seed": 7}),
+                json!({"type": "glitter", "count": 36, "size": s * 0.9, "color": "#ffffffe8", "seed": 11}),
+                json!({"type": "inner_glow", "color": hx(c.deepen(0.85).with_alpha(0.8)), "radius": s * 1.6, "strength": 0.8}),
+                json!({"type": "rim_light", "color": hx(c.brighten(0.8).with_alpha(0.9)), "width": s * 0.9, "angle": 300, "softness": 0.6}),
+                json!({"type": "gloss", "opacity": 0.7, "inset": s * 0.5, "height": 0.34}),
+            ],
+            c.deepen(0.92),
+            c.brighten(0.8).with_alpha(0.6),
             true,
         ),
         "jelly" => (
@@ -151,9 +190,14 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
         ),
     };
     if m.outline {
-        v.push(json!({"type": "outline_stack", "rings": [
-            {"color": hx(lip), "width": (s * 0.14).max(0.6), "inner": true},
-            {"color": hx(ink), "width": (s * 0.24).max(1.0)}]}));
+        // warm ink from the material's own darkest shade, heavier on the shadow side
+        let ink = Color::from_f32([0, 1, 2, 3].map(|k| ink.f32()[k] * 0.7 + c.deepen(0.9).f32()[k] * 0.3));
+        let mut rings = vec![];
+        if lip.0[3] > 0 {
+            rings.push(json!({"color": hx(lip), "width": (s * 0.14).max(0.6), "inner": true}));
+        }
+        rings.push(json!({"color": hx(ink), "width": (s * 0.26).max(1.0)}));
+        v.push(json!({"type": "outline_stack", "rings": rings, "light": 0.5, "angle": 120}));
     }
     if m.sparkle.unwrap_or(glints) {
         v.push(json!({"type": "sparkle", "count": 2, "size": s * 2.4, "threshold": 0.88}));

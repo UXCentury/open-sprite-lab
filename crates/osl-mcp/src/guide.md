@@ -45,6 +45,8 @@ project
 | icon | name, size | built-in emblems: bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, goblet, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune |
 | facet | sides, radius, table? (0.55), contrast?, rotate? | cut gem face: girdle step, kite + star facets, bright table, crisp light/dark cut lines. `rotate` turns the outline while the light stays top-left (use it instead of the item's rotation) |
 | jewel | cut (round\|oval\|cushion\|marquise\|pear\|heart\|trillion\|emerald), w, h?, table? (0.52), contrast? (1), fire? (0.5), seed? | **S-grade cut gemstone**, front view: table, star, kite and upper-girdle facets, the pavilion reflected through the table (dark arrows, bow-tie on elongated cuts), girdle lip, window reflection and spectral fire, all shaded from the fill color. Put the `gem` style on it |
+| box3 | w, h, depth? (24), lid? (none\|flat\|dome), lid_h?, planks? | box in 3/4 view: front face centered on the origin, a side face receding up-right by `depth`×(0.62, −0.5), and a flat or barrel-vault lid (dome = vault + arched end cap). Faces are pre-shaded and plank seams drawn, so a material (wood, gold) keeps them readable. Chests, crates, heel caps |
+| cylinder | rx, ry, h, ridges? | cylinder from slightly above: top ellipse at y = −h/2. Rotate −90 for a coin seen at an angle (face on the left, thick reeded edge on the right); also corks, pedestals, collars |
 | badge | sides, radius, thickness, corner?, ornaments? | symbol frame ring (3 triangle, 4 rhombus, 6 hexagon…) |
 | diamond | width, seed? | brilliant-cut diamond, 3/4 view, with sparkle |
 | cushion | w, h, trim?, tassels? | velvet pillow with piping and tassels (fill = velvet) |
@@ -145,7 +147,9 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 | color_adjust | hue? (degrees), saturation? (multiplier, 1 = unchanged), brightness? (added, -1..1), contrast? (multiplier, 1 = unchanged) — small steps: 1.1–1.2 is already strong |
 | cel_shade | shadow?, highlight?, angle?, amount?, softness? — toon shading bands from the form's volume |
 | rim_light | color, width, angle?, softness? (0..1), strength? — bright edge on the lit side; aim it opposite the key light (angle 300–320) with softness 0.7+ for a colored kicker / back light |
-| outline_stack | rings: [{color, width, inner?, bottom?}] — several outlines in one pass, listed from the silhouette outward. The slot-art stack is a light `inner` lip, a saturated band (`bottom` = vertical gradient), then a dark ink |
+| outline_stack | rings: [{color, width, inner?, bottom?}], light? (0), angle? (120) — several outlines in one pass, listed from the silhouette outward. The slot-art stack is a light `inner` lip, a saturated band (`bottom` = vertical gradient), then a dark ink. `light` 0..1 varies the outer weight with the key light: thin where the edge faces the light, heavy on the shadow side (materials use 0.5) |
+| nebula | color?, core?, arms? (2), twist? (1), scale? (1), amount? (1), seed? — spiral galaxy / swirling wisps added as light inside the form (crystal balls, potions, magic); arms 0 = loose wisps |
+| glitter | count? (12), size? (6), color?, seed? — tiny scattered stars and dots inside the form |
 | extrude | dx?, dy? (6), color, far? — solid 3D depth behind the form (title letters, chunky badges); a contrasting hue (magenta under gold) pops |
 | sparkle | count? (4), size? (14), color?, threshold? (0.78), seed? — 4-ray star glints with a halo on the hottest highlights |
 | fresnel | center? (0.25), width? (16) — see-through middle, dense rim (glass, bubbles, ice, soap film) |
@@ -170,7 +174,9 @@ read as one silhouette; use `style.stroke` when each piece needs its own line.
 **Materials.** Give any item `material: "gold"`, either in `add_shape` / `add_shapes` or with
 `set_material {target: item|layer, material, color?, size?, outline?, shadow?, sparkle?}`.
 A material owns the fill color and lights the item: fill ramp, volume or bevel, outline stack
-(light lip + dark ink), specular, texture and contact shadow. Every part of an object is its
+(light lip + warm dark ink taken from the material's own darkest shade, heavier on the shadow
+side), specular, texture and contact shadow. Gold and silver are *satin*: broad warm faces,
+a crisp lit edge bevel and a faint brushed grain. Every part of an object is its
 own item with its own material, so a chest is wood planks + gold straps + gold lock + a gem,
 each lit separately.
 
@@ -180,7 +186,9 @@ each lit separately.
 | metal | banded metal in any `color` |
 | gem | stones (`jewel`, `facet`, `diamond` shapes) |
 | glass | bottles, orbs, windows: see-through middle (`fresnel`), dense rim. Put the contents on a layer **below** |
-| jelly | candy, liquids, slime, gummy letters |
+| liquid | potion contents: depth gradient, swirling wisps, glitter, bright meniscus — on a layer **below** a glass item, shaped as the bowl below a surface line that dips toward the viewer |
+| crystal | magic crystal balls / orbs: deep body, spiral nebula, starfield, dark refraction rim, window highlight |
+| jelly | candy, slime, gummy letters |
 | velvet | cloth, cushions, capes, caps |
 | wood, stone | chests, barrels, tablets, pedestals |
 | pearl | pearls, porcelain, bubbles |
