@@ -28,6 +28,10 @@ fn every_shape_renders_pixels() {
     let shapes = [
         json!({"type":"rect","w":40,"h":30,"chamfer":6}),
         json!({"type":"ellipse","rx":20,"ry":14}),
+        json!({"type":"flask","r":20}),
+        json!({"type":"flask","r":20,"part":"liquid"}),
+        json!({"type":"crown","w":40,"h":34}),
+        json!({"type":"curl","h":40,"curl":0.8,"ball_start":4}),
         json!({"type":"polygon","sides":5,"radius":20,"inner_radius":9}),
         json!({"type":"path","points":[[-20,-10],[20,-15],[10,20]],"smooth":true}),
         json!({"type":"stroke","points":[[-30,0,0.5],[0,10,1],[30,0,0.5]],"width":8}),
@@ -640,7 +644,7 @@ fn box3_and_cylinder_render_with_faces() {
     assert!(b_dome[2] > 110.0 + 60.0 + 10.0, "side face recedes to the right");
     let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
     // front face and side face are shaded differently
-    let (front, side) = (rgba_at(&pm, 110, 160), rgba_at(&pm, 110 + 60 + 8, 160));
+    let (front, side) = (rgba_at(&pm, 110, 151), rgba_at(&pm, 110 + 60 + 8, 151));
     assert!(front[3] == 255 && side[3] == 255 && front[0] > side[0], "{front:?} {side:?}");
     assert!(p.patch(&flat, &json!({"shape":{"lid":"pyramid"}})).is_err());
     let cyl = p.add_sprite("c", 128, 128);
@@ -717,4 +721,93 @@ fn streak_core_and_energy_material() {
     let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
     let lit = (0..128u32).flat_map(|y| (0..128u32).map(move |x| (x, y))).filter(|(x, y)| rgba_at(&pm, *x, *y)[3] > 0).count();
     assert!(lit as f32 > 128.0 * 128.0 * 0.15, "halo spreads: {lit}");
+}
+
+fn shape_of(v: serde_json::Value) -> Shape {
+    serde_json::from_value(v).unwrap()
+}
+
+fn bounds_of(v: serde_json::Value) -> [f32; 4] {
+    geom::bounds(&geom::build(&shape_of(v), 0)).unwrap()
+}
+
+#[test]
+fn flask_parts_fit_together() {
+    let f = |part: &str| json!({"type":"flask","r":80,"squash":0.8,"neck_w":50,"neck_h":24,"lip":9,"wall":3,"level":0.7,"part":part});
+    let glass = bounds_of(f("glass"));
+    // bulb 160 wide, 128 tall; the neck rises 24 above it
+    assert!((glass[2] - glass[0] - 160.0).abs() < 2.0, "{glass:?}");
+    assert!((glass[3] - 64.0).abs() < 1.0 && (glass[1] + 64.0 + 24.0).abs() < 1.5, "{glass:?}");
+    // the neck flows into the bulb: the outline narrows smoothly to the neck, never jumps
+    let d = geom::FlaskDims::new(80.0, 0.8, Some(50.0), Some(24.0), Some(9.0), Some(3.0));
+    let mut prev = d.half_width(d.top());
+    assert!((prev - 25.0).abs() < 0.5, "neck half-width {prev}");
+    for i in 1..=200 {
+        let y = d.top() + (0.0 - d.top()) * i as f32 / 200.0;
+        let w = d.half_width(y);
+        assert!(w >= prev - 1e-3 && w - prev < 6.0, "shoulder step at y={y}: {prev} -> {w}");
+        prev = w;
+    }
+    // liquid sits inside the glass, below the fill line; the surface ellipse caps it
+    let liq = bounds_of(f("liquid"));
+    assert!(liq[0] > glass[0] && liq[2] < glass[2] && liq[3] < glass[3], "{liq:?} {glass:?}");
+    let level_y = 64.0 - 0.7 * 128.0;
+    assert!(liq[1] < level_y && liq[1] > level_y - 25.0, "{liq:?}");
+    let surf = bounds_of(f("surface"));
+    assert!((surf[1] + surf[3]) * 0.5 - level_y < 0.5 && surf[2] <= liq[2] + 0.5, "{surf:?}");
+    // the cork is seated: it reaches down into the neck and stands above the lip
+    let (cork, lip) = (bounds_of(f("cork")), bounds_of(f("lip")));
+    assert!(cork[3] > lip[3] + 4.0 && cork[1] < lip[1] - 10.0, "cork {cork:?} lip {lip:?}");
+    assert!(cork[2] - cork[0] < lip[2] - lip[0], "cork narrower than the rim");
+    assert!(lip[2] - lip[0] > 50.0, "rim wider than the neck: {lip:?}");
+    let shine = bounds_of(f("shine"));
+    assert!(shine[2] < 0.0 && shine[3] < 10.0, "shine sits upper-left: {shine:?}");
+}
+
+#[test]
+fn crown_has_peaks_tips_and_band() {
+    let c = |part: &str| bounds_of(json!({"type":"crown","w":100,"h":90,"points":3,"tips":8,"band":18,"part":part}));
+    let (body, band, tips, all) = (c("body"), c("band"), c("tips"), c("all"));
+    assert!(tips[1] < body[1] && band[3] > body[3] - 1.0, "tips on top, band at the bottom: {tips:?} {body:?} {band:?}");
+    assert!(band[1] > body[1] + 40.0, "{band:?}");
+    assert!((all[3] - all[1]) > (body[3] - body[1]) + 5.0, "{all:?}");
+    // valleys between peaks: the body does not cover a point midway between two peaks near the top
+    let prims = geom::build(&shape_of(json!({"type":"crown","w":100,"h":90,"part":"body"})), 0);
+    assert!(!geom::hit(&prims, [-23.0, body[1] + 8.0], 0.0), "concave dip between peaks");
+    assert!(geom::hit(&prims, [0.0, body[1] + 4.0], 0.0), "center peak");
+    assert!(geom::bounds(&geom::build(&shape_of(json!({"type":"crown","w":100,"h":90,"tips":0,"part":"tips"})), 0)).is_none());
+}
+
+#[test]
+fn curl_bends_curls_and_knobs() {
+    let straight = bounds_of(json!({"type":"curl","h":100,"bend":0,"width":10}));
+    assert!((straight[3] - straight[1] - 100.0).abs() < 6.0 && straight[2] - straight[0] < 12.0, "{straight:?}");
+    let bowed = bounds_of(json!({"type":"curl","h":100,"bend":0.3,"width":10}));
+    assert!(bowed[2] > 12.0 && bowed[0] > -6.0, "bows right: {bowed:?}");
+    let left = bounds_of(json!({"type":"curl","h":100,"bend":-0.3,"width":10}));
+    assert!(left[0] < -12.0, "{left:?}");
+    let curled = bounds_of(json!({"type":"curl","h":100,"bend":0.3,"width":10,"curl":1.0}));
+    assert!(curled[3] > bowed[3] + 5.0 || curled[2] > bowed[2] + 5.0 || curled[0] < bowed[0] - 5.0, "volute grows the shape: {curled:?}");
+    let knobs = bounds_of(json!({"type":"curl","h":100,"bend":0,"width":6,"ball_start":10,"ball_end":10}));
+    assert!(knobs[2] - knobs[0] >= 19.0 && knobs[1] < -59.0, "{knobs:?}");
+}
+
+#[test]
+fn cylinder_taper_and_chest_planks() {
+    let cup = bounds_of(json!({"type":"cylinder","rx":40,"ry":10,"h":20,"taper":0.5}));
+    assert!((cup[2] - cup[0] - 80.0).abs() < 1.0 && (cup[3] - 15.0).abs() < 1.0, "{cup:?}");
+    let pm_of = |planks: u32| {
+        let mut p = Project::new("t");
+        let sid = p.add_sprite("s", 160, 160);
+        p.add_item(&sid, "", shape_of(json!({"type":"box3","w":120,"h":80,"depth":20,"lid":"dome","lid_h":30,"planks":planks})), None, Transform::at(70.0, 100.0)).unwrap();
+        render::render_sprite(p.sprite(&sid).unwrap(), 1.0)
+    };
+    // a seam between planks is a dark gap; plain wood has none
+    let darkest = |pm: &tiny_skia::Pixmap| (70..130).map(|y| rgba_at(pm, 40, y)).map(|c| c[0] as u32 + c[1] as u32 + c[2] as u32).min().unwrap();
+    let (plain, planked) = (darkest(&pm_of(0)), darkest(&pm_of(4)));
+    assert!(planked + 120 < plain, "planks {planked} vs plain {plain}");
+    // dome vault: shaded lighter toward the crest than at its base
+    let pm = pm_of(4);
+    let lum = |y: u32| { let c = rgba_at(&pm, 50, y); c[0] as u32 + c[1] as u32 + c[2] as u32 };
+    assert!(lum(38) > lum(57) + 20, "crest {} base {}", lum(38), lum(57));
 }

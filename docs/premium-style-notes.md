@@ -244,3 +244,22 @@ Still open after round 4:
 - ~~The potion's swirl is a soft cloud.~~ Closed in round 5: a `streak` shape (a tapered S-swirl ribbon), a `core` effect (white-hot middle) and an `energy` material (core + saturated tight halo + wide glow + glitter, no ink or shadow). On a clip layer with screen blend above the liquid it gives the glowing ribbon. Lessons from tuning: in normal blend a saturated pink on pink liquid vanishes; in screen blend a light colour goes white. A saturated mid-pink in screen blend lands on the reference's luminous pink.
 - The references show warm reflected light from the environment on the gold. We have no environment colour.
 - Their gems have larger, brighter crown facets.
+
+## Round 6: construction of the potion, coin, crystal ball and chest
+
+The side-by-side still showed construction gaps: the potion was a sphere with a rectangle stuck
+on top, the coin's crown was bars and a flat polygon, the crystal ball sat on a flat bar, and
+the chest's wood was a single slab. The fixes went into new primitives, so any agent gets them
+through MCP:
+
+| what the references do | engine change |
+|---|---|
+| **A real flask:** a short wide neck that flows into a squashed bulb, a thick rolled rim, the cork seated inside the neck, a liquid surface seen as an ellipse with a bright meniscus, and a curved window reflection on the glass | `flask` shape with `part`: glass (bulb + neck joined by a polynomial smooth-max fillet), lip, liquid (inside the wall, filled to `level`, capped by the far half of the surface ellipse), surface, cork, shine. A potion is the same spec repeated per part on stacked layers |
+| **Stamped crown:** pointed peaks joined by concave sweeps, ball tips, a separate band, all raised in relief | `crown` shape with body / band / tips parts, so each gets its own gold bevel and the global light |
+| **Ornate stand:** a cup under the sphere, a stem, a round base and curled legs ending in balls | `cylinder.taper` (cups, stems, flared feet) and a `curl` shape (a tapered C or S ribbon with spiral volutes and ball knobs) |
+| **Planked wood:** each plank a slightly different tone, dark gaps between planks with a light catch line under each, grain, and a dome that reads by banded shading | `box3` planks are now separate faces with tone jitter, dark gaps, catch lines and grain; the dome vault is drawn band by band, lighter toward the crest, with plank lines on the end cap |
+
+Lessons from tuning:
+- At 64 px a curved crown band reads as a smiling mouth. Keep `curve` near 0.03 on coins.
+- The glass material's inner band is proportional to the material `size`. On a large flask, size 8 keeps the wall visible without turning the bulb lavender. The window reflection has to sit inside that band, otherwise the band hides it.
+- A deeper liquid colour, with a dark `inner_glow` toward the edges, gives the depth of the reference.

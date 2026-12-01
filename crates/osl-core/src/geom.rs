@@ -420,7 +420,17 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Jewel { cut, w, h, table, contrast, fire, seed: s } => jewel(cut, *w, *h, *table, *contrast, *fire, s.wrapping_add(seed)),
         Shape::Streak { w, h, turns, width, seed: s } => streak(*w, *h, *turns, width.unwrap_or(w * 0.07), s.wrapping_add(seed)),
         Shape::Box3 { w, h, depth, lid, lid_h, planks } => box3(*w, *h, *depth, lid, *lid_h, *planks),
-        Shape::Cylinder { rx, ry, h, ridges } => cylinder(*rx, *ry, *h, *ridges),
+        Shape::Cylinder { rx, ry, h, ridges, taper } => cylinder(*rx, *ry, *h, *ridges, *taper),
+        Shape::Flask { r, squash, neck_w, neck_h, lip, wall, level, part } => {
+            let f = FlaskDims::new(*r, *squash, *neck_w, *neck_h, *lip, *wall);
+            flask(&f, *level, part)
+        }
+        Shape::Crown { w, h, points, tips, band, curve, dip, part } => {
+            crown(*w, *h, *points, tips.unwrap_or(w * 0.075), band.unwrap_or(h * 0.2), *curve, *dip, part)
+        }
+        Shape::Curl { h, bend, wave, curl, start_curl, width, taper, ball_start, ball_end } => {
+            curl_shape(*h, *bend, *wave, *curl, *start_curl, width.unwrap_or(h * 0.1), *taper, *ball_start, *ball_end)
+        }
         Shape::Brush { strokes, brush } => {
             let lines: Vec<Vec<P>> = strokes.iter().map(|s| s.iter().map(|p| [p[0], p[1]]).collect()).collect();
             vec![Prim::line(lines, brush.size, false)]
@@ -1771,34 +1781,81 @@ fn face(pts: Vec<P>, shade: f32, grad: f32) -> Prim {
     p
 }
 
+/// Wavy grain lines running from `a` to `b` across a plank `span` wide (perpendicular offset).
+fn grain(a: P, b: P, across: P, span: f32, lines: usize, seed: u32) -> Vec<Vec<P>> {
+    (0..lines)
+        .map(|j| {
+            let off = span * (0.22 + 0.56 * (j as f32 + hash01(seed.wrapping_add(j as u32 * 7)) * 0.6) / lines as f32);
+            let st = 0.04 + 0.3 * hash01(seed.wrapping_mul(31).wrapping_add(j as u32));
+            let en = 0.62 + 0.34 * hash01(seed.wrapping_mul(17).wrapping_add(j as u32 * 3));
+            (0..=18)
+                .map(|i| {
+                    let t = st + (en - st) * i as f32 / 18.0;
+                    let wob = noise1(t * 5.0 + j as f32 * 3.1, seed.wrapping_add(j as u32)) * span * 0.16;
+                    add(lerp(a, b, t), mul(across, off + wob))
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Box in 3/4 view; see `Shape::Box3`. Front face centered on the origin, depth recedes up-right.
+/// With `planks`, every plank is its own face (slightly different tone), separated by dark gaps
+/// with a light catch line under each, and carries a few grain lines.
 fn box3(w: f32, h: f32, depth: f32, lid: &str, lid_h: Option<f32>, planks: u32) -> Vec<Prim> {
     let (dx, dy) = (depth * 0.62, -depth * 0.5);
-    let (x0, x1, y0, y1) = (-w / 2.0, w / 2.0, -h / 2.0, h / 2.0);
+    let (x0, x1, y0) = (-w / 2.0, w / 2.0, -h / 2.0);
     let lh = lid_h.unwrap_or(h * 0.45).max(0.0);
-    let seam = (h.min(w) * 0.012).max(0.8);
+    let seam = (h.min(w) * 0.022).max(1.0);
+    let np = planks.max(1) as usize;
+    let tone = |k: usize| (hash01(k as u32 * 977 + 13) - 0.5) * 0.12;
     let mut prims = vec![];
     let mut seams: Vec<Vec<P>> = vec![];
-    // receding right side
-    prims.push(face(vec![[x1, y0], [x1 + dx, y0 + dy], [x1 + dx, y1 + dy], [x1, y1]], -0.32, 0.08));
+    let mut catches: Vec<Vec<P>> = vec![];
+    let mut grains: Vec<Vec<P>> = vec![];
+    // receding right side, plank by plank
+    for k in 0..np {
+        let (ya, yb) = (y0 + h * k as f32 / np as f32, y0 + h * (k + 1) as f32 / np as f32);
+        prims.push(face(vec![[x1, ya], [x1 + dx, ya + dy], [x1 + dx, yb + dy], [x1, yb]], -0.32 + tone(k + 40), 0.08));
+    }
     // arch over a base segment a→b, `t` in 0..1 along it
     let arch = |a: P, b: P, t: f32| -> P { let q = lerp(a, b, t); [q[0], q[1] - lh * (t * PI).sin()] };
     match lid {
         "dome" if lh > 0.0 => {
             let (ra, rb) = ([x1, y0], [x1 + dx, y0 + dy]);
             let (la, lb) = ([x0, y0], [x0 + dx, y0 + dy]);
-            // right end cap: the whole arch
+            // right end cap: the whole arch, with planks running along the depth
             let mut cap: Vec<P> = (0..=24).map(|i| arch(ra, rb, i as f32 / 24.0)).collect();
             cap.push(ra);
-            prims.push(face(cap, -0.18, 0.12));
-            // the vault: front base edge, up the left arch to the crest, along it, down the right arch
-            let mut vault: Vec<P> = (0..=12).map(|i| arch(la, lb, i as f32 / 24.0)).collect();
-            vault.extend((0..=12).rev().map(|i| arch(ra, rb, i as f32 / 24.0)));
-            prims.push(face(vault, 0.1, 0.22));
-            for k in 1..planks.max(1) {
-                let t = 0.5 * k as f32 / planks.max(1) as f32;
-                seams.push(vec![arch(la, lb, t), arch(ra, rb, t)]);
+            prims.push(face(cap, -0.2, 0.12));
+            // the vault, one band per plank from the base up to the crest: the bands turn
+            // toward the light as they rise, so the shading itself draws the curvature
+            let nv = np.max(3);
+            for k in 0..nv {
+                let (ta, tb) = (0.5 * k as f32 / nv as f32, 0.5 * (k + 1) as f32 / nv as f32);
+                let mut band: Vec<P> = (0..=6).map(|i| arch(la, lb, ta + (tb - ta) * i as f32 / 6.0)).collect();
+                band.extend((0..=6).rev().map(|i| arch(ra, rb, ta + (tb - ta) * i as f32 / 6.0)));
+                let up = (k as f32 + 0.5) / nv as f32;
+                prims.push(face(band, -0.04 + 0.3 * up.powf(0.8) + tone(k + 80), 0.1));
+                let (pa, pb) = (arch(la, lb, ta), arch(ra, rb, ta));
+                if k > 0 {
+                    seams.push(vec![pa, pb]);
+                    catches.push(vec![add(pa, [0.0, seam * 1.2]), add(pb, [0.0, seam * 1.2])]);
+                }
+                let (qa, qb) = (arch(la, lb, tb), arch(ra, rb, tb));
+                let mid_a = lerp(pa, qa, 0.5);
+                let across = norm(sub(qa, pa));
+                let span = len(sub(qa, pa));
+                let g = grain(sub(mid_a, mul(across, span * 0.5)), sub(lerp(pb, qb, 0.5), mul(across, span * 0.5)), across, span, 2, k as u32 * 101 + 7);
+                grains.extend(g);
             }
+            // planks on the end cap: lines between matching heights of the arch
+            for k in 1..nv {
+                let t = 0.5 * k as f32 / nv as f32;
+                seams.push(vec![arch(ra, rb, t), arch(ra, rb, 1.0 - t)]);
+            }
+            // a dark crease where the vault meets the box
+            seams.push(vec![[x0, y0], [x1, y0], [x1 + dx, y0 + dy]]);
         }
         "flat" if lh > 0.0 => {
             let yt = y0 - lh;
@@ -1811,25 +1868,42 @@ fn box3(w: f32, h: f32, depth: f32, lid: &str, lid_h: Option<f32>, planks: u32) 
             prims.push(face(vec![[x0, y0], [x1, y0], [x1 + dx, y0 + dy], [x0 + dx, y0 + dy]], 0.28, 0.1));
         }
     }
-    prims.push(face(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], 0.0, 0.14));
+    // front face, plank by plank
+    for k in 0..np {
+        let (ya, yb) = (y0 + h * k as f32 / np as f32, y0 + h * (k + 1) as f32 / np as f32);
+        prims.push(face(vec![[x0, ya], [x1, ya], [x1, yb], [x0, yb]], tone(k), 0.14));
+        if planks > 0 {
+            grains.extend(grain([x0, ya], [x1, ya], [0.0, 1.0], yb - ya, 3, k as u32 * 53 + 1));
+            grains.extend(grain([x1, ya], [x1 + dx, ya + dy], [0.0, 1.0], yb - ya, 1, k as u32 * 59 + 3));
+        }
+    }
     for k in 1..planks {
         let y = y0 + h * k as f32 / planks as f32;
         seams.push(vec![[x0, y], [x1, y]]);
         seams.push(vec![[x1, y], [x1 + dx, y + dy]]);
+        catches.push(vec![[x0, y + seam * 1.2], [x1, y + seam * 1.2]]);
+    }
+    if planks > 0 {
+        prims.push(Prim::line(grains, seam * 0.45, false).into_detail(-0.22));
+    }
+    if !catches.is_empty() {
+        prims.push(Prim::line(catches, seam * 0.7, false).into_detail(0.0).colored(crate::model::Color([255, 226, 180, 70])));
     }
     if !seams.is_empty() {
-        prims.push(Prim::line(seams, seam, false).into_detail(-0.5));
+        prims.push(Prim::line(seams, seam, false).into_detail(-0.72));
     }
     prims
 }
 
-/// Cylinder from slightly above; see `Shape::Cylinder`.
-fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32) -> Vec<Prim> {
+/// Cylinder from slightly above; see `Shape::Cylinder`. `taper` scales the bottom radius.
+fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32, taper: f32) -> Vec<Prim> {
+    let tp = if taper.is_finite() { taper.clamp(0.05, 4.0) } else { 1.0 };
     let (yt, yb) = (-h / 2.0, h / 2.0);
+    let (bx, by) = (rx * tp, ry * tp);
     let mut body = vec![[-rx, yt]];
     body.extend((0..=32).map(|i| {
         let a = PI - PI * i as f32 / 32.0;
-        [rx * a.cos(), yb + ry * a.sin()]
+        [bx * a.cos(), yb + by * a.sin()]
     }));
     body.push([rx, yt]);
     let mut prims = vec![face(body, -0.22, 0.3)];
@@ -1837,15 +1911,261 @@ fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32) -> Vec<Prim> {
         let lines: Vec<Vec<P>> = (1..ridges)
             .map(|i| {
                 let a = PI * i as f32 / ridges as f32;
-                let x = rx * a.cos();
-                let o = ry * a.sin();
-                vec![[x, yt + o], [x, yb + o]]
+                vec![[rx * a.cos(), yt + ry * a.sin()], [bx * a.cos(), yb + by * a.sin()]]
             })
             .collect();
         prims.push(Prim::line(lines, (rx * 0.012).max(0.6), false).into_detail(-0.45));
     }
     prims.push(face(ellipse(0.0, yt, rx, ry), 0.16, 0.12));
     prims
+}
+
+// ---------------------------------------------------------------- flask
+
+/// Resolved flask proportions (see `Shape::Flask`); origin at the bulb center.
+pub struct FlaskDims {
+    pub r: f32,
+    pub ry: f32,
+    pub neck: f32,
+    pub neck_h: f32,
+    pub lip: f32,
+    pub wall: f32,
+}
+
+impl FlaskDims {
+    pub fn new(r: f32, squash: f32, neck_w: Option<f32>, neck_h: Option<f32>, lip: Option<f32>, wall: Option<f32>) -> Self {
+        let r = r.abs().max(1.0);
+        let sq = if squash.is_finite() { squash.clamp(0.4, 1.6) } else { 0.86 };
+        FlaskDims {
+            r,
+            ry: r * sq,
+            neck: neck_w.unwrap_or(r * 0.62).clamp(r * 0.1, r * 1.6) / 2.0,
+            neck_h: neck_h.unwrap_or(r * 0.42).max(0.0),
+            lip: lip.unwrap_or(r * 0.11).max(0.0),
+            wall: wall.unwrap_or(r * 0.06).clamp(0.0, r * 0.4),
+        }
+    }
+    /// y of the mouth (top of the neck).
+    pub fn top(&self) -> f32 {
+        -self.ry - self.neck_h
+    }
+    /// Outer half-width at height y (bulb and neck joined by a smooth fillet).
+    pub fn half_width(&self, y: f32) -> f32 {
+        let bulb = self.r * (1.0 - (y / self.ry).powi(2)).max(0.0).sqrt();
+        if y > 0.0 {
+            return bulb;
+        }
+        // polynomial smooth max: the neck flows into the shoulder instead of meeting it at a corner
+        let k = self.r * 0.38;
+        let hh = (k - (bulb - self.neck).abs()).max(0.0) / k;
+        bulb.max(self.neck) + hh * hh * k * 0.25
+    }
+    /// Outline, clockwise from the mouth's left corner, inset by `inset`.
+    fn outline(&self, inset: f32) -> Vec<P> {
+        let top = self.top() + inset * 0.5;
+        let mut right: Vec<P> = vec![];
+        for i in 0..=56 {
+            let y = top + (0.0 - top) * i as f32 / 56.0;
+            right.push([(self.half_width(y) - inset).max(0.5), y]);
+        }
+        for i in 1..=28 {
+            let a = PI * 0.5 * i as f32 / 28.0;
+            right.push([((self.r - inset) * a.cos()).max(0.0), (self.ry - inset) * a.sin()]);
+        }
+        let mut pts = right.clone();
+        pts.extend(right.iter().rev().skip(1).map(|p| [-p[0], p[1]]));
+        pts
+    }
+}
+
+fn flask(f: &FlaskDims, level: f32, part: &str) -> Vec<Prim> {
+    let top = f.top();
+    match part {
+        "lip" => {
+            let (w, h) = ((f.neck + f.lip * 1.25) * 2.0, f.lip * 1.9);
+            let mut p = Prim::fill(vec![oriented(rect_poly(w, h, h * 0.5, 0.0).iter().map(|q| [q[0], q[1] + top + f.lip * 0.35]).collect(), true)]);
+            p.grad = 0.2;
+            vec![p]
+        }
+        "cork" => {
+            // seated: the bottom half sits inside the neck, the top stands above the lip
+            let rx = (f.neck - f.wall * 0.7).max(1.0);
+            let (y0, y1) = (top - f.r * 0.34, top + f.neck_h * 0.6);
+            let mut prims = cylinder(rx * 1.06, rx * 0.3, y1 - y0, 0, 0.9);
+            for pr in prims.iter_mut() {
+                for c in pr.contours.iter_mut() {
+                    for q in c.iter_mut() {
+                        q[1] += (y0 + y1) * 0.5;
+                    }
+                }
+            }
+            prims
+        }
+        "shine" => {
+            // curved window reflection inside the upper-left of the bulb, fattest in the middle
+            let n = 28;
+            let (a0, a1) = (PI * 0.98, PI * 1.36);
+            let (o, w) = (f.wall + f.r * 0.1, f.r * 0.13);
+            let at = |a: f32, d: f32| -> P { [(f.r - d) * a.cos(), (f.ry - d * f.ry / f.r) * a.sin()] };
+            let mut pts: Vec<P> = (0..=n).map(|i| at(a0 + (a1 - a0) * i as f32 / n as f32, o)).collect();
+            pts.extend((0..=n).rev().map(|i| {
+                let t = i as f32 / n as f32;
+                at(a0 + (a1 - a0) * t, o + w * (PI * t).sin().powf(0.8))
+            }));
+            let spot = ellipse(-f.r * 0.36, -f.ry * 0.66, f.r * 0.045, f.r * 0.045);
+            vec![Prim::fill(vec![oriented(pts, true), oriented(spot, true)])]
+        }
+        "liquid" | "surface" => {
+            let lv = if level.is_finite() { level.clamp(0.02, 0.98) } else { 0.62 };
+            let yl = f.ry - lv * 2.0 * f.ry;
+            let hw = (f.half_width(yl) - f.wall).max(1.0);
+            let ery = hw * 0.17;
+            if part == "surface" {
+                return vec![Prim::fill(vec![oriented(ellipse(0.0, yl, hw, ery), true)])];
+            }
+            // inside of the glass below the surface, capped by the far half of the surface ellipse
+            let inside = f.outline(f.wall);
+            let mut right: Vec<P> = inside.iter().filter(|p| p[0] >= 0.0 && p[1] > yl).copied().collect();
+            right.sort_by(|a, b| a[1].partial_cmp(&b[1]).unwrap());
+            let mut pts: Vec<P> = vec![];
+            pts.extend((0..=24).map(|i| {
+                let a = PI + PI * i as f32 / 24.0;
+                [hw * a.cos(), yl + ery * a.sin()]
+            }));
+            pts.extend(right.iter().copied());
+            pts.extend(right.iter().rev().map(|p| [-p[0], p[1]]));
+            vec![Prim::fill(vec![oriented(pts, true)])]
+        }
+        _ => {
+            let mut glass = Prim::fill(vec![oriented(f.outline(0.0), true)]);
+            glass.grad = 0.1;
+            // the thick glass floor: a bright arc just inside the bottom
+            let fy = f.ry * 0.8;
+            let fw = f.half_width(fy) * 0.82;
+            let floor: Vec<P> = (0..=24).map(|i| {
+                let a = PI * 0.08 + PI * 0.84 * i as f32 / 24.0;
+                [fw * a.cos(), fy + fw * 0.16 * a.sin()]
+            }).collect();
+            let lw = (f.r * 0.035).max(0.8);
+            vec![glass, Prim::line(vec![floor], lw, false).into_detail(0.0).colored(crate::model::Color([255, 255, 255, 120]))]
+        }
+    }
+}
+
+// ---------------------------------------------------------------- crown
+
+fn quad(a: P, c: P, b: P, n: usize) -> Vec<P> {
+    (0..=n).map(|i| {
+        let t = i as f32 / n as f32;
+        let u = 1.0 - t;
+        [u * u * a[0] + 2.0 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2.0 * u * t * c[1] + t * t * b[1]]
+    }).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn crown(w: f32, h: f32, points: u32, tip: f32, band: f32, curve: f32, dip: f32, part: &str) -> Vec<Prim> {
+    let n = points.clamp(1, 9) as usize;
+    let (w, h) = (w.abs().max(2.0), h.abs().max(2.0));
+    let band = band.clamp(0.0, h * 0.6);
+    let (yt, yb) = (-h / 2.0, h / 2.0);
+    let lift = |x: f32| -> f32 { -curve * h * (x / (w * 0.5)).powi(2) };
+    let bw = w * 0.88;
+    let base_y = yb - band; // top edge of the band at x = 0
+    let span = w * 0.46;
+    let peaks: Vec<P> = (0..n).map(|i| {
+        let x = if n == 1 { 0.0 } else { -span + 2.0 * span * i as f32 / (n - 1) as f32 };
+        [x, yt + tip + h * 0.12 * (x / span).abs().powi(2)]
+    }).collect();
+    let mut out = vec![];
+    // ---- body: peaks joined by concave sweeps, sides narrowing to the band
+    if part == "body" || part == "all" {
+        let body_h = base_y - yt;
+        let valley = yt + tip + body_h * dip.clamp(0.05, 0.95);
+        let wb = bw * 0.47;
+        let bl = [-wb, base_y + lift(-wb) + band * 0.35];
+        let br = [wb, base_y + lift(wb) + band * 0.35];
+        let mut pts = vec![bl];
+        let first = peaks[0];
+        pts.extend(quad(bl, [first[0] + (bl[0] - first[0]) * 0.1, lerp(bl, first, 0.55)[1]], first, 14).into_iter().skip(1));
+        for i in 0..n.saturating_sub(1) {
+            let (a, b) = (peaks[i], peaks[i + 1]);
+            let c = [(a[0] + b[0]) * 0.5, 2.0 * valley - 0.5 * (a[1] + b[1])];
+            pts.extend(quad(a, c, b, 22).into_iter().skip(1));
+        }
+        let last = peaks[n - 1];
+        pts.extend(quad(last, [last[0] + (br[0] - last[0]) * 0.1, lerp(last, br, 0.45)[1]], br, 14).into_iter().skip(1));
+        // bottom edge follows the band's curve
+        pts.extend((1..16).map(|i| {
+            let x = wb - 2.0 * wb * i as f32 / 16.0;
+            [x, base_y + lift(x) + band * 0.35]
+        }));
+        let mut p = Prim::fill(vec![oriented(pts, true)]);
+        p.grad = 0.12;
+        out.push(p);
+    }
+    if (part == "tips" || part == "all") && tip > 0.0 {
+        out.push(Prim::fill(peaks.iter().map(|q| oriented(ellipse(q[0], q[1] - tip * 0.55, tip, tip), true)).collect()));
+    }
+    // ---- band: a curved bar with rounded ends
+    if (part == "band" || part == "all") && band > 0.0 {
+        let centre: Vec<P> = (0..=24).map(|i| {
+            let x = -bw * 0.5 + band * 0.5 + (bw - band) * i as f32 / 24.0;
+            [x, base_y + band * 0.5 + lift(x)]
+        }).collect();
+        let widths = vec![band; centre.len()];
+        let mut p = Prim::fill(vec![oriented(ribbon(&centre, &widths, true), true)]);
+        p.grad = 0.18;
+        out.push(p);
+    }
+    out
+}
+
+// ---------------------------------------------------------------- curl
+
+#[allow(clippy::too_many_arguments)]
+fn curl_shape(h: f32, bend: f32, wave: f32, curl: f32, start_curl: f32, width: f32, taper: f32, ball_start: f32, ball_end: f32) -> Vec<Prim> {
+    let h = h.abs().max(2.0);
+    let width = width.abs().max(0.5);
+    let wave = if wave.is_finite() { wave.clamp(0.25, 6.0) } else { 1.0 };
+    let bend = if bend.is_finite() { bend.clamp(-2.0, 2.0) } else { 0.25 };
+    let taper = if taper.is_finite() { taper.clamp(0.05, 1.0) } else { 0.55 };
+    let mut centre: Vec<P> = (0..=40).map(|i| {
+        let t = i as f32 / 40.0;
+        [0.5 * bend * h * (wave * PI * t).sin(), -h / 2.0 + h * t]
+    }).collect();
+    let heading = |a: P, b: P| (b[1] - a[1]).atan2(b[0] - a[0]);
+    let vr = h * 0.13;
+    let volute = |from: P, head: f32, turns: f32| -> Vec<P> {
+        let turns = turns.clamp(-3.0, 3.0);
+        spiral_path(from, head, &[(turns * TAU, vr, vr * 0.22)]).0
+    };
+    if curl.abs() > 0.01 {
+        let n = centre.len();
+        let v = volute(centre[n - 1], heading(centre[n - 2], centre[n - 1]), curl);
+        centre.extend(v.into_iter().skip(1));
+    }
+    if start_curl.abs() > 0.01 {
+        let v = volute(centre[0], heading(centre[1], centre[0]), start_curl);
+        let mut pre: Vec<P> = v.into_iter().skip(1).collect();
+        pre.reverse();
+        pre.extend(centre);
+        centre = pre;
+    }
+    let (acc, total) = polyline_lengths(&centre);
+    let widths: Vec<f32> = acc.iter().map(|s| {
+        let u = if total > 0.0 { (s / total).clamp(0.0, 1.0) } else { 0.5 };
+        width * (taper + (1.0 - taper) * (PI * u).sin().powf(0.7))
+    }).collect();
+    let mut contours = vec![oriented(ribbon(&centre, &widths, true), true)];
+    if ball_start > 0.0 {
+        let p = centre[0];
+        contours.push(oriented(ellipse(p[0], p[1], ball_start, ball_start), true));
+    }
+    if ball_end > 0.0 {
+        let p = *centre.last().unwrap();
+        contours.push(oriented(ellipse(p[0], p[1], ball_end, ball_end), true));
+    }
+    vec![Prim::fill(contours)]
 }
 
 /// S-swirl ribbon; see `Shape::Streak`.

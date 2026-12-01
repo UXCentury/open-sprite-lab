@@ -699,6 +699,93 @@ pub enum Shape {
         h: f32,
         #[serde(default)]
         ridges: u32,
+        /// Bottom radius relative to the top (1 = straight; <1 = cup / flared top, >1 = pedestal).
+        #[serde(default = "d_one")]
+        taper: f32,
+    },
+    /// Round-bottomed potion flask, origin at the bulb center. One shape gives every part, so
+    /// a potion is the same spec repeated with a different `part`: `glass` (bulb + neck flowing
+    /// into it through a smooth fillet), `lip` (thick rolled rim at the mouth), `liquid` (the
+    /// inside, filled to `level`, with the back edge of the surface ellipse on top), `surface`
+    /// (the liquid's top ellipse, for a lighter disc and a bright meniscus), `cork` (seated in
+    /// the neck, sticking out above the lip), `shine` (the curved window reflection inside the
+    /// upper-left of the bulb: fill it white, semi-transparent, on a layer above the glass).
+    Flask {
+        /// Bulb half-width.
+        r: f32,
+        /// Bulb height / width.
+        #[serde(default = "d_flask_squash")]
+        squash: f32,
+        /// Neck outer width (default 0.62 r).
+        #[serde(default)]
+        neck_w: Option<f32>,
+        /// Neck height above the bulb (default 0.42 r).
+        #[serde(default)]
+        neck_h: Option<f32>,
+        /// Rim thickness (default 0.11 r).
+        #[serde(default)]
+        lip: Option<f32>,
+        /// Glass wall thickness, the gap between glass and liquid (default 0.06 r).
+        #[serde(default)]
+        wall: Option<f32>,
+        /// Liquid fill as a fraction of the bulb height.
+        #[serde(default = "d_flask_level")]
+        level: f32,
+        /// glass | lip | liquid | surface | cork | shine
+        #[serde(default = "d_glass_part")]
+        part: String,
+    },
+    /// Royal crown emblem (coin stamps, badges, icons), centered on the origin: `points` peaks
+    /// joined by smooth concave sweeps, ball tips, and a curved band under it. `part` picks
+    /// body | band | tips | all, so each can carry its own material and emboss.
+    Crown {
+        w: f32,
+        h: f32,
+        #[serde(default = "d_count3")]
+        points: u32,
+        /// Ball tip radius (default 0.075 w; 0 = pointed tips).
+        #[serde(default)]
+        tips: Option<f32>,
+        /// Band height (default 0.2 h).
+        #[serde(default)]
+        band: Option<f32>,
+        /// How far the band's ends lift, as a fraction of h (a smile).
+        #[serde(default = "d_crown_curve")]
+        curve: f32,
+        /// Depth of the valleys between peaks, as a fraction of the body height.
+        #[serde(default = "d_crown_dip")]
+        dip: f32,
+        #[serde(default = "d_all")]
+        part: String,
+    },
+    /// Curled scroll / bracket: a tapered ribbon running down `h`, bowed sideways by `bend`
+    /// (`wave` 1 = a C, 2 = an S), optionally winding into spiral volutes at either end and
+    /// finished with ball knobs. Stand legs, brackets, handles, filigree, hooks.
+    Curl {
+        h: f32,
+        /// Sideways bow as a fraction of h (negative bows left).
+        #[serde(default = "d_curl_bend")]
+        bend: f32,
+        #[serde(default = "d_one")]
+        wave: f32,
+        /// Volute turns at the bottom end (negative winds the other way).
+        #[serde(default)]
+        curl: f32,
+        /// Volute turns at the top end.
+        #[serde(default)]
+        start_curl: f32,
+        /// Ribbon width at its thickest (default 0.1 h).
+        #[serde(default)]
+        width: Option<f32>,
+        /// Width at the ends relative to the middle.
+        #[serde(default = "d_curl_taper")]
+        taper: f32,
+        /// Ball knob radius at the top end (0 = none).
+        #[serde(default)]
+        ball_start: f32,
+        /// Ball knob radius at the bottom end (0 = none).
+        #[serde(default)]
+        ball_end: f32,
     },
     /// Glowing swirl streak: an S-shaped ribbon winding up through a `w` × `h` box, tapered at
     /// both ends (potion swirls, magic trails, energy wisps). Give it the `energy` material, on a
@@ -734,6 +821,30 @@ pub enum Shape {
 
 fn d_streak_turns() -> f32 {
     2.0
+}
+fn d_flask_squash() -> f32 {
+    0.86
+}
+fn d_flask_level() -> f32 {
+    0.62
+}
+fn d_glass_part() -> String {
+    "glass".into()
+}
+fn d_crown_curve() -> f32 {
+    0.08
+}
+fn d_crown_dip() -> f32 {
+    0.55
+}
+fn d_all() -> String {
+    "all".into()
+}
+fn d_curl_bend() -> f32 {
+    0.25
+}
+fn d_curl_taper() -> f32 {
+    0.55
 }
 fn d_box_depth() -> f32 {
     24.0
@@ -837,6 +948,9 @@ impl Shape {
             Shape::Box3 { .. } => "box3",
             Shape::Streak { .. } => "streak",
             Shape::Cylinder { .. } => "cylinder",
+            Shape::Flask { .. } => "flask",
+            Shape::Crown { .. } => "crown",
+            Shape::Curl { .. } => "curl",
             Shape::Coin { .. } => "coin",
             Shape::Scroll { .. } => "scroll",
             Shape::Facet { .. } => "facet",
@@ -919,6 +1033,9 @@ impl Shape {
             Shape::Box3 { .. } => Style::filled("#9a5a2c"),
             Shape::Streak { .. } => Style::filled("#ff60c0"),
             Shape::Cylinder { .. } => Style::filled("#e0a020"),
+            Shape::Flask { .. } => Style::filled("#d8f0ff"),
+            Shape::Crown { .. } => Style::filled("#f0b420"),
+            Shape::Curl { .. } => Style::filled("#e0a020"),
             Shape::Icon { .. } => Style::inked("#ffd23f", "#2a1606", 2.5),
             Shape::Path { closed: false, .. } => Style {
                 fill: None,
