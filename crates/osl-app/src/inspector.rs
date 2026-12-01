@@ -81,6 +81,7 @@ pub fn edit(ui: &mut Ui, key: &str, v: &mut Value, id: egui::Id) -> bool {
                     "kind" => Some(&["diamond", "dot", "shard"][..]),
                     "mode" => Some(&["normal", "multiply", "screen", "overlay", "add", "soft_light"][..]),
                     "preset" => Some(&["gold", "silver", "bronze", "copper", "steel", "rose_gold", "obsidian"][..]),
+                    "profile" => Some(&["chisel", "smooth", "dome", "ridge"][..]),
                     _ => None,
                 } {
                     egui::ComboBox::from_id_salt(id.with(key)).selected_text(if s.is_empty() { "none" } else { s.as_str() }).show_ui(ui, |ui| {

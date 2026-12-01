@@ -320,47 +320,71 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                 }
                 "slot_symbol" => {
                     let (sides, rot, fr) = match s(params, "shape", "rhombus") {
-                        "triangle" => (3, 180.0, 110.0),
-                        "triangle_up" => (3, 0.0, 110.0),
-                        "hexagon" => (6, 0.0, 102.0),
-                        "hexagon_flat" => (6, 30.0, 102.0),
+                        "triangle" => (3u32, 180.0f32, 112.0f32),
+                        "triangle_up" => (3, 0.0, 112.0),
+                        "hexagon" => (6, 0.0, 100.0),
+                        "hexagon_flat" => (6, 30.0, 100.0),
                         "square" => (4, 45.0, 112.0),
-                        "octagon" => (8, 22.5, 102.0),
+                        "octagon" => (8, 22.5, 100.0),
                         _ => (4, 0.0, 104.0),
                     };
                     let col = c(params, "color", "#f2c01c");
                     let frame_metal = s(params, "frame", "gold").to_string();
+                    let k = 1.0 / (std::f32::consts::PI / sides as f32).cos();
+                    let thick = 16.0;
+                    // gem face: vivid radial body, soft pillow edge, deep inner shade, gloss
                     let face = layer(p, &sid, "face", json!({"effects": [
-                        {"type": "inner_glow", "color": "#00000080", "radius": 10},
-                        {"type": "noise", "amount": 0.06, "scale": 2},
-                        {"type": "gloss", "opacity": 0.4, "inset": 6, "height": 0.42}]}))?;
-                    put(p, &face, json!([{"name":"face","shape":{"type":"facet","sides":sides,"radius":fr - 8.0,"table":0.5},
-                        "style":{"fill":{"radial":{"center":[0,-20],"radius":fr * 1.05,"stops":[[0, col.shade(0.6)],[0.45, col],[0.8, col.shade(-0.4)],[1, col.shade(-0.75)]]}},"stroke":null},"rotation":rot}]))?;
-                    let frame = layer(p, &sid, "frame", json!({"effects": [
-                        {"type": "metal", "preset": frame_metal, "size": 4},
-                        {"type": "outline", "color": "#1e1004", "width": 2.5},
-                        {"type": "drop_shadow", "color": "#00000080", "dx": 0, "dy": 5, "blur": 5}]}))?;
-                    put(p, &frame, json!([{"name":"frame","shape":{"type":"badge","sides":sides,"radius":fr,"thickness":16,"corner":8},"style":{"fill":"#c89030","stroke":null},"rotation":rot}]))?;
+                        {"type": "emboss", "profile": "smooth", "size": 10, "depth": 0.7, "specular": 0.6, "highlight": "#ffffff70", "shadow": "#00000070"},
+                        {"type": "inner_glow", "color": col.deepen(0.9).with_alpha(0.8), "radius": 12},
+                        {"type": "gloss", "opacity": 0.22, "inset": 8, "height": 0.4}]}))?;
+                    put(p, &face, json!([{"name":"face","shape":{"type":"facet","sides":sides,"radius":fr - thick * k * 0.55,"table":0.46,"contrast":1.25},
+                        "style":{"fill":{"radial":{"center":[-fr * 0.12, -fr * 0.28],"radius":fr * 0.95,"stops":[[0, col.brighten(0.32)],[0.3, col],[0.7, col.deepen(0.42)],[1, col.deepen(0.8)]]}},"stroke":null},"rotation":rot}]))?;
+                    // emblem: engraved into the gem (or raised metal)
                     let icon = s(params, "icon", "bolt").to_string();
-                    let im = s(params, "icon_metal", "gold").to_string();
-                    let mut fx = vec![];
-                    if im != "none" {
-                        fx.push(json!({"type": "metal", "preset": im, "size": 3.5}));
-                    } else {
-                        fx.push(json!({"type": "bevel", "size": 3, "strength": 1}));
-                    }
-                    fx.push(json!({"type": "outline", "color": "#1d0e02", "width": 3}));
-                    fx.push(json!({"type": "drop_shadow", "color": "#00000090", "dx": 2, "dy": 4, "blur": 3}));
-                    let em = layer(p, &sid, "emblem", json!({"effects": fx}))?;
-                    // triangles have less room: shrink and shift the emblem toward the wide side
+                    let im = s(params, "icon_metal", "none").to_string();
                     let (isz, iy) = match sides {
-                        3 => (66.0, if rot > 90.0 { -16.0 } else { 16.0 }),
-                        4 if rot == 0.0 => (94.0, 0.0),
-                        _ => (86.0, 0.0),
+                        3 => (62.0, if rot > 90.0 { -18.0 } else { 18.0 }),
+                        4 if rot == 0.0 => (86.0, 0.0),
+                        _ => (80.0, 0.0),
                     };
-                    put(p, &em, json!([{"name":"emblem","shape":{"type":"icon","name":icon,"size":isz},"style":{"fill": s(params,"icon_color","#e0b040"),"stroke":null},"y":128.0 + iy}]))?;
-                    let gl = layer(p, &sid, "glint", json!({"effects":[{"type":"glow","color":"#fff6c8","radius":6}]}))?;
-                    put(p, &gl, json!([{"name":"glint","shape":{"type":"glint","size":26,"rays":8},"x":128.0 + fr * 0.42,"y":128.0 - fr * 0.6}]))?;
+                    if im == "none" {
+                        let em = layer(p, &sid, "emblem", json!({"effects": [
+                            {"type": "inner_shadow", "color": "#000000c0", "dx": 1.5, "dy": 3, "blur": 3},
+                            {"type": "emboss", "profile": "chisel", "size": 2.5, "inset": true, "specular": 0.2, "highlight": "#ffffffc0", "shadow": "#000000a0"}]}))?;
+                        put(p, &em, json!([{"name":"emblem","shape":{"type":"icon","name":icon,"size":isz},"style":{"fill": s(params,"icon_color", &col.deepen(0.62).to_hex()),"stroke":null},"y":128.0 + iy}]))?;
+                    } else {
+                        let em = layer(p, &sid, "emblem", json!({"effects": [
+                            {"type": "metal", "preset": im, "size": 3, "profile": "chisel"},
+                            {"type": "outline", "color": col.shade(-0.85), "width": 1.2},
+                            {"type": "drop_shadow", "color": "#000000a0", "dx": 1.5, "dy": 3, "blur": 2.5}]}))?;
+                        put(p, &em, json!([{"name":"emblem","shape":{"type":"icon","name":icon,"size":isz},"style":{"fill": s(params,"icon_color","#e0b040"),"stroke":null},"y":128.0 + iy}]))?;
+                    }
+                    // specular hot spot on the gem
+                    let hs = layer(p, &sid, "shine", json!({"blend": "screen"}))?;
+                    put(p, &hs, json!([{"name":"hotspot","shape":{"type":"ellipse","rx":fr * 0.26,"ry":fr * 0.11},"style":{"fill":"#ffffff","stroke":null,"texture":"soft","opacity":0.55},
+                        "x":128.0 - fr * 0.2,"y":128.0 - fr * 0.3 + if sides == 3 && rot > 90.0 { -fr * 0.12 } else { 0.0 },"rotation":-25}]))?;
+                    // frame: thick ridged metal, thin dark contact line, shadow
+                    let frame = layer(p, &sid, "frame", json!({"effects": [
+                        {"type": "metal", "preset": frame_metal, "size": 6.5, "profile": "chisel", "specular": 1.1},
+                        {"type": "outline", "color": "#2c1a06", "width": 1.2},
+                        {"type": "drop_shadow", "color": "#00000090", "dx": 0, "dy": 5, "blur": 5}]}))?;
+                    put(p, &frame, json!([{"name":"frame","shape":{"type":"badge","sides":sides,"radius":fr,"thickness":thick,"corner":5,"ornaments":false},"style":{"fill":"#c89030","stroke":null},"rotation":rot}]))?;
+                    // ornamental clasp under the bottom of the frame, with a small jewel
+                    let ymax = (0..sides).map(|i| {
+                        let a = (-90.0 + rot + i as f32 * 360.0 / sides as f32).to_radians();
+                        128.0 + a.sin() * fr
+                    }).fold(f32::MIN, f32::max);
+                    if b(params, "clasp", true) {
+                        let tl = layer(p, &sid, "clasp", json!({"effects": [
+                            {"type": "metal", "preset": frame_metal, "size": 3.5, "profile": "smooth", "specular": 1.0},
+                            {"type": "outline", "color": "#2c1a06", "width": 1.2},
+                            {"type": "drop_shadow", "color": "#00000080", "dx": 0, "dy": 3, "blur": 3}]}))?;
+                        put(p, &tl, json!([{"name":"clasp","shape":{"type":"icon","name":"clasp","size":46},"style":{"fill":"#d8a030","stroke":null},"y":ymax + 4.0}]))?;
+                        let gl = layer(p, &sid, "clasp_jewel", json!({"effects":[{"type":"emboss","profile":"dome","size":4,"specular":1.4},{"type":"outline","color":"#1a0a04","width":1}]}))?;
+                        put(p, &gl, json!([{"name":"jewel","shape":{"type":"ellipse","rx":4.5,"ry":5.5},"style":{"fill": col.deepen(0.15),"stroke":null},"y":ymax + 12.0}]))?;
+                    }
+                    let gl = layer(p, &sid, "glint", json!({"effects":[{"type":"glow","color":"#fff6c8","radius":5}]}))?;
+                    put(p, &gl, json!([{"name":"glint","shape":{"type":"glint","size":22,"rays":8},"x":128.0 + fr * 0.4,"y":128.0 - fr * 0.55}]))?;
                     p.sprite_mut(&sid)?.tags.push("symbol".into());
                 }
                 "jewel_cushion" => {
@@ -369,12 +393,17 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                     let metal = s(params, "metal", "gold").to_string();
                     let sh = layer(p, &sid, "shadow", json!({"opacity":0.45,"effects":[{"type":"blur","radius":6}]}))?;
                     put(p, &sh, json!([{"shape":{"type":"ellipse","rx":104,"ry":18},"style":{"fill":"#000000","stroke":null},"y":222}]))?;
-                    let cu = layer(p, &sid, "cushion", json!({"effects":[{"type":"inner_glow","color":"#00000070","radius":10},{"type":"noise","amount":0.12,"scale":1.5},{"type":"outline","color":"#12081e","width":2.5}]}))?;
+                    let vcol = Color::parse(&velvet).unwrap_or(Color::BLACK);
+                    let cu = layer(p, &sid, "cushion", json!({"effects":[
+                        {"type":"emboss","profile":"dome","size":30,"depth":0.55,"specular":0.15,"shininess":10,"highlight":"#ffffff40","shadow":"#00000090"},
+                        {"type":"inner_glow","color": vcol.deepen(0.9).with_alpha(0.7),"radius":10},
+                        {"type":"noise","amount":0.14,"scale":1.2},
+                        {"type":"outline","color": vcol.deepen(0.9),"width":1.2}]}))?;
                     put(p, &cu, json!([{"name":"cushion","shape":{"type":"cushion","w":196,"h":104,"trim":trim},"style":{"fill":velvet,"stroke":null,"wobble":0.6},"y":172}]))?;
-                    let metal_fx = |size: f32| json!({"effects":[{"type":"metal","preset":metal,"size":size},{"type":"outline","color":"#2a1500","width":3},{"type":"drop_shadow","color":"#00000070","dx":0,"dy":6,"blur":5}]});
+                    let metal_fx = |size: f32| json!({"effects":[{"type":"metal","preset":metal,"size":size,"profile":"smooth","specular":1.1},{"type":"outline","color":"#2a1500","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":6,"blur":5}]});
                     match s(params, "object", "diamond") {
                         "diamond" => {
-                            let l = layer(p, &sid, "diamond", json!({"effects":[{"type":"outline","color":"#0a1f44","width":2.5},{"type":"drop_shadow","color":"#00000070","dx":0,"dy":8,"blur":6}]}))?;
+                            let l = layer(p, &sid, "diamond", json!({"effects":[{"type":"outline","color":"#0a1f44","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":8,"blur":6}]}))?;
                             put(p, &l, json!([{"name":"diamond","shape":{"type":"diamond","width":150,"seed":2},"style":{"fill": s(params,"color","#9fdcff"),"stroke":null},"y":112}]))?;
                             let g = layer(p, &sid, "glints", json!({"effects":[{"type":"glow","color":"#cdf0ff","radius":6}]}))?;
                             put(p, &g, json!([{"shape":{"type":"glint","size":34,"rays":8},"x":92,"y":56},{"shape":{"type":"glint","size":20},"x":172,"y":110}]))?;
@@ -383,7 +412,7 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                             let l = layer(p, &sid, "goblet", metal_fx(5.0))?;
                             put(p, &l, json!([{"name":"goblet","shape":{"type":"icon","name":"goblet","size":150},"style":{"fill":"#d8a030","stroke":null},"y":102},
                                 {"name":"rim","shape":{"type":"ellipse","rx":46,"ry":9},"style":{"fill":"#f0c860","stroke":null},"y":34}]))?;
-                            let g = layer(p, &sid, "gems", json!({"effects":[{"type":"outline","color":"#2a0a3a","width":2},{"type":"gloss","opacity":0.6,"inset":2,"height":0.5}]}))?;
+                            let g = layer(p, &sid, "gems", json!({"effects":[{"type":"emboss","profile":"dome","size":6,"specular":1.2,"highlight":"#ffffff90"},{"type":"outline","color":"#2a0a3a","width":1}]}))?;
                             put(p, &g, json!([{"name":"wine","shape":{"type":"ellipse","rx":40,"ry":6},"style":{"fill": s(params,"color","#7a1aa8"),"stroke":null},"y":35},
                                 {"name":"gem","shape":{"type":"facet","sides":8,"radius":15,"table":0.5},"style":{"fill":"#c040ff","stroke":null},"y":70},
                                 {"name":"gem2","shape":{"type":"facet","sides":6,"radius":8,"table":0.5},"style":{"fill":"#ff3355","stroke":null},"y":152}]))?;
@@ -395,16 +424,16 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                                 items.push(json!({"name":"pearl","shape":{"type":"ellipse","rx":7,"ry":7},"style":{"fill":"#e8c060","stroke":null},"x":x,"y":y}));
                             }
                             put(p, &l, json!(items))?;
-                            let g = layer(p, &sid, "jewels", json!({"effects":[{"type":"outline","color":"#1a0606","width":2},{"type":"gloss","opacity":0.7,"inset":1,"height":0.5}]}))?;
+                            let g = layer(p, &sid, "jewels", json!({"effects":[{"type":"emboss","profile":"dome","size":6,"specular":1.3,"highlight":"#ffffff90"},{"type":"outline","color":"#1a0606","width":1}]}))?;
                             put(p, &g, json!([
                                 {"shape":{"type":"facet","sides":6,"radius":11,"table":0.45},"style":{"fill":"#2f7cff","stroke":null},"x":88,"y":145},
                                 {"shape":{"type":"facet","sides":6,"radius":11,"table":0.45},"style":{"fill":"#ff2a3a","stroke":null},"x":128,"y":145},
                                 {"shape":{"type":"facet","sides":6,"radius":11,"table":0.45},"style":{"fill":"#2fbf6a","stroke":null},"x":168,"y":145}]))?;
                         }
                         "apple" => {
-                            let l = layer(p, &sid, "apple", json!({"effects":[{"type":"metal","preset":metal,"size":14},{"type":"gloss","opacity":0.35,"inset":8,"height":0.4},{"type":"outline","color":"#2a1500","width":3},{"type":"drop_shadow","color":"#00000070","dx":0,"dy":6,"blur":5}]}))?;
+                            let l = layer(p, &sid, "apple", json!({"effects":[{"type":"metal","preset":metal,"size":46,"profile":"dome","specular":1.2},{"type":"outline","color":"#2a1500","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":6,"blur":5}]}))?;
                             put(p, &l, json!([{"name":"apple","shape":{"type":"icon","name":"apple","size":140},"style":{"fill":"#e0b040","stroke":null},"y":108}]))?;
-                            let lf = layer(p, &sid, "leaf", json!({"effects":[{"type":"outline","color":"#0e2a10","width":2.5}]}))?;
+                            let lf = layer(p, &sid, "leaf", json!({"effects":[{"type":"emboss","profile":"smooth","size":5,"specular":0.6},{"type":"outline","color":"#0e2a10","width":1.2}]}))?;
                             put(p, &lf, json!([{"name":"leaf","shape":{"type":"leaf","length":52,"width":24,"curve":0.3},"style":{"fill":"#5cc040","stroke":null},"x":152,"y":44,"rotation":-30}]))?;
                         }
                         other => {

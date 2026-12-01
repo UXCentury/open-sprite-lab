@@ -328,12 +328,13 @@ pub fn icon_path(name: &str) -> Option<&'static str> {
         "flame" => "M50 2 C58 24 80 36 80 64 C80 84 66 98 50 98 C34 98 20 84 20 64 C20 46 32 40 36 24 C42 34 44 40 46 46 C52 34 52 20 50 2 Z",
         "key" => "M30 6 A24 24 0 1 0 30.01 6 Z M30 20 A10 10 0 1 1 29.99 20 Z M48 44 L94 90 L86 98 L78 90 L72 96 L64 88 L70 82 L42 54 Z",
         "gem" => "M24 6 H76 L96 32 L50 96 L4 32 Z",
+        "clasp" => "M50 4 C56 16 66 22 80 20 C92 19 98 10 98 10 C96 26 84 36 68 36 C62 36 58 40 56 46 L50 60 L44 46 C42 40 38 36 32 36 C16 36 4 26 2 10 C2 10 8 19 20 20 C34 22 44 16 50 4 Z M50 50 L57 66 L50 80 L43 66 Z",
         "rune" => "M34 2 H46 V98 H34 Z M46 30 L74 6 L82 14 L46 46 Z M46 56 L74 32 L82 40 L46 72 Z",
         _ => return None,
     })
 }
 
-pub const ICONS: &str = "goblet, bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune";
+pub const ICONS: &str = "goblet, bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune, clasp";
 
 /// Contours of an icon fitted to `size` (centered on origin).
 pub fn icon(name: &str, size: f32) -> Option<Vec<Contour>> {

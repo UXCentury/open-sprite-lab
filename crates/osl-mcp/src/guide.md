@@ -92,7 +92,9 @@ below. This is how you shade, pattern or add stripes to a form without spilling 
 | cel_shade | shadow?, highlight?, angle?, amount?, softness? — toon shading bands from the form's volume |
 | rim_light | color, width, angle? — bright edge on the lit side |
 | gradient_map | stops — recolor by brightness (paint fire/ice/poison in grays, then map) |
-| metal | preset (gold, silver, bronze, copper, steel, rose_gold, obsidian) or ramp, size?, angle?, detail? — polished metal with banded reflections |
+| emboss | size, profile (chisel\|smooth\|dome\|ridge), depth?, angle?, elevation?, highlight?, shadow?, specular?, shininess?, inset? — rendered 3D bevel with specular; `inset: true` engraves |
+| inner_shadow | color, dx?, dy?, blur? — recess / engraving / socket shading |
+| metal | profile? (chisel\|smooth\|dome\|ridge), specular?, preset (gold, silver, bronze, copper, steel, rose_gold, obsidian) or ramp, size?, angle?, detail? — polished metal with banded reflections |
 | gloss | opacity?, inset?, height? — glassy highlight across the top |
 | blur | radius |
 | pixelate | size, colors? (levels per channel) — pixel-art look |
@@ -132,7 +134,10 @@ Use them as a starting point, then `get_node` / `update_node` to art-direct.
   Face: `facet` with a radial gradient fill + `inner_glow` dark + `gloss`. Frame: `badge` on its
   own layer with `metal` (gold) + thin dark `outline` + `drop_shadow`. Emblem: `icon` or `svg` on
   a layer with `metal` or `bevel` + `outline` + offset `drop_shadow`. Finish with a `glint` (+glow).
-  Objects: draw the silhouette as `svg`, put `metal` on its layer; jewels are small `facet`s with
+  Avoid heavy black outlines: they read as clip-art. Define edges with light (emboss, metal)
+  and at most a 1 px dark contact line. Engrave emblems: dark fill + `inner_shadow` +
+  `emboss {inset: true}`. Shadows of saturated colors should go deeper in hue, not gray.
+  Objects: draw the silhouette as `svg`, put `metal` (profile dome for round objects) on its layer; jewels are small `facet`s with
   `gloss`. Detail comes from stacking layers with effects, not from one shape.
 
 Color advice for game readability: a dark ink (not pure black) 2–4 px at 256 px,

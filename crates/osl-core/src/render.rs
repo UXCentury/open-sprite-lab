@@ -195,7 +195,17 @@ fn draw_item(pm: &mut sk::Pixmap, item: &Item, base: sk::Transform) {
                     pm.stroke_path(&path, &paint, &sk::Stroke { width: w, ..round.clone() }, ts, None);
                 }
                 if let Some(f) = &fill {
-                    paint.shader = shader(f, 1.0);
+                    paint.shader = match (f, prim.grad > 0.0, geom::bounds(std::slice::from_ref(prim))) {
+                        // facets catch light across their surface instead of being flat
+                        (Paint::Solid(c), true, Some(b)) => {
+                            let (from, to) = (sk::Point::from_xy(b[0], b[1]), sk::Point::from_xy(b[2], b[3]));
+                            sk::LinearGradient::new(from, to, vec![
+                                sk::GradientStop::new(0.0, sk_color(c.shade(prim.grad))),
+                                sk::GradientStop::new(1.0, sk_color(c.shade(-prim.grad))),
+                            ], sk::SpreadMode::Pad, sk::Transform::identity()).unwrap_or_else(|| shader(f, 1.0))
+                        }
+                        _ => shader(f, 1.0),
+                    };
                     pm.fill_path(&path, &paint, rule, ts, None);
                 }
             }

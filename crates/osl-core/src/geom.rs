@@ -23,20 +23,26 @@ pub struct Prim {
     pub line_width: Option<f32>,
     /// Paint this piece in its own color (e.g. gold trim on a velvet cushion) instead of the fill.
     pub color: Option<crate::model::Color>,
+    /// Soft light→dark gradient across this piece (0 = flat shade).
+    pub grad: f32,
 }
 
 impl Prim {
     pub fn fill(contours: Vec<Vec<P>>) -> Self {
-        Prim { contours, closed: true, even_odd: false, shade: 0.0, detail: false, line_width: None, color: None }
+        Prim { contours, closed: true, even_odd: false, shade: 0.0, detail: false, line_width: None, color: None, grad: 0.0 }
     }
     pub fn detail(contours: Vec<Vec<P>>, shade: f32) -> Self {
-        Prim { contours, closed: true, even_odd: false, shade, detail: true, line_width: None, color: None }
+        Prim { contours, closed: true, even_odd: false, shade, detail: true, line_width: None, color: None, grad: 0.0 }
     }
     pub fn line(contours: Vec<Vec<P>>, width: f32, closed: bool) -> Self {
-        Prim { contours, closed, even_odd: false, shade: 0.0, detail: false, line_width: Some(width), color: None }
+        Prim { contours, closed, even_odd: false, shade: 0.0, detail: false, line_width: Some(width), color: None, grad: 0.0 }
     }
     pub fn eo(mut self) -> Self {
         self.even_odd = true;
+        self
+    }
+    pub fn graded(mut self, g: f32) -> Self {
+        self.grad = g;
         self
     }
     pub fn colored(mut self, c: crate::model::Color) -> Self {
@@ -362,7 +368,7 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
                 vec![Prim::fill(vec![pts])]
             } else {
                 // open paths are drawn by the stroke style only
-                vec![Prim { contours: vec![pts], closed: false, even_odd: false, shade: 0.0, detail: false, line_width: Some(0.0), color: None }]
+                vec![Prim { contours: vec![pts], closed: false, even_odd: false, shade: 0.0, detail: false, line_width: Some(0.0), color: None, grad: 0.0 }]
             }
         }
         Shape::Stroke { points, width, taper_start, taper_end, smooth } => {
@@ -542,7 +548,7 @@ fn brilliant(w: f32, seed: u32) -> Vec<Prim> {
         for (k, tri) in [vec![a, m, mid_low], vec![m, b, mid_low], vec![a, mid_low, culet], vec![b, culet, mid_low]].into_iter().enumerate() {
             let base = if (j + k) % 2 == 0 { -0.42 } else { 0.32 };
             let sh = shade_of(&tri, base, &mut rng);
-            prims.push(Prim::detail(vec![oriented(tri, true)], sh));
+            prims.push(Prim::detail(vec![oriented(tri, true)], sh).graded(0.2));
         }
         edges.push(vec![a, culet]);
         edges.push(vec![m, mid_low]);
@@ -557,13 +563,13 @@ fn brilliant(w: f32, seed: u32) -> Vec<Prim> {
         for (i, tri) in [vec![t0, t1, g1], vec![t0, g0, g1], vec![t1, g1, g2]].into_iter().enumerate() {
             let base = [0.25, -0.05, 0.12][i];
             let sh = shade_of(&tri, base, &mut rng);
-            prims.push(Prim::detail(vec![oriented(tri, true)], sh));
+            prims.push(Prim::detail(vec![oriented(tri, true)], sh).graded(0.18));
         }
         edges.push(vec![t0, g1]);
         edges.push(vec![t1, g1]);
         edges.push(vec![g0, t0]);
     }
-    prims.push(Prim::detail(vec![oriented(tab.clone(), true)], 0.38));
+    prims.push(Prim::detail(vec![oriented(tab.clone(), true)], 0.38).graded(0.25));
     let mut tl = tab.clone();
     tl.push(tab[0]);
     edges.push(tl);
@@ -1058,7 +1064,7 @@ fn gem(r: f32, sides: u32, irr: f32, aspect: f32, seed: u32) -> Vec<Prim> {
         let mid = mul(add(outer[i], outer[j]), 0.5);
         let n = norm(sub(mid, table_c));
         let d = n[0] * light[0] + n[1] * light[1];
-        prims.push(Prim::detail(vec![oriented(facet, true)], d * 0.38 + rng.range(-0.06, 0.06)));
+        prims.push(Prim::detail(vec![oriented(facet, true)], d * 0.38 + rng.range(-0.06, 0.06)).graded(0.15));
     }
     prims.push(Prim::detail(vec![oriented(table.clone(), true)], 0.12));
     // facet edge lines
@@ -1189,11 +1195,11 @@ fn facet(sides: u32, r: f32, table: f32, contrast: f32) -> Vec<Prim> {
         let mid = mul(add(outer[i], outer[j]), 0.5);
         let nrm = norm(mid);
         let d = nrm[0] * light[0] + nrm[1] * light[1];
-        prims.push(Prim::detail(vec![oriented(vec![outer[i], outer[j], inner[j], inner[i]], true)], d * 0.5 * contrast));
+        prims.push(Prim::detail(vec![oriented(vec![outer[i], outer[j], inner[j], inner[i]], true)], d * 0.5 * contrast).graded(0.16 * contrast));
         edges.push(vec![outer[i], inner[i]]);
     }
     // table: lighter, with a soft inner bevel
-    prims.push(Prim::detail(vec![oriented(inner.clone(), true)], 0.12 * contrast));
+    prims.push(Prim::detail(vec![oriented(inner.clone(), true)], 0.12 * contrast).graded(0.22 * contrast));
     let inner2: Vec<P> = inner.iter().map(|p| add(tc, mul(sub(*p, tc), 0.82))).collect();
     prims.push(Prim::detail(vec![oriented(inner2, true)], 0.2 * contrast));
     let mut ring = inner.clone();

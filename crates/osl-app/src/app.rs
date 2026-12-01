@@ -812,6 +812,8 @@ impl EditorApp {
                     ("bevel", json!({"type":"bevel","size":4,"angle":120,"strength":1})),
                     ("metal (gold, silver…)", json!({"type":"metal","preset":"gold","size":5,"angle":120,"detail":0.35})),
                     ("gloss", json!({"type":"gloss","opacity":0.55,"inset":4,"height":0.5})),
+                    ("emboss (3D bevel)", json!({"type":"emboss","size":6,"profile":"chisel","depth":1,"angle":120,"elevation":35,"specular":0.8,"shininess":28,"inset":false})),
+                    ("inner shadow", json!({"type":"inner_shadow","color":"#000000a0","dx":1.5,"dy":3,"blur":3})),
                     ("cel shade", json!({"type":"cel_shade","amount":0.5,"softness":0.15})),
                     ("rim light", json!({"type":"rim_light","color":"#ffffffaa","width":3,"angle":120})),
                     ("gradient overlay", json!({"type":"color_overlay","paint":{"linear":{"from":[0,0],"to":[0,h],"stops":[[0,"#ffffff"],[1,"#5a2ca0"]]}},"mode":"multiply","opacity":1})),

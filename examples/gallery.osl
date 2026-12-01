@@ -375,7 +375,7 @@
                     "stops": [
                       [
                         0.0,
-                        "#6c82b4"
+                        "#3974b4"
                       ],
                       [
                         0.55,
@@ -383,7 +383,7 @@
                       ],
                       [
                         1.0,
-                        "#0a1631"
+                        "#0a1347"
                       ]
                     ]
                   }
@@ -518,7 +518,7 @@
               "style": {
                 "fill": "#21b394",
                 "stroke": {
-                  "color": "#082d25",
+                  "color": "#094e4c",
                   "width": 2.5
                 },
                 "wobble": 0.0,
@@ -576,7 +576,7 @@
                 "spacing": 0.0
               },
               "style": {
-                "fill": "#0a362c",
+                "fill": "#0a5451",
                 "stroke": null,
                 "wobble": 0.6,
                 "seed": 0,
@@ -898,7 +898,7 @@
                 "seed": 2
               },
               "style": {
-                "fill": "#b46846",
+                "fill": "#c36242",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -1130,11 +1130,11 @@
                     "stops": [
                       [
                         0.0,
-                        "#e8667b"
+                        "#e84759"
                       ],
                       [
                         1.0,
-                        "#7b1c2b"
+                        "#941a3a"
                       ]
                     ]
                   }
@@ -1152,7 +1152,7 @@
           "effects": [
             {
               "type": "inner_glow",
-              "color": "#430f1899",
+              "color": "#6a102c99",
               "radius": 8.0,
               "strength": 1.0
             }
@@ -1952,11 +1952,11 @@
                     "stops": [
                       [
                         0.0,
-                        "#9dd777"
+                        "#90d75d"
                       ],
                       [
                         1.0,
-                        "#5d9738"
+                        "#66a334"
                       ]
                     ]
                   }
@@ -2009,7 +2009,7 @@
                 "smooth": true
               },
               "style": {
-                "fill": "#5d9738",
+                "fill": "#66a334",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2023,7 +2023,7 @@
           "effects": [
             {
               "type": "cel_shade",
-              "shadow": "#32501e80",
+              "shadow": "#476e1c80",
               "highlight": "#ffffff5a",
               "angle": 120.0,
               "amount": 0.45,
@@ -2031,13 +2031,13 @@
             },
             {
               "type": "rim_light",
-              "color": "#d8efc9ab",
+              "color": "#b6ef82ab",
               "width": 3.0,
               "angle": 300.0
             },
             {
               "type": "outline",
-              "color": "#16240d",
+              "color": "#334d11",
               "width": 4.0
             }
           ]
@@ -2070,7 +2070,7 @@
               "style": {
                 "fill": "#ffffff",
                 "stroke": {
-                  "color": "#16240d",
+                  "color": "#334d11",
                   "width": 3.0
                 },
                 "wobble": 0.8,
@@ -2100,7 +2100,7 @@
               "style": {
                 "fill": "#ffffff",
                 "stroke": {
-                  "color": "#16240d",
+                  "color": "#334d11",
                   "width": 3.0
                 },
                 "wobble": 0.8,
@@ -2128,7 +2128,7 @@
                 "ry": 10.0
               },
               "style": {
-                "fill": "#16240d",
+                "fill": "#334d11",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2155,7 +2155,7 @@
                 "ry": 9.0
               },
               "style": {
-                "fill": "#16240d",
+                "fill": "#334d11",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2255,7 +2255,7 @@
                 "smooth": true
               },
               "style": {
-                "fill": "#16240d",
+                "fill": "#334d11",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2382,7 +2382,7 @@
                 "turns": 1.1
               },
               "style": {
-                "fill": "#b694ff",
+                "fill": "#b45fff",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2411,7 +2411,7 @@
                 "start": 0.0
               },
               "style": {
-                "fill": "#d7c5ff",
+                "fill": "#cd73ff",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2510,7 +2510,7 @@
           "effects": [
             {
               "type": "glow",
-              "color": "#9563ff",
+              "color": "#954cff",
               "radius": 14.0,
               "strength": 1.2
             }
@@ -2560,7 +2560,7 @@
           "effects": [
             {
               "type": "glow",
-              "color": "#deceff",
+              "color": "#d277ff",
               "radius": 5.0,
               "strength": 1.0
             }
@@ -2607,7 +2607,7 @@
                 "start": 0.0
               },
               "style": {
-                "fill": "#fff2c5",
+                "fill": "#ffe175",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2638,7 +2638,7 @@
               "style": {
                 "fill": "#ffd23f",
                 "stroke": {
-                  "color": "#403510",
+                  "color": "#6f4a11",
                   "width": 3.0
                 },
                 "wobble": 0.0,
@@ -2670,7 +2670,7 @@
                 "kind": "shard"
               },
               "style": {
-                "fill": "#cca832",
+                "fill": "#d9aa30",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2684,7 +2684,7 @@
           "effects": [
             {
               "type": "glow",
-              "color": "#e6bd39",
+              "color": "#ecbe37",
               "radius": 10.0,
               "strength": 1.0
             }
@@ -2726,34 +2726,34 @@
               "shape": {
                 "type": "facet",
                 "sides": 4,
-                "radius": 96.0,
-                "table": 0.5,
-                "contrast": 1.0
+                "radius": 91.55492,
+                "table": 0.46,
+                "contrast": 1.25
               },
               "style": {
                 "fill": {
                   "radial": {
                     "center": [
-                      0.0,
-                      -20.0
+                      -12.48,
+                      -29.12
                     ],
-                    "radius": 109.2,
+                    "radius": 98.799995,
                     "stops": [
                       [
                         0.0,
-                        "#fae6a4"
+                        "#f6cb38"
                       ],
                       [
-                        0.45,
+                        0.3,
                         "#f2c01c"
                       ],
                       [
-                        0.8,
-                        "#917311"
+                        0.7,
+                        "#9f6f0e"
                       ],
                       [
                         1.0,
-                        "#3d3007"
+                        "#533305"
                       ]
                     ]
                   }
@@ -2770,28 +2770,35 @@
           ],
           "effects": [
             {
+              "type": "emboss",
+              "size": 10.0,
+              "profile": "smooth",
+              "depth": 0.7,
+              "angle": 120.0,
+              "elevation": 35.0,
+              "highlight": "#ffffff70",
+              "shadow": "#00000070",
+              "specular": 0.6,
+              "shininess": 28.0,
+              "inset": false
+            },
+            {
               "type": "inner_glow",
-              "color": "#00000080",
-              "radius": 10.0,
+              "color": "#3f2504cc",
+              "radius": 12.0,
               "strength": 1.0
             },
             {
-              "type": "noise",
-              "amount": 0.06,
-              "scale": 2.0,
-              "seed": 0
-            },
-            {
               "type": "gloss",
-              "opacity": 0.4,
-              "inset": 6.0,
-              "height": 0.42
+              "opacity": 0.22,
+              "inset": 8.0,
+              "height": 0.4
             }
           ]
         },
         {
           "id": "layer_95",
-          "name": "frame",
+          "name": "emblem",
           "visible": true,
           "locked": false,
           "opacity": 1.0,
@@ -2800,6 +2807,105 @@
           "items": [
             {
               "id": "item_96",
+              "name": "emblem",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "icon",
+                "name": "bolt",
+                "size": 86.0
+              },
+              "style": {
+                "fill": "#774d09",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "inner_shadow",
+              "color": "#000000c0",
+              "dx": 1.5,
+              "dy": 3.0,
+              "blur": 3.0
+            },
+            {
+              "type": "emboss",
+              "size": 2.5,
+              "profile": "chisel",
+              "depth": 1.0,
+              "angle": 120.0,
+              "elevation": 35.0,
+              "highlight": "#ffffffc0",
+              "shadow": "#000000a0",
+              "specular": 0.2,
+              "shininess": 28.0,
+              "inset": true
+            }
+          ]
+        },
+        {
+          "id": "layer_97",
+          "name": "shine",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "screen",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_98",
+              "name": "hotspot",
+              "visible": true,
+              "transform": {
+                "x": 107.2,
+                "y": 96.8,
+                "rotation": -25.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 27.039999,
+                "ry": 11.44
+              },
+              "style": {
+                "fill": "#ffffff",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 0.55,
+                "details": true,
+                "texture": "soft",
+                "erase": false
+              }
+            }
+          ],
+          "effects": []
+        },
+        {
+          "id": "layer_99",
+          "name": "frame",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_100",
               "name": "frame",
               "visible": true,
               "transform": {
@@ -2814,8 +2920,8 @@
                 "sides": 4,
                 "radius": 104.0,
                 "thickness": 16.0,
-                "corner": 8.0,
-                "ornaments": true
+                "corner": 5.0,
+                "ornaments": false
               },
               "style": {
                 "fill": "#c89030",
@@ -2833,19 +2939,21 @@
             {
               "type": "metal",
               "preset": "gold",
-              "size": 4.0,
+              "size": 6.5,
               "angle": 120.0,
               "ramp": null,
-              "detail": 0.35
+              "detail": 0.35,
+              "profile": "chisel",
+              "specular": 1.1
             },
             {
               "type": "outline",
-              "color": "#1e1004",
-              "width": 2.5
+              "color": "#2c1a06",
+              "width": 1.2
             },
             {
               "type": "drop_shadow",
-              "color": "#00000080",
+              "color": "#00000090",
               "dx": 0.0,
               "dy": 5.0,
               "blur": 5.0
@@ -2853,8 +2961,8 @@
           ]
         },
         {
-          "id": "layer_97",
-          "name": "emblem",
+          "id": "layer_101",
+          "name": "clasp",
           "visible": true,
           "locked": false,
           "opacity": 1.0,
@@ -2862,23 +2970,23 @@
           "clip": false,
           "items": [
             {
-              "id": "item_98",
-              "name": "emblem",
+              "id": "item_102",
+              "name": "clasp",
               "visible": true,
               "transform": {
                 "x": 128.0,
-                "y": 128.0,
+                "y": 236.0,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
               },
               "shape": {
                 "type": "icon",
-                "name": "bolt",
-                "size": 94.0
+                "name": "clasp",
+                "size": 46.0
               },
               "style": {
-                "fill": "#e0b040",
+                "fill": "#d8a030",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -2896,24 +3004,84 @@
               "size": 3.5,
               "angle": 120.0,
               "ramp": null,
-              "detail": 0.35
+              "detail": 0.35,
+              "profile": "smooth",
+              "specular": 1.0
             },
             {
               "type": "outline",
-              "color": "#1d0e02",
-              "width": 3.0
+              "color": "#2c1a06",
+              "width": 1.2
             },
             {
               "type": "drop_shadow",
-              "color": "#00000090",
-              "dx": 2.0,
-              "dy": 4.0,
+              "color": "#00000080",
+              "dx": 0.0,
+              "dy": 3.0,
               "blur": 3.0
             }
           ]
         },
         {
-          "id": "layer_99",
+          "id": "layer_103",
+          "name": "clasp_jewel",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_104",
+              "name": "jewel",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 244.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 4.5,
+                "ry": 5.5
+              },
+              "style": {
+                "fill": "#d4a117",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "emboss",
+              "size": 4.0,
+              "profile": "dome",
+              "depth": 1.0,
+              "angle": 120.0,
+              "elevation": 35.0,
+              "highlight": "#ffffffe6",
+              "shadow": "#000000aa",
+              "specular": 1.4,
+              "shininess": 28.0,
+              "inset": false
+            },
+            {
+              "type": "outline",
+              "color": "#1a0a04",
+              "width": 1.0
+            }
+          ]
+        },
+        {
+          "id": "layer_105",
           "name": "glint",
           "visible": true,
           "locked": false,
@@ -2922,19 +3090,19 @@
           "clip": false,
           "items": [
             {
-              "id": "item_100",
+              "id": "item_106",
               "name": "glint",
               "visible": true,
               "transform": {
-                "x": 171.68,
-                "y": 65.6,
+                "x": 169.6,
+                "y": 70.8,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
               },
               "shape": {
                 "type": "glint",
-                "size": 26.0,
+                "size": 22.0,
                 "rays": 8
               },
               "style": {
@@ -2953,7 +3121,7 @@
             {
               "type": "glow",
               "color": "#fff6c8",
-              "radius": 6.0,
+              "radius": 5.0,
               "strength": 1.0
             }
           ]
@@ -2964,7 +3132,7 @@
       ]
     },
     {
-      "id": "sprite_101",
+      "id": "sprite_107",
       "name": "jewel_cushion",
       "width": 256,
       "height": 256,
@@ -2972,7 +3140,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_102",
+          "id": "layer_108",
           "name": "shadow",
           "visible": true,
           "locked": false,
@@ -2981,7 +3149,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_103",
+              "id": "item_109",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -3016,7 +3184,7 @@
           ]
         },
         {
-          "id": "layer_104",
+          "id": "layer_110",
           "name": "cushion",
           "visible": true,
           "locked": false,
@@ -3025,7 +3193,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_105",
+              "id": "item_111",
               "name": "cushion",
               "visible": true,
               "transform": {
@@ -3056,26 +3224,39 @@
           ],
           "effects": [
             {
+              "type": "emboss",
+              "size": 30.0,
+              "profile": "dome",
+              "depth": 0.55,
+              "angle": 120.0,
+              "elevation": 35.0,
+              "highlight": "#ffffff40",
+              "shadow": "#00000090",
+              "specular": 0.15,
+              "shininess": 10.0,
+              "inset": false
+            },
+            {
               "type": "inner_glow",
-              "color": "#00000070",
+              "color": "#230429b3",
               "radius": 10.0,
               "strength": 1.0
             },
             {
               "type": "noise",
-              "amount": 0.12,
-              "scale": 1.5,
+              "amount": 0.14,
+              "scale": 1.2,
               "seed": 0
             },
             {
               "type": "outline",
-              "color": "#12081e",
-              "width": 2.5
+              "color": "#230429",
+              "width": 1.2
             }
           ]
         },
         {
-          "id": "layer_106",
+          "id": "layer_112",
           "name": "diamond",
           "visible": true,
           "locked": false,
@@ -3084,7 +3265,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_107",
+              "id": "item_113",
               "name": "diamond",
               "visible": true,
               "transform": {
@@ -3115,11 +3296,11 @@
             {
               "type": "outline",
               "color": "#0a1f44",
-              "width": 2.5
+              "width": 1.2
             },
             {
               "type": "drop_shadow",
-              "color": "#00000070",
+              "color": "#00000080",
               "dx": 0.0,
               "dy": 8.0,
               "blur": 6.0
@@ -3127,7 +3308,7 @@
           ]
         },
         {
-          "id": "layer_108",
+          "id": "layer_114",
           "name": "glints",
           "visible": true,
           "locked": false,
@@ -3136,7 +3317,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_109",
+              "id": "item_115",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -3163,7 +3344,7 @@
               }
             },
             {
-              "id": "item_110",
+              "id": "item_116",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -3219,5 +3400,5 @@
     "#3a3f52",
     "#6b3a2a"
   ],
-  "next_id": 111
+  "next_id": 117
 }

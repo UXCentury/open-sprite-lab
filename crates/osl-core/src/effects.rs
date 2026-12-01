@@ -207,6 +207,63 @@ fn dilate(alpha: &[f32], w: usize, h: usize, width: f32) -> Vec<f32> {
 
 // ---------------------------------------------------------------- lighting
 
+/// Unit surface normals from a crisp distance-field height map.
+/// `profile`: chisel | smooth | dome | ridge. `size` in buffer px.
+pub fn height_normals(alpha: &[f32], w: usize, h: usize, size: f32, profile: &str, depth: f32, inset: bool) -> Vec<[f32; 3]> {
+    let outside: Vec<bool> = alpha.iter().map(|&a| a < 0.5).collect();
+    let d = distance_to(&outside, w, h);
+    let size = size.max(0.5);
+    let prof = |t: f32| -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        match profile {
+            "smooth" => (t * PI / 2.0).sin(),
+            "dome" => (1.0 - (1.0 - t) * (1.0 - t)).max(0.0).sqrt(),
+            "ridge" => {
+                if t < 0.45 {
+                    (t / 0.45 * PI / 2.0).sin()
+                } else if t < 0.75 {
+                    1.0 - 0.45 * ((t - 0.45) / 0.3 * PI / 2.0).sin()
+                } else {
+                    0.55 + 0.25 * ((t - 0.75) / 0.25 * PI / 2.0).sin()
+                }
+            }
+            _ => t,
+        }
+    };
+    // sub-pixel edge: use coverage for the outermost ring so the bevel is anti-aliased
+    let mut hgt: Vec<f32> = d
+        .iter()
+        .zip(alpha)
+        .map(|(d, a)| {
+            let dd = if *d <= 0.0 { a - 0.5 } else { d - 0.5 + a.min(1.0) * 0.5 };
+            prof(dd.max(0.0) / size) * size
+        })
+        .collect();
+    hgt = blur(&hgt, w, h, 1.2);
+    let k = depth * if inset { -1.0 } else { 1.0 };
+    let mut n = vec![[0.0f32, 0.0, 1.0]; alpha.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let at = |xx: isize, yy: isize| -> f32 {
+                let xx = xx.clamp(0, w as isize - 1) as usize;
+                let yy = yy.clamp(0, h as isize - 1) as usize;
+                hgt[yy * w + xx]
+            };
+            let (xi, yi) = (x as isize, y as isize);
+            let gx = (at(xi + 1, yi) - at(xi - 1, yi)) * 0.5 * k;
+            let gy = (at(xi, yi + 1) - at(xi, yi - 1)) * 0.5 * k;
+            let l = (gx * gx + gy * gy + 1.0).sqrt();
+            n[y * w + x] = [-gx / l, -gy / l, 1.0 / l];
+        }
+    }
+    n
+}
+
+pub fn light_dir(angle_deg: f32, elev_deg: f32) -> [f32; 3] {
+    let (a, e) = (angle_deg.to_radians(), elev_deg.to_radians());
+    [a.cos() * e.cos(), -a.sin() * e.cos(), e.sin()]
+}
+
 /// Slope toward the light from a blurred alpha height field, -1..1.
 fn facing(alpha: &[f32], w: usize, h: usize, size: f32, angle_deg: f32) -> Vec<f32> {
     let hgt = blur(alpha, w, h, size.max(1.0));
@@ -473,30 +530,68 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 }
             }
         }
-        Effect::Metal { preset, size, angle, ramp, detail } => {
+        Effect::Emboss { size, profile, depth, angle, elevation, highlight, shadow, specular, shininess, inset } => {
             let a = buf.alpha();
-            let inside: Vec<bool> = a.iter().map(|&v| v >= 0.5).collect();
-            let n = inside.iter().filter(|b| **b).count();
-            if n == 0 {
+            let n = height_normals(&a, w, h, size * scale, profile, *depth, *inset);
+            let l = light_dir(*angle, *elevation);
+            let hv = { let v = [l[0], l[1], l[2] + 1.0]; let m = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / m, v[1] / m, v[2] / m] };
+            let mut hl = vec![0.0; a.len()];
+            let mut sh = vec![0.0; a.len()];
+            for i in 0..a.len() {
+                if a[i] <= 0.0 {
+                    continue;
+                }
+                let nn = n[i];
+                let diff = nn[0] * l[0] + nn[1] * l[1] + nn[2] * l[2] - l[2];
+                let spec = (nn[0] * hv[0] + nn[1] * hv[1] + nn[2] * hv[2]).max(0.0).powf(*shininess);
+                // flat areas have spec of the flat normal; only count the excess
+                let flat = hv[2].powf(*shininess);
+                let s = ((spec - flat) / (1.0 - flat).max(1e-3)).max(0.0) * specular;
+                hl[i] = (diff * 2.2).clamp(0.0, 1.0) + s;
+                sh[i] = (-diff * 2.2).clamp(0.0, 1.0);
+            }
+            buf.atop(*shadow, &sh);
+            buf.atop(*highlight, &hl);
+        }
+        Effect::InnerShadow { color, dx, dy, blur: r } => {
+            let a = buf.alpha();
+            let (ox, oy) = ((dx * scale).round() as isize, (dy * scale).round() as isize);
+            let mut inv = vec![1.0f32; a.len()];
+            for y in 0..h as isize {
+                for x in 0..w as isize {
+                    let (sx, sy) = (x - ox, y - oy);
+                    if sx >= 0 && sy >= 0 && (sx as usize) < w && (sy as usize) < h {
+                        inv[y as usize * w + x as usize] = 1.0 - a[sy as usize * w + sx as usize];
+                    }
+                }
+            }
+            let b = blur(&inv, w, h, r * scale);
+            buf.atop(*color, &b);
+        }
+        Effect::Metal { preset, size, angle, ramp, detail, profile, specular } => {
+            let a = buf.alpha();
+            if !a.iter().any(|v| *v >= 0.5) {
                 return;
             }
             let stops: Vec<(f32, Color)> = match ramp {
                 Some(r) if !r.is_empty() => r.clone(),
                 _ => metal_ramp(preset),
             };
-            let f = facing(&a, w, h, (size * scale).max(1.0), *angle);
-            // broad form term so big flat faces still get a sky/ground reflection
-            let big = facing(&a, w, h, ((n as f32).sqrt() * 0.25).max(2.0), *angle);
+            let n = height_normals(&a, w, h, (size * scale).max(1.0), profile, 1.0, false);
+            let l = light_dir(*angle, 40.0);
+            let hv = { let v = [l[0], l[1], l[2] + 1.0]; let m = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / m, v[1] / m, v[2] / m] };
             let (mut y0, mut y1) = (h, 0);
             for y in 0..h {
                 for x in 0..w {
-                    if inside[y * w + x] {
+                    if a[y * w + x] >= 0.5 {
                         y0 = y0.min(y);
                         y1 = y1.max(y);
                     }
                 }
             }
             let hgt = (y1.saturating_sub(y0)).max(1) as f32;
+            let lxy = { let m = (l[0] * l[0] + l[1] * l[1]).sqrt().max(1e-3); [l[0] / m, l[1] / m] };
+            let mut spec_cov = vec![0.0; a.len()];
             for y in 0..h {
                 for x in 0..w {
                     let i = y * w + x;
@@ -506,14 +601,24 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                     }
                     let al = p[3];
                     let lum = (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) / al;
-                    let env = 0.1 - 0.2 * ((y as f32 - y0 as f32) / hgt);
-                    let t = 0.5 + 0.42 * f[i] + 0.18 * big[i] + env + detail * (lum - 0.55);
+                    let nn = n[i];
+                    // reflection of the view ray: up-facing planes mirror the bright sky,
+                    // down-facing ones the dark ground; the side toward the light gets a boost
+                    let (rx, ry) = (2.0 * nn[2] * nn[0], 2.0 * nn[2] * nn[1]);
+                    let up = -ry;
+                    let side = rx * lxy[0] + ry * lxy[1];
+                    let env = 0.08 - 0.16 * ((y as f32 - y0 as f32) / hgt);
+                    let t = 0.5 + 0.4 * up + 0.14 * side + env + detail * (lum - 0.55);
                     let c = sample_stops(&stops, t);
                     p[0] = c[0] * al;
                     p[1] = c[1] * al;
                     p[2] = c[2] * al;
+                    let sp = (nn[0] * hv[0] + nn[1] * hv[1] + nn[2] * hv[2]).max(0.0).powf(40.0);
+                    let flat = hv[2].powf(40.0);
+                    spec_cov[i] = (((sp - flat) / (1.0 - flat).max(1e-3)).max(0.0) * specular).min(1.0);
                 }
             }
+            buf.atop(Color([255, 252, 235, 255]), &spec_cov);
         }
         Effect::Gloss { opacity, inset, height } => {
             let a = buf.alpha();

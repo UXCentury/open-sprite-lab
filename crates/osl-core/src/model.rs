@@ -85,6 +85,18 @@ impl Color {
         if amount == 0.0 {
             return *self;
         }
+        let chromatic = {
+            let [r, g, b, _] = self.0;
+            r.max(g).max(b) - r.min(g).min(b) > 24
+        };
+        if amount < 0.0 && self.0[..3].iter().any(|&c| c > 12) {
+            // shadows deepen in hue and saturation instead of going gray/muddy
+            return self.deepen(-amount * 0.92);
+        }
+        if amount > 0.0 && amount < 0.85 && chromatic {
+            // lights stay saturated (gems, enamel) instead of washing out to pastel
+            return self.brighten(amount);
+        }
         let mut c = self.f32();
         let t = amount.abs().min(1.0);
         let target = if amount > 0.0 { 1.0 } else { 0.0 };
@@ -92,6 +104,60 @@ impl Color {
             *v += (target - *v) * t;
         }
         Color::from_f32(c)
+    }
+
+    /// Painterly darkening: lower value, raise saturation and shift the hue toward red
+    /// (warm colors) / violet (cool colors) instead of mixing with gray. 0..1.
+    pub fn deepen(&self, amount: f32) -> Color {
+        self.hsv_shift(-amount)
+    }
+    /// Painterly lightening: raise value, drop saturation and shift the hue toward yellow. 0..1.
+    pub fn brighten(&self, amount: f32) -> Color {
+        self.hsv_shift(amount)
+    }
+    fn hsv_shift(&self, amount: f32) -> Color {
+        let [r, g, b, a] = self.f32();
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let d = max - min;
+        let mut h = if d == 0.0 {
+            0.0
+        } else if max == r {
+            60.0 * ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            60.0 * ((b - r) / d + 2.0)
+        } else {
+            60.0 * ((r - g) / d + 4.0)
+        };
+        let mut s = if max == 0.0 { 0.0 } else { d / max };
+        let mut v = max;
+        let t = amount.abs().min(1.0);
+        // shadows drift toward red-violet, lights toward yellow (as painters do)
+        let warm = !(150.0..=300.0).contains(&h);
+        if amount < 0.0 {
+            v *= 1.0 - 0.82 * t;
+            s = (s + (1.0 - s) * 0.55 * t).min(1.0);
+            h += if warm { -14.0 * t } else { 16.0 * t };
+        } else {
+            v = v + (1.0 - v) * t;
+            s *= 1.0 - 0.4 * t;
+            let toward = 55.0;
+            let dh = ((toward - h + 540.0) % 360.0) - 180.0;
+            h += dh * 0.18 * t;
+        }
+        let h = h.rem_euclid(360.0);
+        let c = v * s;
+        let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+        let (r1, g1, b1) = match (h / 60.0) as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let m = v - c;
+        Color::from_f32([r1 + m, g1 + m, b1 + m, a])
     }
 
     pub fn with_alpha(&self, a: f32) -> Color {
@@ -729,6 +795,44 @@ pub enum Effect {
         #[serde(default = "d_sh")]
         shadow: Color,
     },
+    /// Rendered bevel & emboss: crisp height field from the silhouette (chisel, smooth, dome or
+    /// ridge profile), lit with diffuse + specular. The main tool for a "rendered", 3D look.
+    Emboss {
+        /// Bevel width in px (for `dome`: how far in the dome rises).
+        size: f32,
+        /// chisel (hard cut planes) | smooth (rounded edge) | dome (fully curved, e.g. apples, orbs) | ridge (raised rim with a groove)
+        #[serde(default = "d_chisel")]
+        profile: String,
+        #[serde(default = "d_one")]
+        depth: f32,
+        #[serde(default = "d_angle")]
+        angle: f32,
+        /// Light elevation in degrees (low = dramatic).
+        #[serde(default = "d_elev")]
+        elevation: f32,
+        #[serde(default = "d_emb_hl")]
+        highlight: Color,
+        #[serde(default = "d_emb_sh")]
+        shadow: Color,
+        /// Specular hot-spot strength (0..2).
+        #[serde(default = "d_spec")]
+        specular: f32,
+        #[serde(default = "d_shiny")]
+        shininess: f32,
+        /// Push inward instead of outward (engraved / debossed).
+        #[serde(default)]
+        inset: bool,
+    },
+    /// Shadow cast inside the silhouette from its edge (engraved emblems, sockets, recesses).
+    InnerShadow {
+        color: Color,
+        #[serde(default)]
+        dx: f32,
+        #[serde(default = "d_three")]
+        dy: f32,
+        #[serde(default = "d_three")]
+        blur: f32,
+    },
     /// Paint a fill over the layer's pixels (sprite-space coordinates), e.g. a gradient.
     ColorOverlay {
         paint: Paint,
@@ -814,6 +918,12 @@ pub enum Effect {
         /// How much painted luminance shows through (0..1).
         #[serde(default = "d_detail")]
         detail: f32,
+        /// Bevel profile for the reflections: chisel | smooth | dome | ridge.
+        #[serde(default = "d_chisel")]
+        profile: String,
+        /// Specular hot-spot strength.
+        #[serde(default = "d_spec")]
+        specular: f32,
     },
     /// Glossy highlight on the upper part of the silhouette (gems, glass, candy, eyes).
     Gloss {
@@ -857,6 +967,27 @@ fn d_hatch_spacing() -> f32 {
 fn d_hatch_cov() -> f32 {
     0.45
 }
+fn d_chisel() -> String {
+    "chisel".into()
+}
+fn d_elev() -> f32 {
+    35.0
+}
+fn d_emb_hl() -> Color {
+    Color([255, 255, 255, 230])
+}
+fn d_emb_sh() -> Color {
+    Color([0, 0, 0, 170])
+}
+fn d_spec() -> f32 {
+    0.8
+}
+fn d_shiny() -> f32 {
+    28.0
+}
+fn d_three() -> f32 {
+    3.0
+}
 fn d_gold() -> String {
     "gold".into()
 }
@@ -893,6 +1024,8 @@ impl Effect {
             Effect::InnerGlow { .. } => "inner_glow",
             Effect::DropShadow { .. } => "drop_shadow",
             Effect::Bevel { .. } => "bevel",
+            Effect::Emboss { .. } => "emboss",
+            Effect::InnerShadow { .. } => "inner_shadow",
             Effect::ColorOverlay { .. } => "color_overlay",
             Effect::Noise { .. } => "noise",
             Effect::Hatch { .. } => "hatch",
