@@ -352,16 +352,19 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                     let k = 1.0 / (std::f32::consts::PI / sides as f32).cos();
                     let thick = 16.0;
                     // gem face: vivid radial body, soft pillow edge, deep inner shade, gloss
+                    let seed0 = u(params, "seed", 7);
                     let face = layer(p, &sid, "face", json!({"effects": [
-                        {"type": "emboss", "profile": "smooth", "size": 10, "depth": 0.7, "specular": 0.6, "highlight": "#ffffff70", "shadow": "#00000070"},
-                        {"type": "inner_glow", "color": col.deepen(0.9).with_alpha(0.8), "radius": 12},
-                        {"type": "gloss", "opacity": 0.22, "inset": 8, "height": 0.4}]}))?;
-                    put(p, &face, json!([{"name":"face","shape":{"type":"facet","sides":sides,"radius":fr - thick * k * 0.55,"table":0.46,"contrast":1.25},
+                        {"type": "gemstone", "angle": 120, "glow": 1.0, "sparkles": 4, "seed": seed0},
+                        {"type": "emboss", "profile": "smooth", "size": 9, "depth": 0.6, "specular": 0.7, "shininess": 40, "highlight": "#ffffff60", "shadow": "#00000060"},
+                        {"type": "inner_glow", "color": col.deepen(0.92).with_alpha(0.6), "radius": 9}]}))?;
+                    put(p, &face, json!([{"name":"face","shape":{"type":"facet","sides":sides,"radius":fr - thick * k * 0.55,"table":0.46,"contrast":1.5},
                         "style":{"fill":{"radial":{"center":[-fr * 0.12, -fr * 0.28],"radius":fr * 0.95,"stops":[[0, col.brighten(0.32)],[0.3, col],[0.7, col.deepen(0.42)],[1, col.deepen(0.8)]]}},"stroke":null},"rotation":rot}]))?;
                     let is_painted = s(params, "style", "painted") != "clean";
                     let seed = u(params, "seed", 7);
                     if is_painted {
-                        painted(p, &face, col.deepen(0.6), col.brighten(0.5), col.brighten(0.9), "oil", "cross", 0.7, 0.9, seed)?;
+                        // brushwork only as texture: the gemstone effect does the lighting
+                        let fp = crate::paint::FormParams { shadow: col.deepen(0.6), light: col.brighten(0.5), highlight: col.brighten(0.9), brush: "oil".into(), direction: "cross".into(), density: 0.6, blend: 0.9, seed, base: false, stroke_opacity: 0.24, shadow_amount: 0.45, ..Default::default() };
+                        p.paint_form(&face, None, &fp)?;
                     }
                     // emblem: engraved into the gem (or raised metal)
                     let icon = s(params, "icon", "bolt").to_string();
@@ -383,10 +386,6 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                             {"type": "drop_shadow", "color": "#000000a0", "dx": 1.5, "dy": 3, "blur": 2.5}]}))?;
                         put(p, &em, json!([{"name":"emblem","shape":{"type":"icon","name":icon,"size":isz},"style":{"fill": s(params,"icon_color","#e0b040"),"stroke":null},"y":128.0 + iy}]))?;
                     }
-                    // specular hot spot on the gem
-                    let hs = layer(p, &sid, "shine", json!({"blend": "screen"}))?;
-                    put(p, &hs, json!([{"name":"hotspot","shape":{"type":"ellipse","rx":fr * 0.26,"ry":fr * 0.11},"style":{"fill":"#ffffff","stroke":null,"texture":"soft","opacity":0.55},
-                        "x":128.0 - fr * 0.2,"y":128.0 - fr * 0.3 + if sides == 3 && rot > 90.0 { -fr * 0.12 } else { 0.0 },"rotation":-25}]))?;
                     // frame: thick ridged metal, thin dark contact line, shadow
                     let frame = layer(p, &sid, "frame", json!({"effects": [
                         {"type": "metal", "preset": frame_metal, "size": 6.5, "profile": "chisel", "specular": 1.1},
@@ -417,6 +416,8 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                     }
                     let gl = layer(p, &sid, "glint", json!({"effects":[{"type":"glow","color":"#fff6c8","radius":5}]}))?;
                     put(p, &gl, json!([{"name":"glint","shape":{"type":"glint","size":22,"rays":8},"x":128.0 + fr * 0.4,"y":128.0 - fr * 0.55}]))?;
+                    p.patch(&sid, &json!({"post": [{"type":"bloom","threshold":0.8,"radius":5,"strength":0.45},{"type":"sharpen","amount":0.4,"radius":1.0}]}))?;
+                    p.patch(&sid, &json!({"post": [{"type":"bloom","threshold":0.8,"radius":5,"strength":0.4},{"type":"sharpen","amount":0.4,"radius":1.0}]}))?;
                     p.sprite_mut(&sid)?.tags.push("symbol".into());
                 }
                 "jewel_cushion" => {
@@ -436,7 +437,14 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                     if is_painted {
                         // velvet body painted loosely; trim drawn on its own metal layer above
                         put(p, &cu, json!([{"name":"cushion","shape":{"type":"cushion","w":196,"h":104,"tassels":false},"style":{"fill":velvet,"stroke":null,"details":false},"y":172}]))?;
-                        painted(p, &cu, vcol.deepen(0.75), vcol.brighten(0.35), vcol.brighten(0.75), "oil", "loose", 1.4, 0.9, seed)?;
+                        let fp = crate::paint::FormParams { shadow: vcol.deepen(0.78), light: vcol.brighten(0.38), highlight: vcol.brighten(0.8), brush: "oil".into(), direction: "loose".into(), density: 1.1, blend: 0.9, seed, shadow_amount: 0.45, ..Default::default() };
+                        let (pl, _, _) = p.paint_form(&cu, None, &fp)?;
+                        // contact shadow where the treasure sits in the velvet
+                        let mut glaze = crate::paint::BrushSpec::preset("glaze");
+                        glaze.size = 46.0;
+                        glaze.flow = 0.16;
+                        let st = Style { fill: Some(Paint::Solid(vcol.deepen(0.9))), ..Default::default() };
+                        p.add_item(&pl, "contact_shadow", Shape::Brush { strokes: vec![vec![[78.0, 150.0, 0.8], [128.0, 156.0, 1.0], [178.0, 150.0, 0.8]]], brush: glaze }, Some(st), Transform::default())?;
                         let tl = layer(p, &sid, "trim", json!({"effects":[{"type":"metal","preset":metal,"size":3,"profile":"smooth"},{"type":"outline","color":"#3a2206","width":1}]}))?;
                         put(p, &tl, json!([{"name":"trim","shape":{"type":"cushion","w":196,"h":104,"trim":trim,"tassels":true},"style":{"fill":"#00000000","stroke":null},"y":172}]))?;
                     } else {
@@ -456,7 +464,7 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                     let metal_fx = |size: f32| json!({"effects":[{"type":"metal","preset":metal,"size":size,"profile":"smooth","specular":1.1},{"type":"outline","color":"#2a1500","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":6,"blur":5}]});
                     match s(params, "object", "diamond") {
                         "diamond" => {
-                            let l = layer(p, &sid, "diamond", json!({"effects":[{"type":"outline","color":"#0a1f44","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":8,"blur":6}]}))?;
+                            let l = layer(p, &sid, "diamond", json!({"effects":[{"type":"gemstone","angle":120,"glow":0.9,"sparkles":6,"seed":seed},{"type":"outline","color":"#0a1f44","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":8,"blur":6}]}))?;
                             put(p, &l, json!([{"name":"diamond","shape":{"type":"diamond","width":150,"seed":2},"style":{"fill": s(params,"color","#9fdcff"),"stroke":null},"y":112}]))?;
                             let g = layer(p, &sid, "glints", json!({"effects":[{"type":"glow","color":"#cdf0ff","radius":6}]}))?;
                             put(p, &g, json!([{"shape":{"type":"glint","size":34,"rays":8},"x":92,"y":56},{"shape":{"type":"glint","size":20},"x":172,"y":110}]))?;

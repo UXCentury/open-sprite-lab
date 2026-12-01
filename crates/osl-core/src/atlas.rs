@@ -53,7 +53,7 @@ pub fn pack(project: &Project, sprite_ids: Option<&[String]>, image_name: &str, 
     let mut entries = vec![];
     let mut used = std::collections::HashSet::new();
     for s in &sprites {
-        let full = render::render_sprite(s, opts.scale);
+        let full = render::render_sprite_hq(s, opts.scale);
         let (fw, fh) = (full.width(), full.height());
         let trim = if opts.trim { render::alpha_bounds(&full).unwrap_or((0, 0, 1, 1)) } else { (0, 0, fw, fh) };
         let mut px = sk::Pixmap::new(trim.2, trim.3).unwrap();

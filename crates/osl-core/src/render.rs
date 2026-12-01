@@ -322,7 +322,42 @@ pub fn render_sprite(s: &Sprite, scale: f32) -> sk::Pixmap {
         }
         composite(&mut pm, &lp, layer);
     }
+    if !s.post.is_empty() {
+        let mut buf = Buf::from_pixmap(&pm);
+        for fx in &s.post {
+            effects::apply(&mut buf, fx, scale, None);
+        }
+        buf.write_to(&mut pm);
+    }
     pm
+}
+
+/// High-quality render: 2× supersampled then box-filtered down. Crisper edges and finer
+/// brush texture; used for previews and exports.
+pub fn render_sprite_hq(s: &Sprite, scale: f32) -> sk::Pixmap {
+    let (w, h) = canvas_size(s, scale);
+    let big = render_sprite(s, scale * 2.0);
+    let mut out = sk::Pixmap::new(w, h).expect("pixmap");
+    let (bw, bh) = (big.width() as usize, big.height() as usize);
+    let src = big.data();
+    let dst = out.data_mut();
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            let mut acc = [0u32; 4];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (sx, sy) = ((x * 2 + dx).min(bw - 1), (y * 2 + dy).min(bh - 1));
+                let i = (sy * bw + sx) * 4;
+                for c in 0..4 {
+                    acc[c] += src[i + c] as u32;
+                }
+            }
+            let o = (y * w as usize + x) * 4;
+            for c in 0..4 {
+                dst[o + c] = ((acc[c] + 2) / 4) as u8;
+            }
+        }
+    }
+    out
 }
 
 /// Traditional-media look applied to one item's pixels (noise in sprite space, so it doesn't swim when zooming).
@@ -390,12 +425,12 @@ fn apply_texture(pm: &mut sk::Pixmap, item: &Item, scale: f32) {
 }
 
 pub fn render_sprite_png(s: &Sprite, scale: f32) -> Result<Vec<u8>, String> {
-    render_sprite(s, scale).encode_png().map_err(|e| e.to_string())
+    render_sprite_hq(s, scale).encode_png().map_err(|e| e.to_string())
 }
 
 /// Checkerboard-backed preview (what agents see: transparency is visible).
 pub fn render_preview_png(s: &Sprite, scale: f32, checker: bool) -> Result<Vec<u8>, String> {
-    let art = render_sprite(s, scale);
+    let art = render_sprite_hq(s, scale);
     if !checker || s.background.is_some() {
         return art.encode_png().map_err(|e| e.to_string());
     }

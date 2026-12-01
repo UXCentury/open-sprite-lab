@@ -841,6 +841,63 @@ pub enum Effect {
         #[serde(default)]
         inset: bool,
     },
+    /// Smooth volumetric lighting of the silhouette, like a painter's rendered base: wraps the
+    /// form with shadow → midtone (the painted colors) → light, plus edge occlusion and a specular.
+    FormLight {
+        #[serde(default = "d_fl_shadow")]
+        shadow: Color,
+        #[serde(default = "d_fl_light")]
+        light: Color,
+        #[serde(default = "d_white")]
+        highlight: Color,
+        #[serde(default = "d_angle")]
+        angle: f32,
+        #[serde(default = "d_elev")]
+        elevation: f32,
+        /// Roundness depth in px (0 = auto from the form).
+        #[serde(default)]
+        size: f32,
+        /// Darken the edges on the shadow side (0..1).
+        #[serde(default = "d_half")]
+        occlusion: f32,
+        /// Specular strength (0..2) and tightness.
+        #[serde(default = "d_half")]
+        specular: f32,
+        #[serde(default = "d_shiny")]
+        shininess: f32,
+        #[serde(default = "d_one")]
+        amount: f32,
+    },
+    /// Transparent gemstone: light enters on the lit side and glows out the far side, dark
+    /// outer facets, caustic sparkles, white specular glints.
+    Gemstone {
+        #[serde(default = "d_angle")]
+        angle: f32,
+        /// Inner glow strength (0..2).
+        #[serde(default = "d_one")]
+        glow: f32,
+        /// Number of caustic sparkles.
+        #[serde(default = "d_sparkle")]
+        sparkles: u32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Light bloom: bright pixels glow beyond themselves (polish, magic, metal glints).
+    Bloom {
+        #[serde(default = "d_bloom_t")]
+        threshold: f32,
+        #[serde(default = "d_bloom_r")]
+        radius: f32,
+        #[serde(default = "d_half")]
+        strength: f32,
+    },
+    /// Unsharp-mask sharpening for crisp, finished edges and texture.
+    Sharpen {
+        #[serde(default = "d_half")]
+        amount: f32,
+        #[serde(default = "d_sharp_r")]
+        radius: f32,
+    },
     /// Shadow cast inside the silhouette from its edge (engraved emblems, sockets, recesses).
     InnerShadow {
         color: Color,
@@ -985,6 +1042,27 @@ fn d_hatch_spacing() -> f32 {
 fn d_hatch_cov() -> f32 {
     0.45
 }
+fn d_fl_shadow() -> Color {
+    Color([40, 16, 60, 255])
+}
+fn d_fl_light() -> Color {
+    Color([255, 244, 214, 255])
+}
+fn d_white() -> Color {
+    Color::WHITE
+}
+fn d_sparkle() -> u32 {
+    9
+}
+fn d_bloom_t() -> f32 {
+    0.78
+}
+fn d_bloom_r() -> f32 {
+    6.0
+}
+fn d_sharp_r() -> f32 {
+    1.2
+}
 fn d_chisel() -> String {
     "chisel".into()
 }
@@ -1043,6 +1121,10 @@ impl Effect {
             Effect::DropShadow { .. } => "drop_shadow",
             Effect::Bevel { .. } => "bevel",
             Effect::Emboss { .. } => "emboss",
+            Effect::FormLight { .. } => "form_light",
+            Effect::Gemstone { .. } => "gemstone",
+            Effect::Bloom { .. } => "bloom",
+            Effect::Sharpen { .. } => "sharpen",
             Effect::InnerShadow { .. } => "inner_shadow",
             Effect::ColorOverlay { .. } => "color_overlay",
             Effect::Noise { .. } => "noise",
@@ -1128,6 +1210,9 @@ pub struct Sprite {
     /// Free-form tags (e.g. "ui", "vfx", "anim:slash").
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Finishing effects applied to the whole composited sprite (bloom, sharpen, color_adjust…).
+    #[serde(default)]
+    pub post: Vec<Effect>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

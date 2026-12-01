@@ -272,3 +272,34 @@ fn every_brush_preset_renders() {
         assert!(pm.data().chunks(4).all(|c| c[0] <= c[3] && c[1] <= c[3] && c[2] <= c[3]), "{name}: premultiplied invariant");
     }
 }
+
+#[test]
+fn finishing_effects_and_supersampling() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 96, 96);
+    let l = p.add_layer(&sid, "").unwrap();
+    p.add_item(&l, "", Shape::Facet { sides: 6, radius: 40.0, table: 0.5, contrast: 1.0 }, Some(Style::filled("#2f8ff0")), Transform::at(48.0, 48.0)).unwrap();
+    p.patch(&l, &json!({"effects":[{"type":"form_light"},{"type":"gemstone","sparkles":5},{"type":"bloom"},{"type":"sharpen"}]})).unwrap();
+    p.patch(&sid, &json!({"post":[{"type":"bloom","threshold":0.6},{"type":"sharpen","amount":0.8}]})).unwrap();
+    let s = p.sprite(&sid).unwrap();
+    for pm in [render::render_sprite(s, 1.0), render::render_sprite_hq(s, 1.0)] {
+        assert_eq!((pm.width(), pm.height()), (96, 96));
+        assert!(render::alpha_bounds(&pm).is_some());
+        assert!(pm.data().chunks(4).all(|c| c[0] <= c[3] && c[1] <= c[3] && c[2] <= c[3]), "premultiplied invariant");
+    }
+    // an empty layer with every effect must not panic (regression: negative alpha from blur)
+    let e = p.add_layer(&sid, "empty").unwrap();
+    p.patch(&e, &json!({"effects":[{"type":"bloom"},{"type":"sharpen"},{"type":"gemstone"},{"type":"form_light"},{"type":"blur","radius":4},{"type":"sharpen","amount":2}]})).unwrap();
+    let _ = render::render_sprite_hq(p.sprite(&sid).unwrap(), 1.0);
+}
+
+#[test]
+fn s_grade_recipes_render() {
+    let mut p = Project::new("t");
+    for (r, params) in [("slot_symbol", json!({"shape":"triangle","color":"#b452f0","icon":"moon"})), ("jewel_cushion", json!({"object":"diamond"})), ("slot_symbol", json!({"style":"clean"}))] {
+        let sid = recipes::run(&mut p, r, None, &params).unwrap();
+        let s = p.sprite(&sid).unwrap();
+        assert!(render::alpha_bounds(&render::render_sprite_hq(s, 0.5)).is_some(), "{r}");
+    }
+    assert!(Project::from_json(&p.to_json()).is_ok());
+}

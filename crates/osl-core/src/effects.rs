@@ -129,6 +129,13 @@ pub fn blur(ch: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
         box_blur_1d(&a, &mut b, w, h, r, true);
         box_blur_1d(&b, &mut a, w, h, r, false);
     }
+    // running sums leave tiny negative residue where the input is 0
+    let lo = ch.iter().cloned().fold(f32::MAX, f32::min).min(0.0);
+    for v in a.iter_mut() {
+        if *v < lo {
+            *v = lo;
+        }
+    }
     a
 }
 
@@ -552,6 +559,188 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
             }
             buf.atop(*shadow, &sh);
             buf.atop(*highlight, &hl);
+        }
+        Effect::FormLight { shadow, light, highlight, angle, elevation, size, occlusion, specular, shininess, amount } => {
+            let a = buf.alpha();
+            let outside: Vec<bool> = a.iter().map(|&v| v < 0.5).collect();
+            if outside.iter().all(|o| *o) {
+                return;
+            }
+            let d = distance_to(&outside, w, h);
+            let dmax = d.iter().cloned().fold(0.0f32, f32::max).max(1.0);
+            let sz = if *size > 0.0 { size * scale } else { dmax * 0.95 };
+            let n = height_normals(&a, w, h, sz, "dome", 1.0, false);
+            let l = light_dir(*angle, *elevation);
+            let flat = l[2];
+            let hv = { let v = [l[0], l[1], l[2] + 1.0]; let m = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / m, v[1] / m, v[2] / m] };
+            let flat_spec = hv[2].powf(*shininess);
+            let (sh, li, hl) = (shadow.f32(), light.f32(), highlight.f32());
+            let k = amount.clamp(0.0, 1.0);
+            for i in 0..a.len() {
+                let q = &mut buf.px[i];
+                if q[3] <= 0.0 {
+                    continue;
+                }
+                let al = q[3];
+                let c = [q[0] / al, q[1] / al, q[2] / al];
+                let nn = n[i];
+                let lam = nn[0] * l[0] + nn[1] * l[1] + nn[2] * l[2];
+                let s_amt = smoothstep(flat + 0.04, flat - 0.5, lam);
+                let l_amt = smoothstep(flat - 0.02, flat + 0.38, lam);
+                let edge = 1.0 - smoothstep(0.0, sz * 0.32, d[i]);
+                let occ = (occlusion * edge * (0.35 + 0.65 * s_amt)).min(1.0);
+                let sp = (nn[0] * hv[0] + nn[1] * hv[1] + nn[2] * hv[2]).max(0.0).powf(*shininess);
+                let spec = (((sp - flat_spec) / (1.0 - flat_spec).max(1e-3)).max(0.0) * specular).min(1.0);
+                let mut o = [0.0f32; 3];
+                for ch in 0..3 {
+                    // shadows keep a little local color, lights are a glaze of warm light
+                    let ts = c[ch] * 0.28 + sh[ch] * 0.72;
+                    let tl = 1.0 - (1.0 - c[ch]) * (1.0 - li[ch] * 0.75);
+                    let mut v = c[ch] + (ts - c[ch]) * (s_amt * 0.88 + occ).min(1.0);
+                    v += (tl - v) * l_amt * 0.62;
+                    v += (hl[ch] - v) * spec;
+                    o[ch] = c[ch] + (v - c[ch]) * k;
+                }
+                q[0] = o[0].clamp(0.0, 1.0) * al;
+                q[1] = o[1].clamp(0.0, 1.0) * al;
+                q[2] = o[2].clamp(0.0, 1.0) * al;
+            }
+        }
+        Effect::Gemstone { angle, glow, sparkles, seed } => {
+            let a = buf.alpha();
+            let outside: Vec<bool> = a.iter().map(|&v| v < 0.5).collect();
+            let cnt = outside.iter().filter(|o| !**o).count();
+            if cnt < 4 {
+                return;
+            }
+            let d = distance_to(&outside, w, h);
+            let (mut cx, mut cy) = (0.0f32, 0.0f32);
+            for y in 0..h {
+                for x in 0..w {
+                    if !outside[y * w + x] {
+                        cx += x as f32;
+                        cy += y as f32;
+                    }
+                }
+            }
+            cx /= cnt as f32;
+            cy /= cnt as f32;
+            let ext = (cnt as f32 / PI).sqrt().max(2.0);
+            let ang = angle.to_radians();
+            let (lx, ly) = (ang.cos(), -ang.sin());
+            // light enters on the lit side and exits as a glow on the far side
+            let (gx, gy) = (cx - lx * ext * 0.36, cy - ly * ext * 0.36);
+            let mut sp_cov = vec![0.0f32; a.len()];
+            let mut rng = crate::geom::Rng::new(*seed ^ 0x6e3);
+            let mut stars: Vec<(f32, f32, f32, f32)> = vec![];
+            let mut tries = 0;
+            while stars.len() < *sparkles as usize && tries < 400 {
+                tries += 1;
+                let (x, y) = (gx + rng.range(-1.0, 1.0) * ext * 0.6, gy + rng.range(-1.0, 1.0) * ext * 0.6);
+                let (xi, yi) = (x as isize, y as isize);
+                if xi < 0 || yi < 0 || xi as usize >= w || yi as usize >= h || outside[yi as usize * w + xi as usize] {
+                    continue;
+                }
+                if d[yi as usize * w + xi as usize] < ext * 0.12 {
+                    continue;
+                }
+                stars.push((x, y, ext * rng.range(0.05, 0.13), rng.range(0.0, 0.6)));
+            }
+            // white specular glints on the lit side
+            for k in 0..2 {
+                let off = if k == 0 { 0.42 } else { 0.2 };
+                let (x, y) = (cx + lx * ext * off - ly * ext * 0.12 * k as f32, cy + ly * ext * off + lx * ext * 0.12 * k as f32);
+                stars.push((x, y, ext * if k == 0 { 0.2 } else { 0.1 }, 0.0));
+            }
+            for (sx, sy, len, rot) in &stars {
+                let (sr, cr) = rot.sin_cos();
+                let r = *len;
+                let (x0, x1) = (((sx - r).floor().max(0.0)) as usize, ((sx + r).ceil() as usize).min(w.saturating_sub(1)));
+                let (y0, y1) = (((sy - r).floor().max(0.0)) as usize, ((sy + r).ceil() as usize).min(h.saturating_sub(1)));
+                for y in y0..=y1 {
+                    for x in x0..=x1 {
+                        let (dx, dy) = (x as f32 + 0.5 - sx, y as f32 + 0.5 - sy);
+                        let (u, v) = (dx * cr + dy * sr, -dx * sr + dy * cr);
+                        let ray = |a: f32, b: f32| {
+                            let t = 1.0 - a.abs() / r;
+                            if t <= 0.0 { 0.0 } else { (1.0 - b.abs() / (r * 0.09 * t + 0.6)).clamp(0.0, 1.0) * t }
+                        };
+                        let m = ray(u, v).max(ray(v, u));
+                        let core = (1.0 - (dx * dx + dy * dy).sqrt() / (r * 0.28)).clamp(0.0, 1.0);
+                        let i = y * w + x;
+                        sp_cov[i] = sp_cov[i].max((m + core).min(1.0));
+                    }
+                }
+            }
+            let g = glow.max(0.0);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    let q = &mut buf.px[i];
+                    if q[3] <= 0.0 {
+                        continue;
+                    }
+                    let al = q[3];
+                    let c = Color::from_f32([q[0] / al, q[1] / al, q[2] / al, 1.0]);
+                    let (fx, fy) = (x as f32, y as f32);
+                    let gd = ((fx - gx).powi(2) + (fy - gy).powi(2)).sqrt() / (ext * 0.95);
+                    let glow_k = ((1.0 - gd).max(0.0)).powf(1.2) * g * 1.15;
+                    let hot = ((1.0 - gd * 2.4).max(0.0)).powi(2) * g;
+                    let proj = ((fx - cx) * lx + (fy - cy) * ly) / ext;
+                    let dark_k = smoothstep(0.0, 1.0, proj) * 0.24;
+                    let rim_k = (1.0 - smoothstep(0.0, ext * 0.16, d[i])) * 0.38;
+                    let deep = c.deepen(0.55).f32();
+                    let bright = c.brighten(0.55).f32();
+                    let hotc = c.brighten(0.92).f32();
+                    let mut o = c.f32();
+                    for ch in 0..3 {
+                        o[ch] += (deep[ch] - o[ch]) * (dark_k + rim_k).min(1.0);
+                        o[ch] = 1.0 - (1.0 - o[ch]) * (1.0 - bright[ch] * glow_k.min(1.0) * 0.85);
+                        o[ch] += (hotc[ch] - o[ch]) * hot.min(1.0);
+                        let s = sp_cov[i];
+                        o[ch] += (1.0 - o[ch]) * s * (0.75 + 0.25 * hotc[ch]);
+                    }
+                    q[0] = o[0].clamp(0.0, 1.0) * al;
+                    q[1] = o[1].clamp(0.0, 1.0) * al;
+                    q[2] = o[2].clamp(0.0, 1.0) * al;
+                }
+            }
+        }
+        Effect::Bloom { threshold, radius, strength } => {
+            let mut br = vec![[0.0f32; 4]; buf.px.len()];
+            for (b, q) in br.iter_mut().zip(&buf.px) {
+                if q[3] <= 0.0 {
+                    continue;
+                }
+                let lum = 0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2];
+                let k = ((lum - threshold) / (1.0 - threshold).max(0.05)).max(0.0);
+                *b = [q[0] * k, q[1] * k, q[2] * k, lum * k];
+            }
+            let mut chans = vec![];
+            for c in 0..4 {
+                let ch: Vec<f32> = br.iter().map(|p| p[c]).collect();
+                chans.push(blur(&ch, w, h, radius * scale));
+            }
+            for (i, q) in buf.px.iter_mut().enumerate() {
+                let add = [chans[0][i] * strength, chans[1][i] * strength, chans[2][i] * strength, (chans[3][i] * strength * 1.2).min(1.0)];
+                let na = (q[3] + add[3] * (1.0 - q[3])).clamp(0.0, 1.0);
+                for c in 0..3 {
+                    q[c] = (q[c] + add[c] * (1.0 - q[c] / na.max(1e-4))).min(na);
+                }
+                q[3] = na;
+            }
+        }
+        Effect::Sharpen { amount, radius } => {
+            let mut chans = vec![];
+            for c in 0..3 {
+                let ch: Vec<f32> = buf.px.iter().map(|p| p[c]).collect();
+                chans.push(blur(&ch, w, h, radius * scale));
+            }
+            for (i, q) in buf.px.iter_mut().enumerate() {
+                for c in 0..3 {
+                    q[c] = (q[c] + (q[c] - chans[c][i]) * amount).clamp(0.0, q[3].max(0.0));
+                }
+            }
         }
         Effect::InnerShadow { color, dx, dy, blur: r } => {
             let a = buf.alpha();

@@ -101,6 +101,7 @@ impl Project {
             pivot: None,
             layers: vec![],
             tags: vec![],
+            post: vec![],
         });
         id
     }
@@ -413,6 +414,24 @@ impl Project {
             _ => return Err(format!("mask '{mask}' must be a layer or item")),
         };
         let sprite = self.sprites[si].clone();
+        if fp.base {
+            // smooth rendered value base on the form itself (replaces a previous one)
+            let fl = Effect::FormLight {
+                shadow: fp.shadow,
+                light: fp.light,
+                highlight: fp.highlight,
+                angle: fp.angle,
+                elevation: fp.elevation,
+                size: 0.0,
+                occlusion: 0.5,
+                specular: 0.45,
+                shininess: 28.0,
+                amount: 1.0,
+            };
+            let effs = &mut self.sprites[si].layers[li].effects;
+            effs.retain(|e| !matches!(e, Effect::FormLight { .. }));
+            effs.insert(0, fl);
+        }
         let mut ml = sprite.layers[li].clone();
         ml.effects.clear();
         if let Some(i) = only_item {

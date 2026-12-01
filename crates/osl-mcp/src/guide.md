@@ -100,7 +100,18 @@ How an artist would use it:
    `blender`, push depth with `glaze`, add sparkle with `light`/`glow`.
 4. For metal, keep the crisp `metal` effect and glaze brushwork over it at ~50% layer opacity.
 
+`paint_form` lays a smooth `form_light` base on the mask layer first (`base: true`), then
+strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes carry the hand.
+
 `slot_symbol` and `jewel_cushion` use this painted pipeline by default (`style: "painted"`).
+
+## The S-grade finish
+
+- Sprites have `post` effects applied to the final image: set
+  `update_node {id: sprite, patch: {post: [{type: bloom}, {type: sharpen, amount: 0.4}]}}`.
+- Previews and exports are 2× supersampled automatically.
+- Gems: `facet` face + `gemstone` + subtle `emboss` + light `inner_glow`; no fake gloss.
+- Values: keep gems luminous (light table, glow on the far side); shadows hue-shifted, never gray.
 
 ## Layer effects (applied in order)
 
@@ -118,6 +129,10 @@ How an artist would use it:
 | cel_shade | shadow?, highlight?, angle?, amount?, softness? — toon shading bands from the form's volume |
 | rim_light | color, width, angle? — bright edge on the lit side |
 | gradient_map | stops — recolor by brightness (paint fire/ice/poison in grays, then map) |
+| form_light | shadow?, light?, highlight?, angle?, elevation?, size?, occlusion?, specular?, shininess?, amount? — smooth rendered volume (the painter's blocked-in gradient) |
+| gemstone | angle?, glow?, sparkles?, seed? — transparent stone: light exits as a glow on the far side, caustic sparkles, darker lit-side facets |
+| bloom | threshold?, radius?, strength? — bright pixels glow beyond themselves |
+| sharpen | amount?, radius? — crisp finish |
 | emboss | size, profile (chisel\|smooth\|dome\|ridge), depth?, angle?, elevation?, highlight?, shadow?, specular?, shininess?, inset? — rendered 3D bevel with specular; `inset: true` engraves |
 | inner_shadow | color, dx?, dy?, blur? — recess / engraving / socket shading |
 | metal | profile? (chisel\|smooth\|dome\|ridge), specular?, preset (gold, silver, bronze, copper, steel, rose_gold, obsidian) or ramp, size?, angle?, detail? — polished metal with banded reflections |

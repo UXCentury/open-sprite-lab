@@ -533,6 +533,11 @@ pub struct FormParams {
     /// How much of the form is in shadow (0..1).
     pub shadow_amount: f32,
     pub seed: u32,
+    /// Lay a smooth rendered value base (form_light effect on the mask layer) before the strokes,
+    /// like a painter's blocked-in gradient. Strokes then add texture and accents.
+    pub base: bool,
+    /// Opacity multiplier for the stroke passes.
+    pub stroke_opacity: f32,
 }
 
 impl Default for FormParams {
@@ -552,6 +557,8 @@ impl Default for FormParams {
             blend: 0.5,
             shadow_amount: 0.5,
             seed: 1,
+            base: true,
+            stroke_opacity: 0.55,
         }
     }
 }
@@ -676,10 +683,16 @@ pub fn form_passes(alpha: &[f32], w: usize, h: usize, fp: &FormParams) -> Vec<Pa
         out
     };
 
+    let so = fp.stroke_opacity.clamp(0.0, 1.0);
     let brush_of = |name: &str, sz: f32, opacity: f32| -> BrushSpec {
         let mut b = BrushSpec::preset(name);
         b.size = sz;
-        b.opacity = opacity;
+        b.opacity = opacity * so;
+        // a smooth base is underneath: strokes can be longer and calmer
+        if fp.base {
+            b.texture_amount *= 0.7;
+            b.wet = (b.wet + 0.15).min(0.6);
+        }
         b
     };
     let density = fp.density.max(0.05);
@@ -804,7 +817,7 @@ pub fn form_passes(alpha: &[f32], w: usize, h: usize, fp: &FormParams) -> Vec<Pa
                 }
             }
             st.push(vec![[bx - sz * 0.3, by - sz * 0.2, 0.9], [bx + sz * 0.3, by + sz * 0.15, 0.9]]);
-            let mut b = brush_of(if fp.brush == "oil" { "gouache" } else { &fp.brush }, sz, 0.95);
+            let mut b = brush_of(if fp.brush == "oil" { "gouache" } else { &fp.brush }, sz, 0.95 / so.max(0.3));
             b.hardness = 0.75;
             b.wet = 0.08;
             passes.push(Pass { name: "highlight", color: fp.highlight, brush: b, strokes: st });

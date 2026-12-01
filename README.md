@@ -24,6 +24,9 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
   modes, with presets from oil and gouache to watercolor and airbrush. `paint_form` paints any
   shape the way an artist does: shadow mass, core shadow, reflected light, light planes,
   blending and a confident highlight, all as strokes that follow the form.
+- **S-grade finish.** Smooth rendered volume under the brushwork (`form_light`), gemstones with
+  light passing through them and caustic sparkles, bloom and sharpening as sprite-wide `post`
+  effects, and 2× supersampled previews and exports.
 - **Premium detail.** SVG path shapes (Bézier curves and arcs) for any outline, 27 built-in
   emblems, polished **metal** materials (gold, silver, bronze, copper, steel, rose gold,
   obsidian) with banded reflections, glassy gloss, carved faceted gem faces, brilliant-cut
