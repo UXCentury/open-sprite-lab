@@ -24,8 +24,8 @@ pub const RECIPES: &[RecipeInfo] = &[
     RecipeInfo { name: "slime", about: "Cute cel-shaded slime monster with rim light and big eyes", params: "color, size" },
     RecipeInfo { name: "portal", about: "Glowing magic vortex portal with rings and sparks", params: "color, size" },
     RecipeInfo { name: "impact", about: "Comic impact burst VFX with shockwave ring and shards (try make_frames on it)", params: "color, size" },
-    RecipeInfo { name: "slot_symbol", about: "Premium slot/match-3 symbol: polished metal frame, carved faceted gem face, metal emblem, glint", params: "shape (rhombus|triangle|triangle_up|hexagon|hexagon_flat|square|octagon), color, icon (any icon name), icon_metal (gold|silver|steel|bronze|none), icon_color, frame (gold|silver|bronze|rose_gold|steel|obsidian), size" },
-    RecipeInfo { name: "jewel_cushion", about: "Treasure resting on a velvet cushion with gold piping and tassels", params: "object (diamond|goblet|apple|crown|any icon name), velvet (color), trim (color), metal (gold|silver|...), size" },
+    RecipeInfo { name: "slot_symbol", about: "Premium slot/match-3 symbol: hand-painted faceted gem in a polished metal frame, engraved emblem, clasp", params: "style (painted|clean), shape (rhombus|triangle|triangle_up|hexagon|hexagon_flat|square|octagon), color, icon (any icon name), icon_metal (none = engraved|gold|silver|steel|bronze), icon_color, frame (gold|silver|bronze|rose_gold|steel|obsidian), clasp (bool), seed, size" },
+    RecipeInfo { name: "jewel_cushion", about: "Hand-painted treasure resting on a painted velvet cushion with gold piping and tassels", params: "style (painted|clean), object (diamond|goblet|apple|crown|any icon name), velvet (color), trim (color), metal (gold|silver|...), color, seed, size" },
 ];
 
 /// Add items from a JSON array: {name?, shape, style? (merged onto the shape's default look), x, y, rotation?, scale?}.
@@ -44,6 +44,25 @@ fn put(p: &mut Project, layer: &str, items: Value) -> R<Vec<String>> {
         ids.push(p.add_item(layer, it.get("name").and_then(|v| v.as_str()).unwrap_or(""), shape, Some(style), t)?);
     }
     Ok(ids)
+}
+
+/// Paint a layer's form with brush strokes (shadow/light/highlight passes) on a clip layer above it.
+#[allow(clippy::too_many_arguments)]
+fn painted(p: &mut Project, mask: &str, shadow: Color, light: Color, highlight: Color, brush: &str, direction: &str, density: f32, blend: f32, seed: u32) -> R<()> {
+    let fp = crate::paint::FormParams {
+        shadow,
+        light,
+        highlight,
+        brush: brush.into(),
+        direction: direction.into(),
+        density,
+        blend,
+        seed,
+        shadow_amount: 0.45,
+        ..Default::default()
+    };
+    p.paint_form(mask, None, &fp)?;
+    Ok(())
 }
 
 fn layer(p: &mut Project, sid: &str, name: &str, props: Value) -> R<String> {
@@ -339,6 +358,11 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                         {"type": "gloss", "opacity": 0.22, "inset": 8, "height": 0.4}]}))?;
                     put(p, &face, json!([{"name":"face","shape":{"type":"facet","sides":sides,"radius":fr - thick * k * 0.55,"table":0.46,"contrast":1.25},
                         "style":{"fill":{"radial":{"center":[-fr * 0.12, -fr * 0.28],"radius":fr * 0.95,"stops":[[0, col.brighten(0.32)],[0.3, col],[0.7, col.deepen(0.42)],[1, col.deepen(0.8)]]}},"stroke":null},"rotation":rot}]))?;
+                    let is_painted = s(params, "style", "painted") != "clean";
+                    let seed = u(params, "seed", 7);
+                    if is_painted {
+                        painted(p, &face, col.deepen(0.6), col.brighten(0.5), col.brighten(0.9), "oil", "cross", 0.7, 0.9, seed)?;
+                    }
                     // emblem: engraved into the gem (or raised metal)
                     let icon = s(params, "icon", "bolt").to_string();
                     let im = s(params, "icon_metal", "none").to_string();
@@ -369,6 +393,14 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                         {"type": "outline", "color": "#2c1a06", "width": 1.2},
                         {"type": "drop_shadow", "color": "#00000090", "dx": 0, "dy": 5, "blur": 5}]}))?;
                     put(p, &frame, json!([{"name":"frame","shape":{"type":"badge","sides":sides,"radius":fr,"thickness":thick,"corner":5,"ornaments":false},"style":{"fill":"#c89030","stroke":null},"rotation":rot}]))?;
+                    if is_painted {
+                        // brushwork over the metal: worn lights and warm darks, kept inside the frame
+                        let ramp = crate::effects::metal_ramp(&frame_metal);
+                        let pick = |t: f32| Color::from_f32(crate::effects::sample_stops(&ramp, t));
+                        let fp = crate::paint::FormParams { shadow: pick(0.12), light: pick(0.74), highlight: pick(1.0), brush: "gouache".into(), direction: "contour".into(), density: 0.6, blend: 0.2, seed: seed + 1, size: 5.0, length: 2.2, ..Default::default() };
+                        let (pl, _, _) = p.paint_form(&frame, None, &fp)?;
+                        p.patch(&pl, &json!({"opacity": 0.4}))?;
+                    }
                     // ornamental clasp under the bottom of the frame, with a small jewel
                     let ymax = (0..sides).map(|i| {
                         let a = (-90.0 + rot + i as f32 * 360.0 / sides as f32).to_radians();
@@ -399,7 +431,28 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                         {"type":"inner_glow","color": vcol.deepen(0.9).with_alpha(0.7),"radius":10},
                         {"type":"noise","amount":0.14,"scale":1.2},
                         {"type":"outline","color": vcol.deepen(0.9),"width":1.2}]}))?;
-                    put(p, &cu, json!([{"name":"cushion","shape":{"type":"cushion","w":196,"h":104,"trim":trim},"style":{"fill":velvet,"stroke":null,"wobble":0.6},"y":172}]))?;
+                    let is_painted = s(params, "style", "painted") != "clean";
+                    let seed = u(params, "seed", 3);
+                    if is_painted {
+                        // velvet body painted loosely; trim drawn on its own metal layer above
+                        put(p, &cu, json!([{"name":"cushion","shape":{"type":"cushion","w":196,"h":104,"tassels":false},"style":{"fill":velvet,"stroke":null,"details":false},"y":172}]))?;
+                        painted(p, &cu, vcol.deepen(0.75), vcol.brighten(0.35), vcol.brighten(0.75), "oil", "loose", 1.4, 0.9, seed)?;
+                        let tl = layer(p, &sid, "trim", json!({"effects":[{"type":"metal","preset":metal,"size":3,"profile":"smooth"},{"type":"outline","color":"#3a2206","width":1}]}))?;
+                        put(p, &tl, json!([{"name":"trim","shape":{"type":"cushion","w":196,"h":104,"trim":trim,"tassels":true},"style":{"fill":"#00000000","stroke":null},"y":172}]))?;
+                    } else {
+                        put(p, &cu, json!([{"name":"cushion","shape":{"type":"cushion","w":196,"h":104,"trim":trim},"style":{"fill":velvet,"stroke":null,"wobble":0.6},"y":172}]))?;
+                    }
+                    // metal stays crisply rendered; brushwork is glazed over it at partial opacity
+                    let gold_paint = |p: &mut Project, l: &str, dir: &str, sd: u32| -> R<()> {
+                        if is_painted {
+                            let ramp = crate::effects::metal_ramp(&metal);
+                            let pick = |t: f32| Color::from_f32(crate::effects::sample_stops(&ramp, t));
+                            let fp = crate::paint::FormParams { shadow: pick(0.12), light: pick(0.72), highlight: pick(1.0), brush: "gouache".into(), direction: dir.into(), density: 0.9, blend: 0.7, seed: sd, shadow_amount: 0.45, ..Default::default() };
+                            let (pl, _, _) = p.paint_form(l, None, &fp)?;
+                            p.patch(&pl, &json!({"opacity": 0.5}))?;
+                        }
+                        Ok(())
+                    };
                     let metal_fx = |size: f32| json!({"effects":[{"type":"metal","preset":metal,"size":size,"profile":"smooth","specular":1.1},{"type":"outline","color":"#2a1500","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":6,"blur":5}]});
                     match s(params, "object", "diamond") {
                         "diamond" => {
@@ -412,6 +465,7 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                             let l = layer(p, &sid, "goblet", metal_fx(5.0))?;
                             put(p, &l, json!([{"name":"goblet","shape":{"type":"icon","name":"goblet","size":150},"style":{"fill":"#d8a030","stroke":null},"y":102},
                                 {"name":"rim","shape":{"type":"ellipse","rx":46,"ry":9},"style":{"fill":"#f0c860","stroke":null},"y":34}]))?;
+                            gold_paint(p, &l, "cross", seed + 2)?;
                             let g = layer(p, &sid, "gems", json!({"effects":[{"type":"emboss","profile":"dome","size":6,"specular":1.2,"highlight":"#ffffff90"},{"type":"outline","color":"#2a0a3a","width":1}]}))?;
                             put(p, &g, json!([{"name":"wine","shape":{"type":"ellipse","rx":40,"ry":6},"style":{"fill": s(params,"color","#7a1aa8"),"stroke":null},"y":35},
                                 {"name":"gem","shape":{"type":"facet","sides":8,"radius":15,"table":0.5},"style":{"fill":"#c040ff","stroke":null},"y":70},
@@ -424,6 +478,7 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                                 items.push(json!({"name":"pearl","shape":{"type":"ellipse","rx":7,"ry":7},"style":{"fill":"#e8c060","stroke":null},"x":x,"y":y}));
                             }
                             put(p, &l, json!(items))?;
+                            gold_paint(p, &l, "cross", seed + 4)?;
                             let g = layer(p, &sid, "jewels", json!({"effects":[{"type":"emboss","profile":"dome","size":6,"specular":1.3,"highlight":"#ffffff90"},{"type":"outline","color":"#1a0606","width":1}]}))?;
                             put(p, &g, json!([
                                 {"shape":{"type":"facet","sides":6,"radius":11,"table":0.45},"style":{"fill":"#2f7cff","stroke":null},"x":88,"y":145},
@@ -431,8 +486,13 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                                 {"shape":{"type":"facet","sides":6,"radius":11,"table":0.45},"style":{"fill":"#2fbf6a","stroke":null},"x":168,"y":145}]))?;
                         }
                         "apple" => {
-                            let l = layer(p, &sid, "apple", json!({"effects":[{"type":"metal","preset":metal,"size":46,"profile":"dome","specular":1.2},{"type":"outline","color":"#2a1500","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":6,"blur":5}]}))?;
-                            put(p, &l, json!([{"name":"apple","shape":{"type":"icon","name":"apple","size":140},"style":{"fill":"#e0b040","stroke":null},"y":108}]))?;
+                            let l = if is_painted { layer(p, &sid, "apple", json!({"effects":[{"type":"outline","color":"#2a1500","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":6,"blur":5}]}))? } else {
+                                layer(p, &sid, "apple", json!({"effects":[{"type":"metal","preset":metal,"size":46,"profile":"dome","specular":1.2},{"type":"outline","color":"#2a1500","width":1.2},{"type":"drop_shadow","color":"#00000080","dx":0,"dy":6,"blur":5}]}))?
+                            };
+                            put(p, &l, json!([{"name":"apple","shape":{"type":"icon","name":"apple","size":140},"style":{"fill":"#d39a22","stroke":null},"y":108}]))?;
+                            if is_painted {
+                                painted(p, &l, Color::parse("#6b3206").unwrap(), Color::parse("#ffd65a").unwrap(), Color::parse("#fffbe6").unwrap(), "oil", "contour", 1.0, 0.7, seed + 5)?;
+                            }
                             let lf = layer(p, &sid, "leaf", json!({"effects":[{"type":"emboss","profile":"smooth","size":5,"specular":0.6},{"type":"outline","color":"#0e2a10","width":1.2}]}))?;
                             put(p, &lf, json!([{"name":"leaf","shape":{"type":"leaf","length":52,"width":24,"curve":0.3},"style":{"fill":"#5cc040","stroke":null},"x":152,"y":44,"rotation":-30}]))?;
                         }
@@ -440,6 +500,7 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                             crate::svg::icon_path(other).ok_or_else(|| format!("unknown object '{other}': use diamond, goblet, apple, crown or an icon ({})", crate::svg::ICONS))?;
                             let l = layer(p, &sid, "object", metal_fx(6.0))?;
                             put(p, &l, json!([{"name": other,"shape":{"type":"icon","name":other,"size":130},"style":{"fill":"#d8a030","stroke":null},"y":108}]))?;
+                            gold_paint(p, &l, "contour", seed + 6)?;
                         }
                     }
                     p.sprite_mut(&sid)?.tags.push("symbol".into());

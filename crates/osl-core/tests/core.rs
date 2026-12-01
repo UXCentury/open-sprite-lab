@@ -218,3 +218,57 @@ fn metal_effect_recolors() {
     let c = &pm.data()[i..i + 3];
     assert!(c[0] > c[2] + 60 && c[1] > c[2], "gold is warm: {c:?}");
 }
+
+#[test]
+fn brush_paints_and_mixes_wet_paint() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 96, 96);
+    let l = p.add_layer(&sid, "").unwrap();
+    // red base, then a wet blue oil stroke across it
+    p.add_item(&l, "", Shape::Rect { w: 96.0, h: 40.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#ff0000")), Transform::at(48.0, 48.0)).unwrap();
+    let mut b = paint::BrushSpec::preset("oil");
+    b.size = 14.0;
+    let stroke = vec![vec![[4.0, 48.0, 1.0], [48.0, 48.0, 1.0], [92.0, 48.0, 1.0]]];
+    p.add_item(&l, "", Shape::Brush { strokes: stroke, brush: b }, Some(Style::filled("#0000ff")), Transform::default()).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let i = ((48 * 96 + 70) * 4) as usize;
+    let c = &pm.data()[i..i + 4];
+    assert!(c[2] > 40, "blue paint laid down: {c:?}");
+    assert!(c[0] > 20, "wet paint picked up some red: {c:?}");
+}
+
+#[test]
+fn humanize_and_form_painter_are_finite() {
+    let mut strokes = vec![vec![[0.0, 0.0, 1.0], [50.0, 10.0, 1.0], [100.0, 0.0, 1.0]]];
+    paint::humanize(&mut strokes, 1.0, 3);
+    assert!(strokes[0].len() > 3);
+    assert!(strokes.iter().flatten().all(|p| p.iter().all(|v| v.is_finite())));
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 128, 128);
+    let l = p.add_layer(&sid, "base").unwrap();
+    p.add_item(&l, "", Shape::Ellipse { rx: 50.0, ry: 45.0 }, Some(Style::filled("#3080e0")), Transform::at(64.0, 64.0)).unwrap();
+    let fp = paint::FormParams { reflect: Color::parse("#6040a0"), ..Default::default() };
+    let (target, ids, _) = p.paint_form(&l, None, &fp).unwrap();
+    assert!(ids.len() >= 4, "several passes");
+    let s = p.sprite(&sid).unwrap();
+    assert!(s.layers.iter().any(|x| x.id == target && x.clip), "paints on a clipping layer");
+    let json = p.to_json();
+    assert!(Project::from_json(&json).is_ok(), "painted project round-trips (no NaN)");
+    let pm = render::render_sprite(s, 1.0);
+    assert_eq!(pm.data()[3], 0, "paint stays inside the form");
+}
+
+#[test]
+fn every_brush_preset_renders() {
+    for name in paint::PRESETS.split(", ").map(|n| n.split(' ').next().unwrap()) {
+        let mut p = Project::new("t");
+        let sid = p.add_sprite("s", 64, 64);
+        let l = p.add_layer(&sid, "").unwrap();
+        p.add_item(&l, "", Shape::Rect { w: 64.0, h: 64.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#808080")), Transform::at(32.0, 32.0)).unwrap();
+        let mut b = paint::BrushSpec::preset(name);
+        b.size = 10.0;
+        p.add_item(&l, "", Shape::Brush { strokes: vec![vec![[8.0, 32.0, 1.0], [56.0, 32.0, 1.0]]], brush: b }, Some(Style::filled("#ff8800")), Transform::default()).unwrap();
+        let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+        assert!(pm.data().chunks(4).all(|c| c[0] <= c[3] && c[1] <= c[3] && c[2] <= c[3]), "{name}: premultiplied invariant");
+    }
+}

@@ -231,6 +231,21 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
     let mut pm = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
     let base = sk::Transform::from_scale(scale, scale);
     for item in layer.items.iter().filter(|i| i.visible) {
+        if let Shape::Brush { strokes, brush } = &item.shape {
+            // painted directly onto the layer so wet paint / smudge see what's underneath
+            let mut buf = Buf::from_pixmap(&pm);
+            let pts: Vec<Vec<[f32; 3]>> = strokes
+                .iter()
+                .map(|s| s.iter().map(|p| { let q = item.transform.apply([p[0], p[1]]); [q[0] * scale, q[1] * scale, p[2]] }).collect())
+                .collect();
+            let mut b = brush.clone();
+            b.opacity *= item.style.opacity;
+            b.size *= item.transform.scale_x.abs().max(0.01);
+            let color = item.style.fill.as_ref().map(|f| f.base_color()).unwrap_or(Color::BLACK);
+            crate::paint::paint_strokes(&mut buf, &pts, &b, color, scale, item_seed(item));
+            buf.write_to(&mut pm);
+            continue;
+        }
         let st = &item.style;
         if st.opacity < 0.999 || st.erase || !st.texture.is_empty() {
             let mut tmp = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");

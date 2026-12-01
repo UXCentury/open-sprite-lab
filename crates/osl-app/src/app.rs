@@ -83,6 +83,8 @@ pub struct BrushSettings {
     texture: String,
     opacity: f32,
     mirror: bool,
+    /// "vector" (ink ribbon) or a paint preset (oil, gouache, watercolor, ...)
+    engine: String,
 }
 
 pub struct EditorApp {
@@ -175,6 +177,7 @@ impl EditorApp {
                 texture: String::new(),
                 opacity: 1.0,
                 mirror: false,
+                engine: "oil".into(),
             },
             fill_color: "#e9dcbd".into(),
             ink_color: "#1b1b22".into(),
@@ -492,11 +495,20 @@ impl EditorApp {
                     ui.add(egui::DragValue::new(&mut self.brush.taper_end).range(0.0..=1.0).speed(0.01).prefix("out "));
                     ui.add(egui::DragValue::new(&mut self.brush.wobble).range(0.0..=10.0).speed(0.05).prefix("wobble "));
                     ui.checkbox(&mut self.brush.pressure_from_speed, "speed→pressure");
+                    if self.tool == Tool::Brush {
+                        egui::ComboBox::from_id_salt("engine").width(100.0).selected_text(self.brush.engine.as_str()).show_ui(ui, |ui| {
+                            for e in ["vector", "oil", "gouache", "watercolor", "soft", "chalk", "pencil", "ink", "hair", "smudge", "blender", "glaze", "light", "glow"] {
+                                ui.selectable_value(&mut self.brush.engine, e.to_string(), e);
+                            }
+                        }).response.on_hover_text("vector = clean ink ribbon; the rest are raster paint brushes with wet mixing");
+                    }
+                    if self.brush.engine == "vector" || self.tool == Tool::Eraser {
                     egui::ComboBox::from_id_salt("tex").width(90.0).selected_text(if self.brush.texture.is_empty() { "ink" } else { self.brush.texture.as_str() }).show_ui(ui, |ui| {
                         for t in ["", "pencil", "chalk", "charcoal", "soft", "marker", "watercolor"] {
                             ui.selectable_value(&mut self.brush.texture, t.to_string(), if t.is_empty() { "ink" } else { t });
                         }
                     });
+                    }
                     ui.add(egui::DragValue::new(&mut self.brush.opacity).range(0.05..=1.0).speed(0.01).prefix("opacity "));
                     ui.checkbox(&mut self.brush.mirror, "mirror ⇔");
                     ui.checkbox(&mut self.brush.outline, "ink");
@@ -737,6 +749,24 @@ impl EditorApp {
             if let Some(lid) = self.layer.clone() {
                 ui.heading("Layer");
                 self.edit_node(ui, &lid, &["id", "items", "effects"]);
+                if ui.button("🖌 Paint form").on_hover_text("Paint this layer's shape with shadow / light / highlight brush strokes on a clipping layer above (uses the fill and brush colors)").clicked() {
+                    let base = Color::parse(&self.fill_color).unwrap_or(Color::WHITE);
+                    let fp = osl_core::paint::FormParams {
+                        shadow: base.deepen(0.65),
+                        light: base.brighten(0.45),
+                        highlight: base.brighten(0.9),
+                        brush: if self.brush.engine == "vector" { "oil".into() } else { self.brush.engine.clone() },
+                        seed: (self.rev % 1000) as u32,
+                        ..Default::default()
+                    };
+                    self.begin_edit();
+                    match self.project.paint_form(&lid, None, &fp) {
+                        Ok(_) => self.status = "painted form".into(),
+                        Err(e) => self.status = e,
+                    }
+                    self.editing = false;
+                    self.changed();
+                }
                 self.effects_editor(ui, &lid);
                 ui.separator();
             }
@@ -1243,9 +1273,18 @@ impl EditorApp {
                         if self.brush.mirror {
                             all.push(pts.iter().map(|q| [sprite.width as f32 - q[0], q[1], q[2]]).collect());
                         }
-                        for pts in all {
-                            let shape = Shape::Stroke { points: pts, width: self.brush.width, taper_start: self.brush.taper_start, taper_end: self.brush.taper_end, smooth: true };
-                            let _ = self.project.add_item(&l, name, shape, Some(style.clone()), Transform::default());
+                        if !erase && self.brush.engine != "vector" {
+                            // raster paint: one item holds the stroke (and its mirror)
+                            let mut spec = osl_core::paint::BrushSpec::preset(&self.brush.engine);
+                            spec.size = self.brush.width;
+                            spec.opacity *= self.brush.opacity;
+                            let st = Style { fill: Color::parse(&self.brush.color).map(Paint::Solid), ..Default::default() };
+                            let _ = self.project.add_item(&l, &self.brush.engine.clone(), Shape::Brush { strokes: all, brush: spec }, Some(st), Transform::default());
+                        } else {
+                            for pts in all {
+                                let shape = Shape::Stroke { points: pts, width: self.brush.width, taper_start: self.brush.taper_start, taper_end: self.brush.taper_end, smooth: true };
+                                let _ = self.project.add_item(&l, name, shape, Some(style.clone()), Transform::default());
+                            }
                         }
                     }
                     self.editing = false;

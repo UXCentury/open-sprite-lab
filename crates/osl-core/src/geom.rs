@@ -414,6 +414,10 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Cushion { w, h, trim, tassels } => cushion(*w, *h, trim.unwrap_or(crate::model::Color([224, 176, 64, 255])), *tassels),
         Shape::Glint { size, rays } => glint(*size, *rays),
         Shape::Facet { sides, radius, table, contrast } => facet(*sides, *radius, *table, *contrast),
+        Shape::Brush { strokes, brush } => {
+            let lines: Vec<Vec<P>> = strokes.iter().map(|s| s.iter().map(|p| [p[0], p[1]]).collect()).collect();
+            vec![Prim::line(lines, brush.size, false)]
+        }
         Shape::Image { .. } => vec![],
     }
 }

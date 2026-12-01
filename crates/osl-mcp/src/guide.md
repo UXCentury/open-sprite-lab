@@ -76,6 +76,32 @@ Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
 **clipping mask**: the layer only paints inside the pixels of the nearest non-clipped layer
 below. This is how you shade, pattern or add stripes to a form without spilling outside it.
 
+## Painting like a human (raster brushes)
+
+Vector shapes give clean silhouettes; **paint gives life**. The `brush` item holds real
+brush strokes rendered as dabs: pressure changes size/opacity, bristle/canvas/chalk texture,
+and *wet paint* that picks up and mixes with what is already on the layer.
+
+- `paint {target, color, brush, strokes: [[[x,y,pressure?],...], ...], humanize}`.
+  `brush` is a preset (round, ink, hair, soft, oil, gouache, watercolor, chalk, pencil,
+  smudge, blender, glaze, light, glow, eraser) or `{preset, size, opacity, flow, hardness,
+  wet, texture, mode, ...}`. With `humanize` (default 1) you can give just a few points: the
+  stroke gets a natural pressure curve, taper and a slight hand wobble.
+- `paint_form {mask, shadow, light, highlight, reflect?, brush, direction, ...}`: the
+  painter's workflow in one call. It reads the silhouette of `mask`, models its volume and
+  paints passes of strokes that follow the form: shadow mass → core shadow → reflected light →
+  light planes → blending → one confident highlight cluster. Strokes land on a new clipping
+  layer above the mask, so nothing spills.
+
+How an artist would use it:
+1. Block in the silhouette with a vector shape (svg / path / ellipse) filled with the **midtone**.
+2. `paint_form` on that layer with a darker, hue-shifted shadow color and a warm light color.
+3. Refine by hand with `paint`: accents with small `gouache`/`ink` strokes, soften with
+   `blender`, push depth with `glaze`, add sparkle with `light`/`glow`.
+4. For metal, keep the crisp `metal` effect and glaze brushwork over it at ~50% layer opacity.
+
+`slot_symbol` and `jewel_cushion` use this painted pipeline by default (`style: "painted"`).
+
 ## Layer effects (applied in order)
 
 | type | params |

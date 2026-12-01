@@ -402,6 +402,48 @@ impl Project {
     }
 }
 
+impl Project {
+    /// Paint a form like an artist (see `paint::form_passes`). `mask` is a layer or item whose
+    /// silhouette is painted; strokes go on `target` or on a new clipping layer above the mask.
+    /// Returns (target layer id, created item ids, "pass count" summaries).
+    pub fn paint_form(&mut self, mask: &str, target: Option<&str>, fp: &crate::paint::FormParams) -> R<(String, Vec<String>, Vec<String>)> {
+        let (si, li, only_item) = match self.locate(mask) {
+            Some(NodeRef::Layer(s, l)) => (s, l, None),
+            Some(NodeRef::Item(s, l, i)) => (s, l, Some(i)),
+            _ => return Err(format!("mask '{mask}' must be a layer or item")),
+        };
+        let sprite = self.sprites[si].clone();
+        let mut ml = sprite.layers[li].clone();
+        ml.effects.clear();
+        if let Some(i) = only_item {
+            ml.items = vec![ml.items[i].clone()];
+        }
+        let (w, h) = (sprite.width, sprite.height);
+        let pm = crate::render::render_layer(&ml, w, h, 1.0);
+        let alpha: Vec<f32> = pm.data().chunks(4).map(|c| c[3] as f32 / 255.0).collect();
+        let target = match target {
+            Some(t) => t.to_string(),
+            None => {
+                let lid = self.add_layer(&sprite.id, &format!("{} paint", sprite.layers[li].name))?;
+                self.reorder(&lid, Some(li + 1), None)?;
+                self.patch(&lid, &json!({"clip": true}))?;
+                lid
+            }
+        };
+        let mut ids = vec![];
+        let mut counts = vec![];
+        for pass in crate::paint::form_passes(&alpha, w as usize, h as usize, fp) {
+            if pass.strokes.is_empty() {
+                continue;
+            }
+            counts.push(format!("{} {}", pass.name, pass.strokes.len()));
+            let style = Style { fill: Some(Paint::Solid(pass.color)), ..Default::default() };
+            ids.push(self.add_item(&target, pass.name, Shape::Brush { strokes: pass.strokes, brush: pass.brush }, Some(style), Transform::default())?);
+        }
+        Ok((target, ids, counts))
+    }
+}
+
 fn scale_paint(v: &mut Value, kx: f32, ky: f32) {
     for g in ["linear", "radial"] {
         if let Some(o) = v.get_mut(g) {
@@ -457,31 +499,38 @@ pub struct History {
 
 impl History {
     pub fn checkpoint(&mut self, p: &Project) {
-        self.undo.push(serde_json::to_string(p).unwrap());
+        if let Ok(snap) = serde_json::to_string(p) {
+            self.undo.push(snap);
+        }
         if self.undo.len() > 200 {
             self.undo.remove(0);
         }
         self.redo.clear();
     }
     pub fn undo(&mut self, p: &mut Project) -> bool {
-        match self.undo.pop() {
-            Some(s) => {
-                self.redo.push(serde_json::to_string(p).unwrap());
-                *p = serde_json::from_str(&s).unwrap();
-                true
+        while let Some(s) = self.undo.pop() {
+            // never panic on a bad snapshot: skip it
+            if let Ok(prev) = serde_json::from_str::<Project>(&s) {
+                if let Ok(cur) = serde_json::to_string(p) {
+                    self.redo.push(cur);
+                }
+                *p = prev;
+                return true;
             }
-            None => false,
         }
+        false
     }
     pub fn redo(&mut self, p: &mut Project) -> bool {
-        match self.redo.pop() {
-            Some(s) => {
-                self.undo.push(serde_json::to_string(p).unwrap());
-                *p = serde_json::from_str(&s).unwrap();
-                true
+        while let Some(s) = self.redo.pop() {
+            if let Ok(next) = serde_json::from_str::<Project>(&s) {
+                if let Ok(cur) = serde_json::to_string(p) {
+                    self.undo.push(cur);
+                }
+                *p = next;
+                return true;
             }
-            None => false,
         }
+        false
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()

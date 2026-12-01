@@ -1,3 +1,4 @@
+#![recursion_limit = "512"]
 //! OpenSpriteLab MCP server (JSON-RPC 2.0 over stdio).
 //!
 //! Every edit an agent makes goes through the same [`osl_core::ops`] API as the
@@ -88,6 +89,8 @@ impl Server {
             {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc}"),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
             {"name":"add_shapes","description":"Batch version of add_shape: `items` is an array of {name?, shape, style?, transform? | x,y,rotation,scale}. Returns the new ids in order.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}},"required":["target","items"]}},
             {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"texture":{"type":"string","enum":["","pencil","chalk","charcoal","soft","marker","watercolor"]},"erase":{"type":"boolean","description":"eraser stroke"},"opacity":{"type":"number"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
+            {"name":"paint","description":format!("Paint like a human with a raster brush: strokes are [[x,y,pressure?],...] in sprite px. Dabs have pressure, texture and WET paint that mixes with what's already on the layer; modes smudge, blend, glaze (multiply), light, glow, erase. brush = preset name ({}) or {{preset, size, hardness, opacity, flow, spacing, texture, wet, mode, color_jitter, taper, roundness, follow, ...}}. humanize (default true) adds a natural pressure curve, taper and slight wobble. Typical: block in with gouache/oil, model with oil strokes following the form, blend with 'blender', accent with small hard highlights. Paint on a clip layer above a base shape to stay inside it.", osl_core::paint::PRESETS),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite → top layer)"},"color":{"type":"string"},"brush":{},"strokes":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"humanize":{"type":"number","description":"0 = exact, 1 = natural (default), 2 = loose"},"name":{"type":"string"}},"required":["target","strokes"]}},
+            {"name":"paint_form","description":"Paint a form like an artist: reads the silhouette of `mask` (a layer or item), works out its volume and the light, then paints strokes that follow the form in passes — shadow mass, core shadow, reflected light, light planes, blending, highlights. Strokes go on `target` (default: a new clipping layer above the mask, so paint stays inside). Use it on any base shape (svg, path, ellipse...) filled with the midtone, then refine with `paint`. Params: shadow, light, highlight, reflect (colors), angle (120 = light from top-left), elevation, brush (oil|gouache|watercolor|chalk|soft), size (px, 0 = auto), density, length, direction (contour|cross|loose), blend (0..1), shadow_amount (0..1), seed.","inputSchema":{"type":"object","properties":{"mask":{"type":"string"},"target":{"type":"string"},"shadow":{"type":"string"},"light":{"type":"string"},"highlight":{"type":"string"},"reflect":{"type":"string"},"angle":{"type":"number"},"elevation":{"type":"number"},"brush":{"type":"string"},"size":{"type":"number"},"density":{"type":"number"},"length":{"type":"number"},"direction":{"type":"string","enum":["contour","cross","loose"]},"blend":{"type":"number"},"shadow_amount":{"type":"number"},"seed":{"type":"integer"}},"required":["mask"]}},
             {"name":"update_node","description":"Change any parameter of a sprite, layer or item with a JSON merge patch, e.g. {\"transform\":{\"rotation\":30}}, {\"shape\":{\"count\":4}}, {\"style\":{\"fill\":\"#ff0\",\"wobble\":2}}, {\"opacity\":0.5,\"blend\":\"add\"}. null clears an optional value (\"stroke\": null). Arrays replace.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"patch":{"type":"object"}},"required":["id","patch"]}},
             {"name":"set_effects","description":format!("Replace a layer's effect stack. {effect_desc}"),"inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"effects":{"type":"array","items":{"type":"object"}}},"required":["layer","effects"]}},
             {"name":"delete_node","description":"Delete a sprite, layer or item.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
@@ -222,6 +225,55 @@ impl Server {
                 }
                 let id = p.add_item(req("target")?, st("name").unwrap_or("stroke"), shape, Some(style), Transform::default())?;
                 Ok(Out::Json(json!({"id": id})))
+            }
+            "paint" => {
+                let mut strokes: Vec<Vec<[f32; 3]>> = vec![];
+                for s in a.get("strokes").and_then(|v| v.as_array()).ok_or("missing 'strokes'")? {
+                    let pts: Vec<[f32; 3]> = s.as_array().ok_or("each stroke is an array of points")?.iter().map(|q| {
+                        let q = q.as_array().cloned().unwrap_or_default();
+                        let g = |i: usize, d: f64| q.get(i).and_then(|v| v.as_f64()).unwrap_or(d) as f32;
+                        [g(0, 0.0), g(1, 0.0), g(2, 1.0)]
+                    }).collect();
+                    if !pts.is_empty() {
+                        strokes.push(pts);
+                    }
+                }
+                if strokes.is_empty() {
+                    return Err("no strokes".into());
+                }
+                let brush = osl_core::paint::BrushSpec::resolve(a.get("brush").unwrap_or(&Value::Null))?;
+                let hz = num("humanize").unwrap_or(1.0);
+                if hz > 0.0 {
+                    osl_core::paint::humanize(&mut strokes, hz, p.next_id as u32);
+                }
+                let style = Style::filled(st("color").unwrap_or("#1b1b22"));
+                let id = p.add_item(req("target")?, st("name").unwrap_or("paint"), Shape::Brush { strokes, brush }, Some(style), Transform::default())?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "paint_form" => {
+                let mask = req("mask")?.to_string();
+                let sprite_id = p.sprite_of(&mask).map(|s| s.id.clone()).ok_or_else(|| format!("no mask '{mask}'"))?;
+                let mut fp = osl_core::paint::FormParams::default();
+                let col = |k: &str| a.get(k).and_then(|v| v.as_str()).and_then(Color::parse);
+                if let Some(c) = col("shadow") { fp.shadow = c; }
+                if let Some(c) = col("light") { fp.light = c; }
+                if let Some(c) = col("highlight") { fp.highlight = c; }
+                fp.reflect = col("reflect");
+                if let Some(v) = num("angle") { fp.angle = v; }
+                if let Some(v) = num("elevation") { fp.elevation = v; }
+                if let Some(v) = num("size") { fp.size = v; }
+                if let Some(v) = num("density") { fp.density = v; }
+                if let Some(v) = num("length") { fp.length = v; }
+                if let Some(v) = num("blend") { fp.blend = v; }
+                if let Some(v) = num("shadow_amount") { fp.shadow_amount = v; }
+                if let Some(v) = num("seed") { fp.seed = v as u32; }
+                if let Some(v) = st("direction") { fp.direction = v.into(); }
+                if let Some(v) = st("brush") { fp.brush = v.into(); }
+                let (target, ids, counts) = p.paint_form(&mask, st("target"), &fp)?;
+                let sprite = p.sprite(&sprite_id)?.clone();
+                let s = p.sprite(&sprite.id)?;
+                let png = render::render_preview_png(s, fit_scale(s, 512.0), true)?;
+                Ok(Out::Image { png, note: format!("painted on {target}: {} (items {})", counts.join(", "), ids.join(", ")) })
             }
             "update_node" => {
                 let id = req("id")?;

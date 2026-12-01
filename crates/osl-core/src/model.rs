@@ -616,6 +616,13 @@ pub enum Shape {
         #[serde(default = "d_four")]
         rays: u32,
     },
+    /// Painted brush strokes (raster dabs): pressure, texture, wet paint that mixes with what's
+    /// already on the layer, smudge/blend/glaze modes. Color = style.fill. Points [x, y, pressure].
+    Brush {
+        strokes: Vec<Vec<[f32; 3]>>,
+        #[serde(default)]
+        brush: crate::paint::BrushSpec,
+    },
     /// Placed raster image (PNG path), w/h in pixels, centered.
     Image { path: String, w: f32, h: f32 },
 }
@@ -695,6 +702,7 @@ impl Shape {
             Shape::Cushion { .. } => "cushion",
             Shape::Glint { .. } => "glint",
             Shape::Facet { .. } => "facet",
+            Shape::Brush { .. } => "brush",
             Shape::Image { .. } => "image",
         }
     }
@@ -708,6 +716,15 @@ impl Shape {
                     return Err("svg path has no drawable subpaths".into());
                 }
                 Ok(())
+            }
+            Shape::Brush { strokes, .. } => {
+                if strokes.iter().flatten().any(|p| p.iter().any(|v| !v.is_finite())) {
+                    return Err("brush stroke has non-finite coordinates".into());
+                }
+                Ok(())
+            }
+            Shape::Stroke { points, .. } if points.iter().any(|p| p.iter().any(|v| !v.is_finite())) => {
+                Err("stroke has non-finite coordinates".into())
             }
             Shape::Icon { name, .. } => crate::svg::icon_path(name)
                 .map(|_| ())
@@ -746,6 +763,7 @@ impl Shape {
                 ..Default::default()
             },
             Shape::Image { .. } => Style { fill: None, ..Default::default() },
+            Shape::Brush { .. } => Style::filled("#1b1b22"),
             _ => Style::inked("#7aa2ff", "#1b1b22", 2.0),
         }
     }

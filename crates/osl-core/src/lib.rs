@@ -15,6 +15,7 @@ pub mod font;
 pub mod geom;
 pub mod model;
 pub mod ops;
+pub mod paint;
 pub mod recipes;
 pub mod render;
 pub mod svg;
