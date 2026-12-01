@@ -153,6 +153,9 @@ pub struct EditorApp {
     stamp: String,
     stamp_icon: String,
     stamp_sides: u32,
+    /// Vello-on-wgpu canvas (View › GPU canvas). Err: why it isn't available (CPU canvas is used).
+    gpu: Result<crate::gpu_canvas::GpuCanvas, String>,
+    gpu_on: bool,
 }
 
 /// A top menu-bar entry. egui's own menu button opens a menu when the pointer slides onto it
@@ -410,6 +413,8 @@ impl EditorApp {
             stamp: "icon".into(),
             stamp_icon: "bolt".into(),
             stamp_sides: 6,
+            gpu: crate::gpu_canvas::GpuCanvas::new(cc.wgpu_render_state.as_ref()),
+            gpu_on: std::env::var_os("OSL_GPU_CANVAS").is_some(),
         };
         if app.project.sprites.is_empty() {
             let id = app.project.add_sprite("sprite", 256, 256);
@@ -637,6 +642,8 @@ impl EditorApp {
                 if ui.button("Reset layout").clicked() {
                     self.dock = default_dock();
                 }
+                ui.separator();
+                self.gpu_menu(ui);
             });
             bar_menu(ui, "Recipes", |ui| {
                 ui.label("Build a complete sprite:");
@@ -666,6 +673,22 @@ impl EditorApp {
                 }
             });
         });
+    }
+
+    /// View › GPU canvas (experimental): Vello on the editor's wgpu device.
+    fn gpu_menu(&mut self, ui: &mut Ui) {
+        match &mut self.gpu {
+            Ok(g) => {
+                let tip = format!("Render the canvas on the GPU ({}). Effects without a GPU version yet are rendered on the CPU and cached per layer.", g.adapter_name());
+                if ui.checkbox(&mut self.gpu_on, "GPU canvas (experimental)").on_hover_text(tip).changed() && !self.gpu_on {
+                    g.clear();
+                }
+            }
+            Err(e) => {
+                let mut off = false;
+                ui.add_enabled(false, egui::Checkbox::new(&mut off, "GPU canvas (experimental)")).on_disabled_hover_text(format!("Unavailable: {e}"));
+            }
+        }
     }
 
     /// Agent menu: how to connect an MCP client to the file open in this editor.
@@ -1483,6 +1506,19 @@ impl EditorApp {
             scale = scale.min(1.5); // stay responsive while dragging
         }
         let key = (self.rev, (scale * 100.0) as u32);
+        // GPU canvas: re-rendered for every change and zoom; the CPU path below is the fallback
+        let gpu_drawn = self.gpu_on
+            && match &mut self.gpu {
+                Ok(g) => {
+                    let ok = g.paint(&painter, &sprite, self.rev, canvas_rect, rect, interactive);
+                    if !ok {
+                        self.status = format!("GPU canvas off: {}", g.error.clone().unwrap_or_default());
+                        self.gpu_on = false;
+                    }
+                    ok
+                }
+                Err(_) => false,
+            };
         if let Some((rx, job_key)) = &self.render_job {
             match rx.try_recv() {
                 Ok((pm, sc)) => {
@@ -1501,11 +1537,11 @@ impl EditorApp {
         // per mouse move made the art trail behind the cursor. Render everything else once and
         // only the dragged item per move. The preview stays up after release until the full
         // render of the final state lands, so nothing jumps back.
-        let drag_item = (self.tool == Tool::Select && self.drag_mode.is_some() && ui.input(|i| i.pointer.primary_down()))
+        let drag_item = (!gpu_drawn && self.tool == Tool::Select && self.drag_mode.is_some() && ui.input(|i| i.pointer.primary_down()))
             .then(|| self.selected.clone())
             .flatten()
             .filter(|id| sprite.layers.iter().any(|l| l.items.iter().any(|i| &i.id == id)));
-        if drag_item.is_none() && self.rendered_key == Some(key) {
+        if gpu_drawn || (drag_item.is_none() && self.rendered_key == Some(key)) {
             self.drag_preview = None;
         }
         if let Some(id) = drag_item.clone().or_else(|| self.drag_preview.as_ref().map(|p| p.item.clone())) {
@@ -1524,7 +1560,7 @@ impl EditorApp {
                 p.solo_rev = self.rev;
             }
         }
-        if self.rendered_key != Some(key) && drag_item.is_none() {
+        if self.rendered_key != Some(key) && drag_item.is_none() && !gpu_drawn {
             if interactive {
                 let pm = render::render_sprite(&sprite, scale);
                 self.upload_render(ui, pm, scale, key);
@@ -1541,7 +1577,9 @@ impl EditorApp {
             }
         }
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-        if let Some(p) = &self.drag_preview {
+        if gpu_drawn {
+            // already painted
+        } else if let Some(p) = &self.drag_preview {
             painter.image(p.base.id(), canvas_rect, uv, Color32::WHITE);
             painter.image(p.solo.id(), canvas_rect, uv, Color32::WHITE);
         } else if let Some(t) = &self.texture {
