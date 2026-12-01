@@ -1,0 +1,773 @@
+//! The parametric document model.
+//!
+//! A [`Project`] holds sprites. A [`Sprite`] is a canvas with a stack of [`Layer`]s.
+//! A layer holds parametric [`Item`]s (shapes, brush strokes, generators) and a list of
+//! non-destructive [`Effect`]s. Nothing is ever baked: every parameter can be changed
+//! later and the sprite re-renders, like a feature tree in a CAD program.
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+pub const FORMAT_VERSION: u32 = 1;
+
+// ---------------------------------------------------------------- color
+
+/// RGBA color, straight (not premultiplied) alpha, 0..=255.
+/// Serialized as a hex string: `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Color(pub [u8; 4]);
+
+impl Color {
+    pub const WHITE: Color = Color([255, 255, 255, 255]);
+    pub const BLACK: Color = Color([0, 0, 0, 255]);
+    pub const TRANSPARENT: Color = Color([0, 0, 0, 0]);
+
+    pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
+        Color([r, g, b, a])
+    }
+
+    pub fn parse(s: &str) -> Option<Color> {
+        let s = s.trim();
+        let named = match s.to_ascii_lowercase().as_str() {
+            "white" => Some("#ffffff"),
+            "black" => Some("#000000"),
+            "transparent" | "none" => Some("#00000000"),
+            "red" => Some("#ff2a2a"),
+            "green" => Some("#2ecc40"),
+            "blue" => Some("#2a6bff"),
+            "yellow" => Some("#ffd23f"),
+            "orange" => Some("#ff8c2a"),
+            "purple" => Some("#9b4dff"),
+            "cyan" => Some("#3fe0ff"),
+            "gray" | "grey" => Some("#808080"),
+            _ => None,
+        };
+        let s = named.unwrap_or(s);
+        let h = s.strip_prefix('#')?;
+        let nib = |c: u8| -> Option<u8> { (c as char).to_digit(16).map(|d| d as u8) };
+        let b = h.as_bytes();
+        let byte = |i: usize| -> Option<u8> { Some(nib(b[i])? * 16 + nib(b[i + 1])?) };
+        match b.len() {
+            3 | 4 => {
+                let mut c = [255u8; 4];
+                for i in 0..b.len() {
+                    let v = nib(b[i])?;
+                    c[i] = v * 17;
+                }
+                Some(Color(c))
+            }
+            6 => Some(Color([byte(0)?, byte(2)?, byte(4)?, 255])),
+            8 => Some(Color([byte(0)?, byte(2)?, byte(4)?, byte(6)?])),
+            _ => None,
+        }
+    }
+
+    pub fn to_hex(&self) -> String {
+        let [r, g, b, a] = self.0;
+        if a == 255 {
+            format!("#{r:02x}{g:02x}{b:02x}")
+        } else {
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        }
+    }
+
+    pub fn f32(&self) -> [f32; 4] {
+        let [r, g, b, a] = self.0;
+        [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a as f32 / 255.0]
+    }
+
+    pub fn from_f32(c: [f32; 4]) -> Self {
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        Color([q(c[0]), q(c[1]), q(c[2]), q(c[3])])
+    }
+
+    /// Lighten (`amount > 0`, toward white) or darken (`amount < 0`, toward black).
+    pub fn shade(&self, amount: f32) -> Color {
+        if amount == 0.0 {
+            return *self;
+        }
+        let mut c = self.f32();
+        let t = amount.abs().min(1.0);
+        let target = if amount > 0.0 { 1.0 } else { 0.0 };
+        for v in c.iter_mut().take(3) {
+            *v += (target - *v) * t;
+        }
+        Color::from_f32(c)
+    }
+
+    pub fn with_alpha(&self, a: f32) -> Color {
+        let mut c = *self;
+        c.0[3] = (self.0[3] as f32 * a.clamp(0.0, 1.0)).round() as u8;
+        c
+    }
+}
+
+impl Serialize for Color {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.to_hex())
+    }
+}
+
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            S(String),
+            A(Vec<f64>),
+        }
+        match Raw::deserialize(d)? {
+            Raw::S(s) => Color::parse(&s)
+                .ok_or_else(|| serde::de::Error::custom(format!("invalid color '{s}', use #rrggbb or #rrggbbaa"))),
+            Raw::A(v) if v.len() == 3 || v.len() == 4 => {
+                let f = |x: f64| x.clamp(0.0, 255.0).round() as u8;
+                Ok(Color([f(v[0]), f(v[1]), f(v[2]), if v.len() == 4 { f(v[3]) } else { 255 }]))
+            }
+            Raw::A(_) => Err(serde::de::Error::custom("color array must have 3 or 4 numbers")),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- paint
+
+/// A fill: a solid color (`"#ff0000"`), or a gradient object.
+/// Gradient coordinates are in the item's local space (origin = item position).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Paint {
+    Solid(Color),
+    Linear { linear: LinearGradient },
+    Radial { radial: RadialGradient },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LinearGradient {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    /// `[[offset 0..1, "#color"], ...]`
+    pub stops: Vec<(f32, Color)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RadialGradient {
+    #[serde(default)]
+    pub center: [f32; 2],
+    pub radius: f32,
+    pub stops: Vec<(f32, Color)>,
+}
+
+impl Paint {
+    pub fn solid(c: Color) -> Self {
+        Paint::Solid(c)
+    }
+    /// The representative color (first stop for gradients).
+    pub fn base_color(&self) -> Color {
+        match self {
+            Paint::Solid(c) => *c,
+            Paint::Linear { linear } => linear.stops.first().map(|s| s.1).unwrap_or(Color::WHITE),
+            Paint::Radial { radial } => radial.stops.first().map(|s| s.1).unwrap_or(Color::WHITE),
+        }
+    }
+    pub fn shaded(&self, amount: f32) -> Paint {
+        if amount == 0.0 {
+            return self.clone();
+        }
+        let sh = |stops: &Vec<(f32, Color)>| stops.iter().map(|(t, c)| (*t, c.shade(amount))).collect();
+        match self {
+            Paint::Solid(c) => Paint::Solid(c.shade(amount)),
+            Paint::Linear { linear } => Paint::Linear {
+                linear: LinearGradient { stops: sh(&linear.stops), ..linear.clone() },
+            },
+            Paint::Radial { radial } => Paint::Radial {
+                radial: RadialGradient { stops: sh(&radial.stops), ..radial.clone() },
+            },
+        }
+    }
+}
+
+// ---------------------------------------------------------------- style
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StrokeStyle {
+    pub color: Color,
+    pub width: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Style {
+    /// Fill paint. `null` for no fill.
+    pub fill: Option<Paint>,
+    /// Ink outline drawn around the outside of the silhouette.
+    pub stroke: Option<StrokeStyle>,
+    /// Hand-drawn wobble amplitude in pixels (0 = perfectly clean vector).
+    pub wobble: f32,
+    /// Seed for the wobble; change it to "re-draw" the line (line boil for animation frames).
+    pub seed: u32,
+    /// Item opacity 0..1.
+    pub opacity: f32,
+    /// Draw the built-in detail/shading parts of generator shapes (highlights, facets...).
+    pub details: bool,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style { fill: Some(Paint::Solid(Color::WHITE)), stroke: None, wobble: 0.0, seed: 0, opacity: 1.0, details: true }
+    }
+}
+
+impl Style {
+    pub fn filled(c: &str) -> Self {
+        Style { fill: Some(Paint::Solid(Color::parse(c).unwrap_or(Color::WHITE))), ..Default::default() }
+    }
+    pub fn inked(fill: &str, ink: &str, width: f32) -> Self {
+        Style {
+            fill: Some(Paint::Solid(Color::parse(fill).unwrap_or(Color::WHITE))),
+            stroke: Some(StrokeStyle { color: Color::parse(ink).unwrap_or(Color::BLACK), width }),
+            ..Default::default()
+        }
+    }
+    pub fn wobbly(mut self, w: f32) -> Self {
+        self.wobble = w;
+        self
+    }
+}
+
+// ---------------------------------------------------------------- transform
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Transform {
+    pub x: f32,
+    pub y: f32,
+    /// Degrees, clockwise (y points down).
+    pub rotation: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Transform { x: 0.0, y: 0.0, rotation: 0.0, scale_x: 1.0, scale_y: 1.0 }
+    }
+}
+
+impl Transform {
+    pub fn at(x: f32, y: f32) -> Self {
+        Transform { x, y, ..Default::default() }
+    }
+    pub fn rot(mut self, deg: f32) -> Self {
+        self.rotation = deg;
+        self
+    }
+    pub fn scaled(mut self, s: f32) -> Self {
+        self.scale_x = s;
+        self.scale_y = s;
+        self
+    }
+    pub fn to_skia(&self) -> tiny_skia::Transform {
+        tiny_skia::Transform::from_translate(self.x, self.y)
+            .pre_concat(tiny_skia::Transform::from_rotate(self.rotation))
+            .pre_scale(self.scale_x, self.scale_y)
+    }
+    /// Map a local point to sprite space.
+    pub fn apply(&self, p: [f32; 2]) -> [f32; 2] {
+        let (s, c) = self.rotation.to_radians().sin_cos();
+        let x = p[0] * self.scale_x;
+        let y = p[1] * self.scale_y;
+        [self.x + x * c - y * s, self.y + x * s + y * c]
+    }
+    /// Map a sprite-space point to local space.
+    pub fn inverse_apply(&self, p: [f32; 2]) -> [f32; 2] {
+        let (s, c) = self.rotation.to_radians().sin_cos();
+        let dx = p[0] - self.x;
+        let dy = p[1] - self.y;
+        let x = dx * c + dy * s;
+        let y = -dx * s + dy * c;
+        [x / self.scale_x.max(1e-6), y / self.scale_y.max(1e-6)]
+    }
+}
+
+// ---------------------------------------------------------------- shapes
+
+fn d_true() -> bool {
+    true
+}
+fn d_one() -> f32 {
+    1.0
+}
+
+/// Every shape is parametric. All coordinates are local to the item's transform.
+/// Generator shapes (bone, chain, slash, frame, gem, cloud, sparks, text) are
+/// designed for game art and come with shading details.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Shape {
+    /// Rectangle centered on the origin.
+    Rect {
+        w: f32,
+        h: f32,
+        #[serde(default)]
+        radius: f32,
+        /// Cut corners diagonally instead of rounding (card/icon tiles).
+        #[serde(default)]
+        chamfer: f32,
+    },
+    /// Ellipse centered on the origin.
+    Ellipse { rx: f32, ry: f32 },
+    /// Regular polygon, or a star when `inner_radius` is set.
+    Polygon {
+        sides: u32,
+        radius: f32,
+        #[serde(default)]
+        inner_radius: Option<f32>,
+    },
+    /// Free path through points. `smooth` turns it into a Catmull-Rom curve.
+    Path {
+        points: Vec<[f32; 2]>,
+        #[serde(default = "d_true")]
+        closed: bool,
+        #[serde(default)]
+        smooth: bool,
+    },
+    /// Hand-drawn brush stroke: `[x, y, pressure]` points, variable width ribbon.
+    /// Fill paint is the ink color.
+    Stroke {
+        points: Vec<[f32; 3]>,
+        width: f32,
+        /// 0..1, fraction of the length that tapers in at the start.
+        #[serde(default)]
+        taper_start: f32,
+        #[serde(default)]
+        taper_end: f32,
+        #[serde(default = "d_true")]
+        smooth: bool,
+    },
+    /// Cartoon bone, horizontal, centered.
+    Bone {
+        length: f32,
+        thickness: f32,
+        /// Radius of the end knobs (default ≈ 0.75 × thickness).
+        #[serde(default)]
+        knob: Option<f32>,
+    },
+    /// Chain of links following a polyline.
+    Chain {
+        points: Vec<[f32; 2]>,
+        link_length: f32,
+        link_width: f32,
+        thickness: f32,
+        #[serde(default)]
+        smooth: bool,
+    },
+    /// Claw/blade slash marks (VFX): `count` crescent blades.
+    Slash {
+        length: f32,
+        width: f32,
+        #[serde(default = "d_count3")]
+        count: u32,
+        /// Distance between blades.
+        #[serde(default)]
+        spacing: Option<f32>,
+        /// Bend of each blade (-1..1).
+        #[serde(default = "d_curve")]
+        curve: f32,
+    },
+    /// Chamfered card/icon frame ring with corner ornaments.
+    Frame {
+        w: f32,
+        h: f32,
+        thickness: f32,
+        #[serde(default)]
+        chamfer: Option<f32>,
+        #[serde(default = "d_true")]
+        ornaments: bool,
+    },
+    /// Faceted crystal / rune stone.
+    Gem {
+        radius: f32,
+        #[serde(default = "d_sides7")]
+        sides: u32,
+        /// 0..1 random variation of the outline.
+        #[serde(default = "d_irr")]
+        irregularity: f32,
+        /// Vertical stretch.
+        #[serde(default = "d_one")]
+        aspect: f32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Puffy cloud / smoke puff.
+    Cloud {
+        w: f32,
+        h: f32,
+        #[serde(default = "d_lumps")]
+        lumps: u32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Scattered particles (sparks, debris, blood drops, magic dust).
+    Sparks {
+        count: u32,
+        /// Scatter area (ellipse radii).
+        rx: f32,
+        ry: f32,
+        size: f32,
+        #[serde(default)]
+        seed: u32,
+        /// "diamond" | "dot" | "shard"
+        #[serde(default = "d_spark_kind")]
+        kind: String,
+    },
+    /// Chunky hand-cut display text (digits 0-9, A-Z, : x + - . / % !), for scores and counters.
+    Text {
+        text: String,
+        size: f32,
+        /// Stroke weight as fraction of size.
+        #[serde(default = "d_weight")]
+        weight: f32,
+        #[serde(default)]
+        spacing: f32,
+    },
+    /// Placed raster image (PNG path), w/h in pixels, centered.
+    Image { path: String, w: f32, h: f32 },
+}
+
+fn d_count3() -> u32 {
+    3
+}
+fn d_curve() -> f32 {
+    0.35
+}
+fn d_sides7() -> u32 {
+    7
+}
+fn d_irr() -> f32 {
+    0.25
+}
+fn d_lumps() -> u32 {
+    7
+}
+fn d_spark_kind() -> String {
+    "diamond".into()
+}
+fn d_weight() -> f32 {
+    0.2
+}
+
+impl Shape {
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Shape::Rect { .. } => "rect",
+            Shape::Ellipse { .. } => "ellipse",
+            Shape::Polygon { .. } => "polygon",
+            Shape::Path { .. } => "path",
+            Shape::Stroke { .. } => "stroke",
+            Shape::Bone { .. } => "bone",
+            Shape::Chain { .. } => "chain",
+            Shape::Slash { .. } => "slash",
+            Shape::Frame { .. } => "frame",
+            Shape::Gem { .. } => "gem",
+            Shape::Cloud { .. } => "cloud",
+            Shape::Sparks { .. } => "sparks",
+            Shape::Text { .. } => "text",
+            Shape::Image { .. } => "image",
+        }
+    }
+
+    /// Art-directed default look for each shape type, used when no style is given.
+    pub fn default_style(&self) -> Style {
+        match self {
+            Shape::Bone { .. } => Style::inked("#e8dcc0", "#2a2018", 3.0),
+            Shape::Chain { .. } => Style::inked("#8a96a3", "#1c2229", 2.0),
+            Shape::Slash { .. } => Style::filled("#ff2d3a"),
+            Shape::Frame { .. } => Style::inked("#3a3f52", "#14161f", 2.0),
+            Shape::Gem { .. } => Style::inked("#2fb59a", "#0d2a2a", 2.5),
+            Shape::Cloud { .. } => Style::filled("#f08a5d"),
+            Shape::Sparks { .. } => Style::filled("#ff3b3b"),
+            Shape::Text { .. } => Style::inked("#c77dff", "#3c0f5c", 4.0),
+            Shape::Stroke { .. } => Style::filled("#1b1b22"),
+            Shape::Path { closed: false, .. } => Style {
+                fill: None,
+                stroke: Some(StrokeStyle { color: Color::parse("#1b1b22").unwrap(), width: 3.0 }),
+                ..Default::default()
+            },
+            Shape::Image { .. } => Style { fill: None, ..Default::default() },
+            _ => Style::inked("#7aa2ff", "#1b1b22", 2.0),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- effects
+
+/// Non-destructive layer effects, applied in order to the layer's pixels.
+/// All sizes are in sprite pixels.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Effect {
+    /// Solid ink outline around the layer silhouette (unifies overlapping shapes).
+    Outline { color: Color, width: f32 },
+    /// Soft glow behind the layer (VFX, magic, neon).
+    Glow {
+        color: Color,
+        radius: f32,
+        #[serde(default = "d_one")]
+        strength: f32,
+    },
+    /// Glow inside the edges.
+    InnerGlow {
+        color: Color,
+        radius: f32,
+        #[serde(default = "d_one")]
+        strength: f32,
+    },
+    DropShadow {
+        color: Color,
+        dx: f32,
+        dy: f32,
+        #[serde(default)]
+        blur: f32,
+    },
+    /// Emboss lighting from the silhouette: gives volume to icons, gems, digits.
+    Bevel {
+        /// Bevel width in px.
+        size: f32,
+        /// Light direction in degrees (0 = from right, 90 = from top). Default 120 (top-left).
+        #[serde(default = "d_angle")]
+        angle: f32,
+        #[serde(default = "d_one")]
+        strength: f32,
+        #[serde(default = "d_hl")]
+        highlight: Color,
+        #[serde(default = "d_sh")]
+        shadow: Color,
+    },
+    /// Paint a fill over the layer's pixels (sprite-space coordinates), e.g. a gradient.
+    ColorOverlay {
+        paint: Paint,
+        /// "normal" | "multiply" | "screen" | "overlay" | "add"
+        #[serde(default = "d_normal")]
+        mode: String,
+        #[serde(default = "d_one")]
+        opacity: f32,
+    },
+    /// Painterly grain inside the silhouette.
+    Noise {
+        amount: f32,
+        /// Feature size in px (1 = fine grain).
+        #[serde(default = "d_one")]
+        scale: f32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Hand-drawn hatching shadow on the side away from the light.
+    Hatch {
+        #[serde(default = "d_hatch_color")]
+        color: Color,
+        #[serde(default = "d_hatch_spacing")]
+        spacing: f32,
+        #[serde(default = "d_angle")]
+        angle: f32,
+        #[serde(default = "d_hatch_cov")]
+        coverage: f32,
+    },
+    ColorAdjust {
+        #[serde(default)]
+        hue: f32,
+        #[serde(default = "d_one")]
+        saturation: f32,
+        #[serde(default)]
+        brightness: f32,
+        #[serde(default = "d_one")]
+        contrast: f32,
+    },
+    /// Gaussian-ish blur of the whole layer (smoke, motion, depth of field).
+    Blur { radius: f32 },
+    /// Pixel-art look: average into blocks, hard alpha, optional palette size.
+    Pixelate {
+        size: f32,
+        #[serde(default)]
+        colors: u32,
+    },
+}
+
+fn d_angle() -> f32 {
+    120.0
+}
+fn d_hl() -> Color {
+    Color([255, 255, 255, 200])
+}
+fn d_sh() -> Color {
+    Color([0, 0, 0, 160])
+}
+fn d_normal() -> String {
+    "normal".into()
+}
+fn d_hatch_color() -> Color {
+    Color([20, 20, 30, 150])
+}
+fn d_hatch_spacing() -> f32 {
+    5.0
+}
+fn d_hatch_cov() -> f32 {
+    0.45
+}
+
+impl Effect {
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Effect::Outline { .. } => "outline",
+            Effect::Glow { .. } => "glow",
+            Effect::InnerGlow { .. } => "inner_glow",
+            Effect::DropShadow { .. } => "drop_shadow",
+            Effect::Bevel { .. } => "bevel",
+            Effect::ColorOverlay { .. } => "color_overlay",
+            Effect::Noise { .. } => "noise",
+            Effect::Hatch { .. } => "hatch",
+            Effect::ColorAdjust { .. } => "color_adjust",
+            Effect::Blur { .. } => "blur",
+            Effect::Pixelate { .. } => "pixelate",
+        }
+    }
+}
+
+// ---------------------------------------------------------------- tree
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "d_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub transform: Transform,
+    pub shape: Shape,
+    #[serde(default)]
+    pub style: Style,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendMode {
+    #[default]
+    Normal,
+    Multiply,
+    Screen,
+    Overlay,
+    Add,
+    Darken,
+    Lighten,
+    ColorDodge,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Layer {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "d_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default = "d_one")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub blend: BlendMode,
+    #[serde(default)]
+    pub items: Vec<Item>,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sprite {
+    pub id: String,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// Background color (omit for transparent, which is what you want for game sprites).
+    #[serde(default)]
+    pub background: Option<Color>,
+    /// Pivot in pixels, exported to the atlas JSON.
+    #[serde(default)]
+    pub pivot: Option<[f32; 2]>,
+    #[serde(default)]
+    pub layers: Vec<Layer>,
+    /// Free-form tags (e.g. "ui", "vfx", "anim:slash").
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    #[serde(default)]
+    pub format: u32,
+    pub name: String,
+    #[serde(default)]
+    pub sprites: Vec<Sprite>,
+    /// Shared swatches.
+    #[serde(default)]
+    pub palette: Vec<Color>,
+    #[serde(default)]
+    pub next_id: u64,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Project::new("Untitled")
+    }
+}
+
+impl Project {
+    pub fn new(name: &str) -> Self {
+        Project {
+            format: FORMAT_VERSION,
+            name: name.to_string(),
+            sprites: vec![],
+            palette: [
+                "#1b1b22", "#f4efe6", "#e8dcc0", "#8a96a3", "#ff2d3a", "#f08a5d", "#ffd23f", "#2fb59a",
+                "#2a6bff", "#c77dff", "#3a3f52", "#6b3a2a",
+            ]
+            .iter()
+            .map(|c| Color::parse(c).unwrap())
+            .collect(),
+            next_id: 1,
+        }
+    }
+
+    pub fn from_json(s: &str) -> Result<Self, String> {
+        let mut p: Project = serde_json::from_str(s).map_err(|e| e.to_string())?;
+        p.repair_ids();
+        Ok(p)
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("project serializes")
+    }
+
+    /// Make sure next_id is above every numeric id suffix in the file.
+    pub fn repair_ids(&mut self) {
+        let mut max = 0u64;
+        let mut see = |id: &str| {
+            if let Some(n) = id.rsplit('_').next().and_then(|n| n.parse::<u64>().ok()) {
+                max = max.max(n);
+            }
+        };
+        for s in &self.sprites {
+            see(&s.id);
+            for l in &s.layers {
+                see(&l.id);
+                for i in &l.items {
+                    see(&i.id);
+                }
+            }
+        }
+        self.next_id = self.next_id.max(max + 1);
+    }
+
+    pub fn gen_id(&mut self, prefix: &str) -> String {
+        let id = format!("{prefix}_{}", self.next_id);
+        self.next_id += 1;
+        id
+    }
+}

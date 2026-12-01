@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "openspritelab": {
+      "command": "cargo",
+      "args": ["run", "-q", "--release", "-p", "osl-mcp", "--"]
+    }
+  }
+}

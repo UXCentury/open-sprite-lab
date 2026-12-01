@@ -1,0 +1,107 @@
+use osl_core::*;
+use serde_json::json;
+
+fn alpha_at(pm: &tiny_skia::Pixmap, x: u32, y: u32) -> u8 {
+    pm.data()[((y * pm.width() + x) * 4 + 3) as usize]
+}
+
+#[test]
+fn colors_parse_and_roundtrip() {
+    assert_eq!(Color::parse("#f00"), Some(Color([255, 0, 0, 255])));
+    assert_eq!(Color::parse("#11223344").unwrap().to_hex(), "#11223344");
+    assert_eq!(Color::parse("red").unwrap().0[3], 255);
+    assert!(Color::parse("#zz0000").is_none());
+}
+
+#[test]
+fn project_roundtrips_through_json() {
+    let mut p = Project::new("t");
+    for r in recipes::RECIPES {
+        recipes::run(&mut p, r.name, None, &json!({})).unwrap();
+    }
+    let back = Project::from_json(&p.to_json()).unwrap();
+    assert_eq!(p, back);
+}
+
+#[test]
+fn every_shape_renders_pixels() {
+    let shapes = [
+        json!({"type":"rect","w":40,"h":30,"chamfer":6}),
+        json!({"type":"ellipse","rx":20,"ry":14}),
+        json!({"type":"polygon","sides":5,"radius":20,"inner_radius":9}),
+        json!({"type":"path","points":[[-20,-10],[20,-15],[10,20]],"smooth":true}),
+        json!({"type":"stroke","points":[[-30,0,0.5],[0,10,1],[30,0,0.5]],"width":8}),
+        json!({"type":"bone","length":60,"thickness":12}),
+        json!({"type":"chain","points":[[-30,0],[30,0]],"link_length":14,"link_width":9,"thickness":3}),
+        json!({"type":"slash","length":60,"width":8}),
+        json!({"type":"frame","w":60,"h":60,"thickness":5}),
+        json!({"type":"gem","radius":25}),
+        json!({"type":"cloud","w":60,"h":36}),
+        json!({"type":"sparks","count":12,"rx":25,"ry":25,"size":6}),
+        json!({"type":"text","text":"42:X","size":20}),
+    ];
+    for s in shapes {
+        let mut p = Project::new("t");
+        let sid = p.add_sprite("s", 96, 96);
+        let shape: Shape = serde_json::from_value(s.clone()).unwrap();
+        p.add_item(&sid, "", shape, None, Transform::at(48.0, 48.0)).unwrap();
+        let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+        assert!(render::alpha_bounds(&pm).is_some(), "{s} rendered nothing");
+    }
+}
+
+#[test]
+fn outline_effect_grows_silhouette() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 64, 64);
+    let l = p.add_layer(&sid, "l").unwrap();
+    p.add_item(&l, "", Shape::Rect { w: 20.0, h: 20.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#fff")), Transform::at(32.0, 32.0)).unwrap();
+    let before = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(alpha_at(&before, 20, 32), 0);
+    p.patch(&l, &json!({"effects":[{"type":"outline","color":"#000","width":4}]})).unwrap();
+    let after = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(alpha_at(&after, 20, 32), 255);
+    assert_eq!(alpha_at(&after, 10, 32), 0);
+}
+
+#[test]
+fn patch_merges_and_null_clears() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 64, 64);
+    let id = p.add_item(&sid, "", Shape::Ellipse { rx: 5.0, ry: 5.0 }, None, Transform::default()).unwrap();
+    p.patch(&id, &json!({"transform":{"x":10},"style":{"stroke":null,"wobble":2}})).unwrap();
+    let it = p.item(&id).unwrap();
+    assert_eq!(it.transform.x, 10.0);
+    assert!(it.style.stroke.is_none());
+    assert!(it.style.fill.is_some());
+    // changing shape type replaces the shape
+    p.patch(&id, &json!({"shape":{"type":"rect","w":4,"h":4}})).unwrap();
+    assert_eq!(p.item(&id).unwrap().shape.type_name(), "rect");
+    assert!(p.patch(&id, &json!({"shape":{"w":"oops"}})).is_err());
+}
+
+#[test]
+fn frames_and_atlas() {
+    let mut p = Project::new("t");
+    let sid = recipes::run(&mut p, "claw_slash", None, &json!({})).unwrap();
+    let slash = p.sprite(&sid).unwrap().layers[0].items[0].id.clone();
+    let frames = p
+        .make_frames(&sid, 4, true, &[ops::Track { node: slash, field: "shape.length".into(), from: 50.0, to: 250.0 }], "out")
+        .unwrap();
+    assert_eq!(frames.len(), 4);
+    let a = atlas::pack(&p, Some(&frames), "a.png", &Default::default()).unwrap();
+    assert_eq!(a.json["animations"]["claw_slash"].as_array().unwrap().len(), 4);
+    assert_eq!(a.json["frames"].as_object().unwrap().len(), 4);
+}
+
+#[test]
+fn undo_redo() {
+    let mut p = Project::new("t");
+    let mut h = ops::History::default();
+    h.checkpoint(&p);
+    p.add_sprite("a", 10, 10);
+    assert!(h.undo(&mut p));
+    assert!(p.sprites.is_empty());
+    assert!(h.redo(&mut p));
+    assert_eq!(p.sprites.len(), 1);
+}

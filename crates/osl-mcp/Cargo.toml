@@ -1,0 +1,16 @@
+[package]
+name = "osl-mcp"
+description = "OpenSpriteLab MCP server: lets AI agents draw game sprites"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "osl-mcp"
+path = "src/main.rs"
+
+[dependencies]
+osl-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true

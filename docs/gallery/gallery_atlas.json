@@ -1,0 +1,208 @@
+{
+  "animations": {},
+  "frames": {
+    "bone": {
+      "frame": {
+        "h": 200,
+        "w": 227,
+        "x": 192,
+        "y": 293
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 200,
+        "w": 227,
+        "x": 18,
+        "y": 34
+      },
+      "trimmed": true
+    },
+    "chain": {
+      "frame": {
+        "h": 94,
+        "w": 221,
+        "x": 2,
+        "y": 648
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 94,
+        "w": 221,
+        "x": 12,
+        "y": 82
+      },
+      "trimmed": true
+    },
+    "claw_slash": {
+      "frame": {
+        "h": 289,
+        "w": 374,
+        "x": 2,
+        "y": 2
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 384,
+        "w": 384
+      },
+      "spriteSourceSize": {
+        "h": 289,
+        "w": 374,
+        "x": 0,
+        "y": 44
+      },
+      "trimmed": true
+    },
+    "icon_tile": {
+      "frame": {
+        "h": 248,
+        "w": 248,
+        "x": 378,
+        "y": 2
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 248,
+        "w": 248,
+        "x": 4,
+        "y": 8
+      },
+      "trimmed": true
+    },
+    "potion": {
+      "frame": {
+        "h": 223,
+        "w": 172,
+        "x": 628,
+        "y": 2
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 223,
+        "w": 172,
+        "x": 45,
+        "y": 5
+      },
+      "trimmed": true
+    },
+    "rune_stone": {
+      "frame": {
+        "h": 212,
+        "w": 188,
+        "x": 2,
+        "y": 293
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 212,
+        "w": 188,
+        "x": 37,
+        "y": 20
+      },
+      "trimmed": true
+    },
+    "score_digits": {
+      "frame": {
+        "h": 139,
+        "w": 854,
+        "x": 2,
+        "y": 507
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 163,
+        "w": 902
+      },
+      "spriteSourceSize": {
+        "h": 139,
+        "w": 854,
+        "x": 22,
+        "y": 16
+      },
+      "trimmed": true
+    },
+    "smoke_puff": {
+      "frame": {
+        "h": 141,
+        "w": 224,
+        "x": 421,
+        "y": 293
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 256,
+        "w": 256
+      },
+      "spriteSourceSize": {
+        "h": 141,
+        "w": 224,
+        "x": 21,
+        "y": 59
+      },
+      "trimmed": true
+    }
+  },
+  "meta": {
+    "app": "https://github.com/UXCentury/open-sprite-lab",
+    "format": "RGBA8888",
+    "image": "gallery_atlas.png",
+    "scale": "1",
+    "size": {
+      "h": 744,
+      "w": 856
+    },
+    "version": "0.1.0"
+  }
+}

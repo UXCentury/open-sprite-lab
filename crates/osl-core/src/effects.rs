@@ -1,0 +1,441 @@
+//! Layer effects on a float premultiplied RGBA buffer.
+
+use crate::geom::hash01;
+use crate::model::{Color, Effect};
+
+pub struct Buf {
+    pub w: usize,
+    pub h: usize,
+    /// premultiplied RGBA 0..1
+    pub px: Vec<[f32; 4]>,
+}
+
+impl Buf {
+    pub fn from_pixmap(p: &tiny_skia::Pixmap) -> Self {
+        let px = p
+            .data()
+            .chunks_exact(4)
+            .map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, c[3] as f32 / 255.0])
+            .collect();
+        Buf { w: p.width() as usize, h: p.height() as usize, px }
+    }
+
+    pub fn write_to(&self, p: &mut tiny_skia::Pixmap) {
+        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        for (d, s) in p.data_mut().chunks_exact_mut(4).zip(&self.px) {
+            let a = s[3].clamp(0.0, 1.0);
+            d[3] = q(a);
+            // keep premultiplied invariant rgb <= a
+            d[0] = q(s[0].min(a));
+            d[1] = q(s[1].min(a));
+            d[2] = q(s[2].min(a));
+        }
+    }
+
+    pub fn alpha(&self) -> Vec<f32> {
+        self.px.iter().map(|p| p[3]).collect()
+    }
+
+    /// Composite a solid color with per-pixel coverage *behind* the existing pixels.
+    fn behind(&mut self, c: Color, cov: &[f32]) {
+        let [r, g, b, a] = c.f32();
+        for (p, k) in self.px.iter_mut().zip(cov) {
+            let k = (k * a).clamp(0.0, 1.0);
+            if k <= 0.0 {
+                continue;
+            }
+            let inv = 1.0 - p[3];
+            p[0] += r * k * inv;
+            p[1] += g * k * inv;
+            p[2] += b * k * inv;
+            p[3] += k * inv;
+        }
+    }
+
+    /// Paint a color on top, clipped to existing alpha (source-atop).
+    fn atop(&mut self, c: Color, cov: &[f32]) {
+        let [r, g, b, a] = c.f32();
+        for (p, k) in self.px.iter_mut().zip(cov) {
+            let k = (k * a).clamp(0.0, 1.0);
+            if k <= 0.0 || p[3] <= 0.0 {
+                continue;
+            }
+            let da = p[3];
+            p[0] = r * k * da + p[0] * (1.0 - k);
+            p[1] = g * k * da + p[1] * (1.0 - k);
+            p[2] = b * k * da + p[2] * (1.0 - k);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- blur
+
+fn box_blur_1d(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, horizontal: bool) {
+    let (n, lines) = if horizontal { (w, h) } else { (h, w) };
+    let idx = |line: usize, i: usize| if horizontal { line * w + i } else { i * w + line };
+    let norm = 1.0 / (2 * r + 1) as f32;
+    for line in 0..lines {
+        let mut acc = 0.0;
+        for k in 0..=r.min(n.saturating_sub(1)) {
+            acc += src[idx(line, k)];
+        }
+        // left padding is zero
+        for i in 0..n {
+            dst[idx(line, i)] = acc * norm;
+            let add = i + r + 1;
+            if add < n {
+                acc += src[idx(line, add)];
+            }
+            if i >= r {
+                acc -= src[idx(line, i - r)];
+            }
+        }
+    }
+}
+
+pub fn blur(ch: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
+    if radius < 0.5 {
+        return ch.to_vec();
+    }
+    // three box passes approximate a gaussian with sigma ≈ radius/2
+    let r = ((radius / 2.0).max(0.5) as usize).max(1);
+    let mut a = ch.to_vec();
+    let mut b = vec![0.0; ch.len()];
+    for _ in 0..3 {
+        box_blur_1d(&a, &mut b, w, h, r, true);
+        box_blur_1d(&b, &mut a, w, h, r, false);
+    }
+    a
+}
+
+// ---------------------------------------------------------------- distance
+
+fn edt_1d(f: &[f64], d: &mut [f64], v: &mut [usize], z: &mut [f64]) {
+    let n = f.len();
+    if n == 0 {
+        return;
+    }
+    let mut k = 0usize;
+    v[0] = 0;
+    z[0] = f64::NEG_INFINITY;
+    z[1] = f64::INFINITY;
+    for q in 1..n {
+        let qf = q as f64;
+        let mut s;
+        loop {
+            let p = v[k] as f64;
+            s = ((f[q] + qf * qf) - (f[v[k]] + p * p)) / (2.0 * qf - 2.0 * p);
+            if s <= z[k] {
+                k -= 1;
+            } else {
+                break;
+            }
+        }
+        k += 1;
+        v[k] = q;
+        z[k] = s;
+        z[k + 1] = f64::INFINITY;
+    }
+    k = 0;
+    for q in 0..n {
+        while z[k + 1] < q as f64 {
+            k += 1;
+        }
+        let p = v[k] as f64;
+        d[q] = (q as f64 - p).powi(2) + f[v[k]];
+    }
+}
+
+/// Euclidean distance from each pixel to the nearest pixel where `inside` is true.
+pub fn distance_to(inside: &[bool], w: usize, h: usize) -> Vec<f32> {
+    const INF: f64 = 1e20;
+    let mut g: Vec<f64> = inside.iter().map(|&b| if b { 0.0 } else { INF }).collect();
+    let m = w.max(h);
+    let (mut f, mut d, mut v, mut z) = (vec![0.0f64; m], vec![0.0f64; m], vec![0usize; m], vec![0.0f64; m + 1]);
+    for x in 0..w {
+        for y in 0..h {
+            f[y] = g[y * w + x];
+        }
+        edt_1d(&f[..h], &mut d[..h], &mut v[..h], &mut z[..h + 1]);
+        for y in 0..h {
+            g[y * w + x] = d[y];
+        }
+    }
+    let mut out = vec![0.0f32; w * h];
+    for y in 0..h {
+        f[..w].copy_from_slice(&g[y * w..y * w + w]);
+        edt_1d(&f[..w], &mut d[..w], &mut v[..w], &mut z[..w + 1]);
+        for x in 0..w {
+            out[y * w + x] = d[x].sqrt() as f32;
+        }
+    }
+    out
+}
+
+fn dilate(alpha: &[f32], w: usize, h: usize, width: f32) -> Vec<f32> {
+    let inside: Vec<bool> = alpha.iter().map(|&a| a >= 0.5).collect();
+    if !inside.iter().any(|&b| b) {
+        return vec![0.0; alpha.len()];
+    }
+    let d = distance_to(&inside, w, h);
+    d.iter().zip(alpha).map(|(d, a)| (width + 0.5 - d).clamp(0.0, 1.0).max(*a)).collect()
+}
+
+// ---------------------------------------------------------------- lighting
+
+/// Slope toward the light from a blurred alpha height field, -1..1.
+fn facing(alpha: &[f32], w: usize, h: usize, size: f32, angle_deg: f32) -> Vec<f32> {
+    let hgt = blur(alpha, w, h, size.max(1.0));
+    let a = angle_deg.to_radians();
+    let (lx, ly) = (a.cos(), -a.sin());
+    let gain = size.max(1.0) * 1.6;
+    let mut out = vec![0.0; alpha.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let at = |xx: isize, yy: isize| -> f32 {
+                let xx = xx.clamp(0, w as isize - 1) as usize;
+                let yy = yy.clamp(0, h as isize - 1) as usize;
+                hgt[yy * w + xx]
+            };
+            let gx = (at(x as isize + 1, y as isize) - at(x as isize - 1, y as isize)) * 0.5;
+            let gy = (at(x as isize, y as isize + 1) - at(x as isize, y as isize - 1)) * 0.5;
+            // the slope rising away from the light faces it
+            out[y * w + x] = (-(gx * lx + gy * ly) * gain).clamp(-1.0, 1.0);
+        }
+    }
+    out
+}
+
+fn value_noise2(x: f32, y: f32, seed: u32) -> f32 {
+    let (xi, yi) = (x.floor(), y.floor());
+    let (fx, fy) = (x - xi, y - yi);
+    let (xi, yi) = (xi as i32, yi as i32);
+    let h = |i: i32, j: i32| hash01((i as u32).wrapping_mul(73856093) ^ (j as u32).wrapping_mul(19349663) ^ seed.wrapping_mul(83492791));
+    let s = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (sx, sy) = (s(fx), s(fy));
+    let a = h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * sx;
+    let b = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * sx;
+    (a + (b - a) * sy) * 2.0 - 1.0
+}
+
+fn rgb_to_hsv(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let d = max - min;
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * (((g - b) / d).rem_euclid(6.0))
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let s = if max == 0.0 { 0.0 } else { d / max };
+    (h, s, max)
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
+    let c = v * s;
+    let hp = h.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = v - c;
+    (r + m, g + m, b + m)
+}
+
+pub fn blend_channel(mode: &str, b: f32, t: f32) -> f32 {
+    match mode {
+        "multiply" => b * t,
+        "screen" => 1.0 - (1.0 - b) * (1.0 - t),
+        "add" => (b + t).min(1.0),
+        "overlay" => {
+            if b < 0.5 {
+                2.0 * b * t
+            } else {
+                1.0 - 2.0 * (1.0 - b) * (1.0 - t)
+            }
+        }
+        "soft_light" => (1.0 - 2.0 * t) * b * b + 2.0 * t * b,
+        _ => t,
+    }
+}
+
+/// Apply one effect. `scale` converts sprite pixels to buffer pixels.
+/// `overlay` must be provided for ColorOverlay (the paint rendered to a buffer).
+pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
+    let (w, h) = (buf.w, buf.h);
+    match fx {
+        Effect::Outline { color, width } => {
+            let a = buf.alpha();
+            let d = dilate(&a, w, h, width * scale);
+            buf.behind(*color, &d);
+        }
+        Effect::Glow { color, radius, strength } => {
+            let a = buf.alpha();
+            let g: Vec<f32> = blur(&a, w, h, radius * scale).iter().map(|v| (v * strength * 2.0).min(1.0)).collect();
+            buf.behind(*color, &g);
+        }
+        Effect::InnerGlow { color, radius, strength } => {
+            let inv: Vec<f32> = buf.px.iter().map(|p| 1.0 - p[3]).collect();
+            let b = blur(&inv, w, h, radius * scale);
+            let cov: Vec<f32> = b.iter().map(|v| (v * strength * 2.0).min(1.0)).collect();
+            buf.atop(*color, &cov);
+        }
+        Effect::DropShadow { color, dx, dy, blur: r } => {
+            let a = buf.alpha();
+            let (ox, oy) = ((dx * scale).round() as isize, (dy * scale).round() as isize);
+            let mut s = vec![0.0; a.len()];
+            for y in 0..h as isize {
+                for x in 0..w as isize {
+                    let (sx, sy) = (x - ox, y - oy);
+                    if sx >= 0 && sy >= 0 && (sx as usize) < w && (sy as usize) < h {
+                        s[y as usize * w + x as usize] = a[sy as usize * w + sx as usize];
+                    }
+                }
+            }
+            let s = blur(&s, w, h, r * scale);
+            buf.behind(*color, &s);
+        }
+        Effect::Bevel { size, angle, strength, highlight, shadow } => {
+            let a = buf.alpha();
+            let f = facing(&a, w, h, size * scale, *angle);
+            let hl: Vec<f32> = f.iter().map(|v| (v * strength).max(0.0).min(1.0)).collect();
+            let sh: Vec<f32> = f.iter().map(|v| (-v * strength).max(0.0).min(1.0)).collect();
+            buf.atop(*highlight, &hl);
+            buf.atop(*shadow, &sh);
+        }
+        Effect::ColorOverlay { mode, opacity, .. } => {
+            let Some(ov) = overlay else { return };
+            for (p, o) in buf.px.iter_mut().zip(&ov.px) {
+                if p[3] <= 0.0 || o[3] <= 0.0 {
+                    continue;
+                }
+                let ta = (o[3] * opacity).clamp(0.0, 1.0);
+                for c in 0..3 {
+                    let base = p[c] / p[3];
+                    let top = o[c] / o[3];
+                    let v = blend_channel(mode, base, top);
+                    p[c] = (base * (1.0 - ta) + v * ta) * p[3];
+                }
+            }
+        }
+        Effect::Noise { amount, scale: fs, seed } => {
+            let f = (fs * scale).max(0.5);
+            for y in 0..h {
+                for x in 0..w {
+                    let p = &mut buf.px[y * w + x];
+                    if p[3] <= 0.0 {
+                        continue;
+                    }
+                    let n = value_noise2(x as f32 / f, y as f32 / f, *seed) * 0.6
+                        + value_noise2(x as f32 / (f * 6.0), y as f32 / (f * 6.0), seed ^ 0x77) * 0.4;
+                    let k = 1.0 + n * amount;
+                    for c in 0..3 {
+                        p[c] = (p[c] * k).min(p[3]).max(0.0);
+                    }
+                }
+            }
+        }
+        Effect::Hatch { color, spacing, angle, coverage } => {
+            let a = buf.alpha();
+            let inside: Vec<bool> = a.iter().map(|&v| v >= 0.5).collect();
+            let n = inside.iter().filter(|b| **b).count();
+            if n == 0 {
+                return;
+            }
+            let big = ((n as f32).sqrt() * 0.35).max(4.0);
+            let f = facing(&a, w, h, big, *angle);
+            let sp = (spacing * scale).max(2.0);
+            let ha = (angle + 45.0).to_radians();
+            let (c, s) = (ha.cos(), ha.sin());
+            let thr = 1.0 - coverage.clamp(0.0, 1.0) * 1.6;
+            let mut cov = vec![0.0; a.len()];
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    let shade = -f[i] * 2.0;
+                    if shade < thr {
+                        continue;
+                    }
+                    let u = x as f32 * c + y as f32 * s;
+                    let v = -(x as f32) * s + y as f32 * c;
+                    // wobbly pen lines
+                    let u = u + value_noise2(v / (sp * 4.0), u / (sp * 9.0), 7) * sp * 0.35;
+                    let t = (u / sp).rem_euclid(1.0);
+                    let line = (1.0 - ((t - 0.5).abs() * 2.0 - 0.0) * 2.2).clamp(0.0, 1.0);
+                    let fade = ((shade - thr) * 3.0).clamp(0.0, 1.0);
+                    cov[i] = line * fade;
+                }
+            }
+            buf.atop(*color, &cov);
+        }
+        Effect::ColorAdjust { hue, saturation, brightness, contrast } => {
+            for p in buf.px.iter_mut() {
+                if p[3] <= 0.0 {
+                    continue;
+                }
+                let a = p[3];
+                let (h0, s0, v0) = rgb_to_hsv(p[0] / a, p[1] / a, p[2] / a);
+                let (r, g, b) = hsv_to_rgb(h0 + hue, (s0 * saturation).clamp(0.0, 1.0), v0);
+                let adj = |v: f32| (((v - 0.5) * contrast + 0.5) + brightness).clamp(0.0, 1.0) * a;
+                p[0] = adj(r);
+                p[1] = adj(g);
+                p[2] = adj(b);
+            }
+        }
+        Effect::Blur { radius } => {
+            for c in 0..4 {
+                let ch: Vec<f32> = buf.px.iter().map(|p| p[c]).collect();
+                let b = blur(&ch, w, h, radius * scale);
+                for (p, v) in buf.px.iter_mut().zip(b) {
+                    p[c] = v;
+                }
+            }
+        }
+        Effect::Pixelate { size, colors } => {
+            let s = ((size * scale).round() as usize).max(1);
+            let levels = *colors;
+            for by in (0..h).step_by(s) {
+                for bx in (0..w).step_by(s) {
+                    let mut acc = [0.0f32; 4];
+                    let mut n = 0.0;
+                    for y in by..(by + s).min(h) {
+                        for x in bx..(bx + s).min(w) {
+                            let p = buf.px[y * w + x];
+                            for c in 0..4 {
+                                acc[c] += p[c];
+                            }
+                            n += 1.0;
+                        }
+                    }
+                    let a = acc[3] / n;
+                    let mut out = [0.0; 4];
+                    if a >= 0.5 {
+                        for c in 0..3 {
+                            let mut v = acc[c] / acc[3];
+                            if levels >= 2 {
+                                let l = (levels - 1) as f32;
+                                v = (v * l).round() / l;
+                            }
+                            out[c] = v;
+                        }
+                        out[3] = 1.0;
+                    }
+                    for y in by..(by + s).min(h) {
+                        for x in bx..(bx + s).min(w) {
+                            buf.px[y * w + x] = out;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

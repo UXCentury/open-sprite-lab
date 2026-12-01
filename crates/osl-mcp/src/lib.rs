@@ -1,0 +1,488 @@
+//! OpenSpriteLab MCP server (JSON-RPC 2.0 over stdio).
+//!
+//! Every edit an agent makes goes through the same [`osl_core::ops`] API as the
+//! editor, and is written to the live project file so the editor shows it live.
+
+use base64::Engine;
+use osl_core::ops::{History, Track};
+use osl_core::*;
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+pub const GUIDE: &str = include_str!("guide.md");
+
+pub struct Server {
+    pub project: Project,
+    pub history: History,
+    pub path: Option<PathBuf>,
+    last_mtime: Option<SystemTime>,
+}
+
+fn mtime(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).ok()?.modified().ok()
+}
+
+type R<T> = Result<T, String>;
+
+enum Out {
+    Text(String),
+    Json(Value),
+    Image { png: Vec<u8>, note: String },
+}
+
+impl Server {
+    pub fn new(path: Option<PathBuf>) -> Self {
+        let mut s = Server { project: Project::new("Untitled"), history: History::default(), path, last_mtime: None };
+        if let Some(p) = s.path.clone() {
+            if p.exists() {
+                if let Ok(pr) = osl_core::load(&p) {
+                    s.project = pr;
+                    s.last_mtime = mtime(&p);
+                }
+            } else {
+                let _ = s.persist();
+            }
+        }
+        s
+    }
+
+    fn persist(&mut self) -> R<()> {
+        if let Some(p) = &self.path {
+            osl_core::save(&self.project, p)?;
+            self.last_mtime = mtime(p);
+        }
+        Ok(())
+    }
+
+    /// Pick up edits made in the editor since our last write.
+    fn sync_from_disk(&mut self) {
+        let Some(p) = self.path.clone() else { return };
+        let m = mtime(&p);
+        if m.is_some() && m != self.last_mtime {
+            if let Ok(pr) = osl_core::load(&p) {
+                if pr != self.project {
+                    self.history.checkpoint(&self.project);
+                    self.project = pr;
+                }
+                self.last_mtime = m;
+            }
+        }
+    }
+
+    pub fn tools() -> Value {
+        let shape_desc = "Shape object with a \"type\": rect{w,h,radius?,chamfer?} | ellipse{rx,ry} | polygon{sides,radius,inner_radius?} | path{points:[[x,y]],closed?,smooth?} | stroke{points:[[x,y,pressure]],width,taper_start?,taper_end?} | bone{length,thickness,knob?} | chain{points,link_length,link_width,thickness,smooth?} | slash{length,width,count?,spacing?,curve?} | frame{w,h,thickness,chamfer?,ornaments?} | gem{radius,sides?,irregularity?,aspect?,seed?} | cloud{w,h,lumps?,seed?} | sparks{count,rx,ry,size,kind?:diamond|dot|shard,seed?} | text{text,size,weight?,spacing?} | image{path,w,h}. Coordinates are local to the item's transform (shapes are centered on 0,0).";
+        let style_desc = "Style: {fill: \"#rrggbb[aa]\" | {linear:{from:[x,y],to:[x,y],stops:[[0,\"#c\"],[1,\"#c\"]]}} | {radial:{center:[x,y],radius,stops}} | null, stroke: {color,width} | null (outside ink outline), wobble: px of hand-drawn jitter (0 = clean, 1-3 = hand-inked), seed, opacity, details: bool (generator shading)}. Omit style to get the shape's art-directed default look.";
+        let effect_desc = "Effect objects with \"type\": outline{color,width} | glow{color,radius,strength?} | inner_glow{color,radius,strength?} | drop_shadow{color,dx,dy,blur?} | bevel{size,angle?=120,strength?,highlight?,shadow?} | color_overlay{paint,mode?:normal|multiply|screen|overlay|add|soft_light,opacity?} (paint in sprite coords) | noise{amount,scale?,seed?} | hatch{color?,spacing?,angle?,coverage?} | color_adjust{hue?,saturation?,brightness?,contrast?} | blur{radius} | pixelate{size,colors?}. Applied in order.";
+        let transform = json!({"type":"object","description":"{x,y,rotation (deg, clockwise),scale_x,scale_y}. You can also pass x, y, rotation, scale at the top level.","properties":{"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale_x":{"type":"number"},"scale_y":{"type":"number"}}});
+        json!([
+            {"name":"get_guide","description":"Read this first: how OpenSpriteLab works, every shape/effect/recipe, and a good workflow for drawing game sprites.","inputSchema":{"type":"object","properties":{}}},
+            {"name":"new_project","description":"Start a fresh project (replaces the open one; undo restores it).","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"path":{"type":"string","description":"Optional .osl path to save to (default: the live file the editor watches)"}}}},
+            {"name":"open_project","description":"Open a .osl project file.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}},
+            {"name":"save_project","description":"Save the project (to `path`, or its current file). Later edits auto-save there.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}}}},
+            {"name":"get_project","description":"Compact tree: sprites → layers (with effect names) → items (id, type, position).","inputSchema":{"type":"object","properties":{}}},
+            {"name":"get_node","description":"Full JSON of a sprite, layer or item, including every parameter you can patch.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
+            {"name":"add_sprite","description":"Add a sprite canvas (one game asset / one animation frame). Transparent by default.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"background":{"type":"string","description":"Hex color; omit for transparent"},"pivot":{"type":"array","items":{"type":"number"},"description":"[x,y] px, exported to the atlas"},"tags":{"type":"array","items":{"type":"string"}}},"required":["name","width","height"]}},
+            {"name":"add_layer","description":format!("Add a layer on top of a sprite. {effect_desc}"),"inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"name":{"type":"string"},"blend":{"type":"string","enum":["normal","multiply","screen","overlay","add","darken","lighten","color_dodge"]},"opacity":{"type":"number"},"effects":{"type":"array","items":{"type":"object"}}},"required":["sprite"]}},
+            {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc}"),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
+            {"name":"add_shapes","description":"Batch version of add_shape: `items` is an array of {name?, shape, style?, transform? | x,y,rotation,scale}. Returns the new ids in order.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}},"required":["target","items"]}},
+            {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
+            {"name":"update_node","description":"Change any parameter of a sprite, layer or item with a JSON merge patch, e.g. {\"transform\":{\"rotation\":30}}, {\"shape\":{\"count\":4}}, {\"style\":{\"fill\":\"#ff0\",\"wobble\":2}}, {\"opacity\":0.5,\"blend\":\"add\"}. null clears an optional value (\"stroke\": null). Arrays replace.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"patch":{"type":"object"}},"required":["id","patch"]}},
+            {"name":"set_effects","description":format!("Replace a layer's effect stack. {effect_desc}"),"inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"effects":{"type":"array","items":{"type":"object"}}},"required":["layer","effects"]}},
+            {"name":"delete_node","description":"Delete a sprite, layer or item.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
+            {"name":"reorder_node","description":"Move a node among its siblings (index 0 = bottom). Items can move to another layer with `parent`.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"index":{"type":"integer"},"parent":{"type":"string"}},"required":["id"]}},
+            {"name":"duplicate_node","description":"Duplicate a sprite, layer or item (items offset by dx, dy).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"dx":{"type":"number"},"dy":{"type":"number"}},"required":["id"]}},
+            {"name":"apply_recipe","description":format!("Build a complete sprite in one call, from ordinary editable layers/shapes/effects. Recipes: {}. Creates a new sprite unless `sprite` is given.", osl_core::recipes::RECIPES.iter().map(|r| format!("{} ({}; params: {})", r.name, r.about, r.params)).collect::<Vec<_>>().join("; ")),"inputSchema":{"type":"object","properties":{"recipe":{"type":"string","enum": osl_core::recipes::RECIPES.iter().map(|r| r.name).collect::<Vec<_>>()},"sprite":{"type":"string"},"params":{"type":"object"}},"required":["recipe"]}},
+            {"name":"make_frames","description":"Turn a sprite into an animation: `count` copies named <name>_01.. . boil=true redraws the hand-drawn lines each frame (lively line boil). tracks animate any numeric field of nodes inside the sprite: [{node:\"item_3\", field:\"transform.rotation\", from:0, to:90}, {node:\"layer_2\", field:\"opacity\", from:1, to:0}]. ease: linear|in|out|in_out|back_out. The atlas groups frames into animations.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"count":{"type":"integer"},"boil":{"type":"boolean"},"tracks":{"type":"array","items":{"type":"object"}},"ease":{"type":"string"}},"required":["sprite","count"]}},
+            {"name":"render","description":"Render a sprite and look at it (PNG, transparency shown as a checkerboard). Always check your work with this.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"scale":{"type":"number","description":"default fits ~512px"},"checker":{"type":"boolean"}},"required":["sprite"]}},
+            {"name":"render_sheet","description":"Render several sprites (default: all) side by side, to review a set or an animation.","inputSchema":{"type":"object","properties":{"sprites":{"type":"array","items":{"type":"string"}},"cell":{"type":"integer","description":"cell size px, default 160"}}}},
+            {"name":"export_png","description":"Export a sprite as a transparent PNG.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"path":{"type":"string"},"scale":{"type":"number"}},"required":["sprite","path"]}},
+            {"name":"export_atlas","description":"Pack sprites into a texture atlas PNG + TexturePacker-style JSON (Phaser, PixiJS, Godot, Unity importers; frames named <anim>_NN become `animations`).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"PNG path; the .json is written next to it"},"sprites":{"type":"array","items":{"type":"string"}},"scale":{"type":"number"},"padding":{"type":"integer"},"trim":{"type":"boolean"},"power_of_two":{"type":"boolean"},"extrude":{"type":"integer"}},"required":["path"]}},
+            {"name":"import_image","description":"Place a PNG (reference, texture, or art from another tool) as an item.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"path":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["target","path"]}},
+            {"name":"undo","description":"Undo the last change.","inputSchema":{"type":"object","properties":{}}},
+            {"name":"redo","description":"Redo.","inputSchema":{"type":"object","properties":{}}}
+        ])
+    }
+
+    fn mutating(name: &str) -> bool {
+        !matches!(name, "get_guide" | "get_project" | "get_node" | "render" | "render_sheet" | "export_png" | "export_atlas" | "save_project" | "open_project" | "undo" | "redo")
+    }
+
+    fn call(&mut self, name: &str, a: &Value) -> R<Out> {
+        self.sync_from_disk();
+        if Self::mutating(name) {
+            self.history.checkpoint(&self.project);
+        }
+        let out = self.dispatch(name, a);
+        if out.is_err() && Self::mutating(name) {
+            // roll back partial edits
+            self.history.undo(&mut self.project);
+        } else if Self::mutating(name) || matches!(name, "undo" | "redo" | "open_project") {
+            self.persist()?;
+        }
+        out
+    }
+
+    fn dispatch(&mut self, name: &str, a: &Value) -> R<Out> {
+        let p = &mut self.project;
+        let st = |k: &str| a.get(k).and_then(|v| v.as_str());
+        let req = |k: &str| a.get(k).and_then(|v| v.as_str()).ok_or_else(|| format!("missing '{k}'"));
+        let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
+        match name {
+            "get_guide" => Ok(Out::Text(GUIDE.to_string())),
+            "new_project" => {
+                *p = Project::new(st("name").unwrap_or("Untitled"));
+                if let Some(path) = st("path") {
+                    self.path = Some(PathBuf::from(path));
+                }
+                Ok(Out::Text(format!("New project. Saving to {}", self.path.as_ref().map(|p| p.display().to_string()).unwrap_or("(memory)".into()))))
+            }
+            "open_project" => {
+                let path = PathBuf::from(req("path")?);
+                let pr = osl_core::load(&path)?;
+                self.history.checkpoint(&self.project);
+                self.project = pr;
+                self.path = Some(path);
+                Ok(Out::Json(self.project.summary()))
+            }
+            "save_project" => {
+                if let Some(path) = st("path") {
+                    self.path = Some(PathBuf::from(path));
+                }
+                self.persist()?;
+                Ok(Out::Text(format!("Saved {}", self.path.as_ref().map(|p| p.display().to_string()).unwrap_or_default())))
+            }
+            "get_project" => Ok(Out::Json(p.summary())),
+            "get_node" => Ok(Out::Json(p.node_json(req("id")?)?)),
+            "add_sprite" => {
+                let id = p.add_sprite(st("name").unwrap_or(""), num("width").unwrap_or(256.0) as u32, num("height").unwrap_or(256.0) as u32);
+                let mut patch = json!({});
+                for k in ["background", "pivot", "tags"] {
+                    if let Some(v) = a.get(k) {
+                        patch[k] = v.clone();
+                    }
+                }
+                p.patch(&id, &patch)?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "add_layer" => {
+                let id = p.add_layer(req("sprite")?, st("name").unwrap_or(""))?;
+                let mut patch = json!({});
+                for k in ["blend", "opacity", "effects"] {
+                    if let Some(v) = a.get(k) {
+                        patch[k] = v.clone();
+                    }
+                }
+                p.patch(&id, &patch)?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "add_shape" => {
+                let id = add_one(p, req("target")?, a)?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "add_shapes" => {
+                let target = req("target")?;
+                let items = a.get("items").and_then(|v| v.as_array()).ok_or("missing 'items'")?;
+                let mut ids = vec![];
+                for (i, it) in items.iter().enumerate() {
+                    ids.push(add_one(p, target, it).map_err(|e| format!("items[{i}]: {e}"))?);
+                }
+                Ok(Out::Json(json!({"ids": ids})))
+            }
+            "draw_stroke" => {
+                let pts: Vec<[f32; 3]> = a.get("points").and_then(|v| v.as_array()).ok_or("missing 'points'")?
+                    .iter()
+                    .map(|q| {
+                        let q = q.as_array().cloned().unwrap_or_default();
+                        let g = |i: usize, d: f64| q.get(i).and_then(|v| v.as_f64()).unwrap_or(d) as f32;
+                        [g(0, 0.0), g(1, 0.0), g(2, 1.0)]
+                    })
+                    .collect();
+                if pts.is_empty() {
+                    return Err("points is empty".into());
+                }
+                let shape = Shape::Stroke {
+                    points: pts,
+                    width: num("width").unwrap_or(6.0),
+                    taper_start: num("taper_start").unwrap_or(0.25),
+                    taper_end: num("taper_end").unwrap_or(0.35),
+                    smooth: true,
+                };
+                let mut style = Style::filled(st("color").unwrap_or("#1b1b22"));
+                style.wobble = num("wobble").unwrap_or(0.0);
+                if let Some(o) = a.get("outline") {
+                    style.stroke = Some(serde_json::from_value(o.clone()).map_err(|e| format!("outline: {e}"))?);
+                }
+                let id = p.add_item(req("target")?, st("name").unwrap_or("stroke"), shape, Some(style), Transform::default())?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "update_node" => {
+                let id = req("id")?;
+                p.patch(id, a.get("patch").ok_or("missing 'patch'")?)?;
+                Ok(Out::Json(p.node_json(id)?))
+            }
+            "set_effects" => {
+                let id = req("layer")?;
+                let fx = a.get("effects").cloned().unwrap_or(json!([]));
+                p.patch(id, &json!({"effects": fx}))?;
+                Ok(Out::Text("ok".into()))
+            }
+            "delete_node" => {
+                p.delete(req("id")?)?;
+                Ok(Out::Text("deleted".into()))
+            }
+            "reorder_node" => {
+                p.reorder(req("id")?, a.get("index").and_then(|v| v.as_u64()).map(|v| v as usize), st("parent"))?;
+                Ok(Out::Text("ok".into()))
+            }
+            "duplicate_node" => {
+                let (id, _) = p.duplicate(req("id")?, [num("dx").unwrap_or(0.0), num("dy").unwrap_or(0.0)])?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "apply_recipe" => {
+                let params = a.get("params").cloned().unwrap_or(json!({}));
+                let sid = osl_core::recipes::run(p, req("recipe")?, st("sprite"), &params)?;
+                let s = p.sprite(&sid)?;
+                let png = render::render_preview_png(s, fit_scale(s, 512.0), true)?;
+                Ok(Out::Image { png, note: serde_json::to_string(&json!({"sprite": sid, "tree": sprite_tree(s)})).unwrap() })
+            }
+            "make_frames" => {
+                let tracks: Vec<Track> = match a.get("tracks") {
+                    Some(t) => serde_json::from_value(t.clone()).map_err(|e| format!("tracks: {e}"))?,
+                    None => vec![],
+                };
+                let ids = p.make_frames(req("sprite")?, num("count").unwrap_or(6.0) as u32, a.get("boil").and_then(|v| v.as_bool()).unwrap_or(false), &tracks, st("ease").unwrap_or("linear"))?;
+                let png = sheet(p, &ids, 128)?;
+                Ok(Out::Image { png, note: serde_json::to_string(&json!({"frames": ids})).unwrap() })
+            }
+            "render" => {
+                let s = p.sprite(req("sprite")?)?;
+                let scale = num("scale").unwrap_or_else(|| fit_scale(s, 512.0));
+                let png = render::render_preview_png(s, scale, a.get("checker").and_then(|v| v.as_bool()).unwrap_or(true))?;
+                Ok(Out::Image { png, note: format!("{} ({}x{} px, shown at {:.2}x)", s.name, s.width, s.height, scale) })
+            }
+            "render_sheet" => {
+                let ids: Vec<String> = match a.get("sprites").and_then(|v| v.as_array()) {
+                    Some(v) => v.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+                    None => p.sprites.iter().map(|s| s.id.clone()).collect(),
+                };
+                let png = sheet(p, &ids, num("cell").unwrap_or(160.0) as u32)?;
+                Ok(Out::Image { png, note: format!("{} sprites", ids.len()) })
+            }
+            "export_png" => {
+                let s = p.sprite(req("sprite")?)?;
+                let path = req("path")?;
+                let png = render::render_sprite_png(s, num("scale").unwrap_or(1.0))?;
+                write_file(path, &png)?;
+                Ok(Out::Text(format!("wrote {path}")))
+            }
+            "export_atlas" => {
+                let path = PathBuf::from(req("path")?);
+                let ids: Option<Vec<String>> = a.get("sprites").and_then(|v| v.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+                let mut o = osl_core::atlas::AtlasOptions::default();
+                if let Some(v) = num("scale") { o.scale = v; }
+                if let Some(v) = num("padding") { o.padding = v as u32; }
+                if let Some(v) = num("extrude") { o.extrude = v as u32; }
+                if let Some(v) = a.get("trim").and_then(|v| v.as_bool()) { o.trim = v; }
+                if let Some(v) = a.get("power_of_two").and_then(|v| v.as_bool()) { o.power_of_two = v; }
+                let img_name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or("atlas.png".into());
+                let at = osl_core::atlas::pack(p, ids.as_deref(), &img_name, &o)?;
+                let png = at.image.encode_png().map_err(|e| e.to_string())?;
+                write_file(&path.to_string_lossy(), &png)?;
+                let jp = path.with_extension("json");
+                write_file(&jp.to_string_lossy(), serde_json::to_string_pretty(&at.json).unwrap().as_bytes())?;
+                Ok(Out::Text(format!("wrote {} ({}x{}) and {}", path.display(), at.image.width(), at.image.height(), jp.display())))
+            }
+            "import_image" => {
+                let path = req("path")?;
+                let img = tiny_skia::Pixmap::load_png(path).map_err(|e| format!("{path}: {e}"))?;
+                let w = num("width").unwrap_or(img.width() as f32);
+                let h = num("height").unwrap_or(img.height() as f32);
+                let abs = std::fs::canonicalize(path).map(|p| p.to_string_lossy().to_string()).unwrap_or(path.to_string());
+                let id = p.add_item(req("target")?, "image", Shape::Image { path: abs, w, h }, None, Transform::at(num("x").unwrap_or(w / 2.0), num("y").unwrap_or(h / 2.0)))?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "undo" => Ok(Out::Text(if self.history.undo(&mut self.project) { "undone" } else { "nothing to undo" }.into())),
+            "redo" => Ok(Out::Text(if self.history.redo(&mut self.project) { "redone" } else { "nothing to redo" }.into())),
+            other => Err(format!("unknown tool '{other}'")),
+        }
+    }
+
+    /// Handle one JSON-RPC message; returns the response (None for notifications).
+    pub fn handle(&mut self, msg: &Value) -> Option<Value> {
+        let id = msg.get("id").cloned();
+        let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let params = msg.get("params").cloned().unwrap_or(json!({}));
+        let result: Result<Value, (i64, String)> = match method {
+            "initialize" => {
+                let pv = params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or("2025-06-18");
+                Ok(json!({
+                    "protocolVersion": pv,
+                    "capabilities": {"tools": {"listChanged": false}, "resources": {}},
+                    "serverInfo": {"name": "openspritelab", "title": "OpenSpriteLab", "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": "OpenSpriteLab: parametric hand-drawn 2D game sprites. Call get_guide first. Build sprites from shapes/strokes + layer effects (or apply_recipe), check with render, then export_png / export_atlas. The editor shows your edits live."
+                }))
+            }
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": Self::tools()})),
+            "resources/list" => Ok(json!({"resources": [{"uri": "openspritelab://guide", "name": "guide", "title": "OpenSpriteLab guide", "mimeType": "text/markdown"}]})),
+            "resources/read" => Ok(json!({"contents": [{"uri": "openspritelab://guide", "mimeType": "text/markdown", "text": GUIDE}]})),
+            "prompts/list" => Ok(json!({"prompts": []})),
+            "tools/call" => {
+                let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                Ok(match self.call(name, &args) {
+                    Ok(Out::Text(t)) => json!({"content": [{"type": "text", "text": t}]}),
+                    Ok(Out::Json(v)) => json!({"content": [{"type": "text", "text": serde_json::to_string(&clean(v)).unwrap()}]}),
+                    Ok(Out::Image { png, note }) => json!({"content": [
+                        {"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&png), "mimeType": "image/png"},
+                        {"type": "text", "text": note}
+                    ]}),
+                    Err(e) => json!({"content": [{"type": "text", "text": format!("Error: {e}")}], "isError": true}),
+                })
+            }
+            m if m.starts_with("notifications/") => return None,
+            _ => Err((-32601, format!("method not found: {method}"))),
+        };
+        let id = id?;
+        Some(match result {
+            Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
+            Err((code, message)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+        })
+    }
+}
+
+/// Round floats so agents read `1.2`, not `1.2000000476837158` (f32 → JSON noise).
+fn clean(v: Value) -> Value {
+    match v {
+        Value::Number(n) if n.is_f64() => {
+            let f = n.as_f64().unwrap();
+            let r = (f * 1000.0).round() / 1000.0;
+            if r.fract() == 0.0 && r.abs() < 1e15 { json!(r as i64) } else { json!(r) }
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(clean).collect()),
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, clean(v))).collect()),
+        v => v,
+    }
+}
+
+fn write_file(path: &str, bytes: &[u8]) -> R<()> {
+    let p = Path::new(path);
+    if let Some(d) = p.parent() {
+        if !d.as_os_str().is_empty() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::write(p, bytes).map_err(|e| format!("{path}: {e}"))
+}
+
+fn fit_scale(s: &Sprite, target: f32) -> f32 {
+    let m = s.width.max(s.height) as f32;
+    if m <= 0.0 {
+        1.0
+    } else {
+        (target / m).clamp(0.25, 8.0)
+    }
+}
+
+fn sprite_tree(s: &Sprite) -> Value {
+    json!(s.layers.iter().map(|l| json!({"layer": l.id, "name": l.name, "items": l.items.iter().map(|i| json!({"id": i.id, "name": i.name, "type": i.shape.type_name()})).collect::<Vec<_>>()})).collect::<Vec<_>>())
+}
+
+fn add_one(p: &mut Project, target: &str, a: &Value) -> R<String> {
+    let shape: Shape = serde_json::from_value(a.get("shape").cloned().ok_or("missing 'shape'")?).map_err(|e| format!("shape: {e}"))?;
+    let style: Option<Style> = match a.get("style") {
+        Some(v) if !v.is_null() => {
+            // start from the shape's default look, then apply what the agent gave
+            let mut base = serde_json::to_value(shape.default_style()).unwrap();
+            osl_core::ops::merge(&mut base, v);
+            Some(serde_json::from_value(base).map_err(|e| format!("style: {e}"))?)
+        }
+        _ => None,
+    };
+    let mut tv = serde_json::to_value(Transform::default()).unwrap();
+    if let Some(t) = a.get("transform") {
+        osl_core::ops::merge(&mut tv, t);
+    }
+    for k in ["x", "y", "rotation"] {
+        if let Some(v) = a.get(k) {
+            tv[k] = v.clone();
+        }
+    }
+    if let Some(v) = a.get("scale") {
+        tv["scale_x"] = v.clone();
+        tv["scale_y"] = v.clone();
+    }
+    let transform: Transform = serde_json::from_value(tv).map_err(|e| format!("transform: {e}"))?;
+    p.add_item(target, a.get("name").and_then(|v| v.as_str()).unwrap_or(""), shape, style, transform)
+}
+
+/// Contact sheet of sprites, each fitted in a cell, with checkerboard.
+fn sheet(p: &Project, ids: &[String], cell: u32) -> R<Vec<u8>> {
+    use tiny_skia as sk;
+    let cell = cell.clamp(32, 512);
+    let n = ids.len().max(1) as u32;
+    let cols = n.min(((n as f32).sqrt().ceil() as u32).max(1).max(if n <= 8 { n } else { 0 }));
+    let rows = n.div_ceil(cols);
+    let mut pm = sk::Pixmap::new(cols * cell, rows * cell).ok_or("sheet too large")?;
+    for (i, px) in pm.pixels_mut().iter_mut().enumerate() {
+        let x = i as u32 % (cols * cell);
+        let y = i as u32 / (cols * cell);
+        let v = if ((x / 8) + (y / 8)) % 2 == 0 { 236 } else { 214 };
+        *px = sk::PremultipliedColorU8::from_rgba(v, v, v, 255).unwrap();
+    }
+    for (i, id) in ids.iter().enumerate() {
+        let s = p.sprite(id)?;
+        let sc = (cell as f32 - 8.0) / s.width.max(s.height) as f32;
+        let img = render::render_sprite(s, sc);
+        let (cx, cy) = ((i as u32 % cols) * cell, (i as u32 / cols) * cell);
+        let ox = cx as i32 + (cell as i32 - img.width() as i32) / 2;
+        let oy = cy as i32 + (cell as i32 - img.height() as i32) / 2;
+        pm.draw_pixmap(ox, oy, img.as_ref(), &sk::PixmapPaint::default(), sk::Transform::identity(), None);
+    }
+    pm.encode_png().map_err(|e| e.to_string())
+}
+
+/// Run the server on stdin/stdout until EOF.
+pub fn run_stdio(path: Option<PathBuf>) {
+    let mut server = Server::new(path);
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let resp = match serde_json::from_str::<Value>(line) {
+            Ok(Value::Array(batch)) => {
+                let r: Vec<Value> = batch.iter().filter_map(|m| server.handle(m)).collect();
+                (!r.is_empty()).then(|| Value::Array(r))
+            }
+            Ok(msg) => server.handle(&msg),
+            Err(e) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}})),
+        };
+        if let Some(r) = resp {
+            let _ = writeln!(out, "{}", serde_json::to_string(&r).unwrap());
+            let _ = out.flush();
+        }
+    }
+}
+
+pub fn parse_args(args: &[String]) -> Option<PathBuf> {
+    let mut path = Some(osl_core::live_path());
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--file" | "-f" => {
+                path = args.get(i + 1).map(PathBuf::from);
+                i += 1;
+            }
+            "--memory" => path = None,
+            _ => {}
+        }
+        i += 1;
+    }
+    path
+}

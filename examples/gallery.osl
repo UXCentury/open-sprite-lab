@@ -1,0 +1,1215 @@
+{
+  "format": 1,
+  "name": "gallery",
+  "sprites": [
+    {
+      "id": "sprite_1",
+      "name": "bone",
+      "width": 256,
+      "height": 256,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_2",
+          "name": "bone",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_3",
+              "name": "bone",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": -35.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "bone",
+                "length": 200.0,
+                "thickness": 38.0,
+                "knob": null
+              },
+              "style": {
+                "fill": "#e9dcbd",
+                "stroke": {
+                  "color": "#241a12",
+                  "width": 3.0
+                },
+                "wobble": 0.8,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            },
+            {
+              "id": "item_4",
+              "name": "rope1",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": -35.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    -42.0,
+                    -22.8,
+                    0.6
+                  ],
+                  [
+                    -36.0,
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    -30.0,
+                    22.8,
+                    0.6
+                  ]
+                ],
+                "width": 13.200001,
+                "taper_start": 0.2,
+                "taper_end": 0.2,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1d1d24",
+                "stroke": {
+                  "color": "#0c0c10",
+                  "width": 1.0
+                },
+                "wobble": 0.6,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            },
+            {
+              "id": "item_5",
+              "name": "rope2",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": -35.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    -26.0,
+                    -22.8,
+                    0.6
+                  ],
+                  [
+                    -20.0,
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    -14.0,
+                    22.8,
+                    0.6
+                  ]
+                ],
+                "width": 13.200001,
+                "taper_start": 0.2,
+                "taper_end": 0.2,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1d1d24",
+                "stroke": {
+                  "color": "#0c0c10",
+                  "width": 1.0
+                },
+                "wobble": 0.6,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            },
+            {
+              "id": "item_6",
+              "name": "rope3",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": -35.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    18.0,
+                    -22.8,
+                    0.6
+                  ],
+                  [
+                    24.0,
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    30.0,
+                    22.8,
+                    0.6
+                  ]
+                ],
+                "width": 13.200001,
+                "taper_start": 0.2,
+                "taper_end": 0.2,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1d1d24",
+                "stroke": {
+                  "color": "#0c0c10",
+                  "width": 1.0
+                },
+                "wobble": 0.6,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "drop_shadow",
+              "color": "#00000055",
+              "dx": 4.0,
+              "dy": 6.0,
+              "blur": 6.0
+            }
+          ]
+        }
+      ],
+      "tags": []
+    },
+    {
+      "id": "sprite_7",
+      "name": "claw_slash",
+      "width": 384,
+      "height": 384,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_8",
+          "name": "slash",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_9",
+              "name": "slash",
+              "visible": true,
+              "transform": {
+                "x": 192.0,
+                "y": 192.0,
+                "rotation": -30.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "slash",
+                "length": 299.52,
+                "width": 26.880001,
+                "count": 3,
+                "spacing": null,
+                "curve": 0.35
+              },
+              "style": {
+                "fill": "#ff2333",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "glow",
+              "color": "#ff2333",
+              "radius": 19.2,
+              "strength": 1.4
+            },
+            {
+              "type": "glow",
+              "color": "#ff233388",
+              "radius": 46.079998,
+              "strength": 0.8
+            }
+          ]
+        },
+        {
+          "id": "layer_10",
+          "name": "sparks",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_11",
+              "name": "sparks",
+              "visible": true,
+              "transform": {
+                "x": 192.0,
+                "y": 192.0,
+                "rotation": -30.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "sparks",
+                "count": 26,
+                "rx": 161.28,
+                "ry": 115.200005,
+                "size": 13.440001,
+                "seed": 0,
+                "kind": "diamond"
+              },
+              "style": {
+                "fill": "#ff2333",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "glow",
+              "color": "#ff2333",
+              "radius": 7.68,
+              "strength": 1.0
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "vfx"
+      ]
+    },
+    {
+      "id": "sprite_12",
+      "name": "icon_tile",
+      "width": 256,
+      "height": 256,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_13",
+          "name": "background",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_14",
+              "name": "tile",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "rect",
+                "w": 220.16,
+                "h": 220.16,
+                "radius": 0.0,
+                "chamfer": 25.6
+              },
+              "style": {
+                "fill": {
+                  "radial": {
+                    "center": [
+                      -20.48,
+                      -30.72
+                    ],
+                    "radius": 158.72,
+                    "stops": [
+                      [
+                        0.0,
+                        "#6c82b4"
+                      ],
+                      [
+                        0.55,
+                        "#1d3f8c"
+                      ],
+                      [
+                        1.0,
+                        "#0a1631"
+                      ]
+                    ]
+                  }
+                },
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "noise",
+              "amount": 0.22,
+              "scale": 14.0,
+              "seed": 3
+            },
+            {
+              "type": "inner_glow",
+              "color": "#000000aa",
+              "radius": 14.0,
+              "strength": 1.0
+            }
+          ]
+        },
+        {
+          "id": "layer_15",
+          "name": "frame",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_16",
+              "name": "frame",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "frame",
+                "w": 230.4,
+                "h": 230.4,
+                "thickness": 11.52,
+                "chamfer": 30.72,
+                "ornaments": true
+              },
+              "style": {
+                "fill": "#3b4056",
+                "stroke": {
+                  "color": "#0d0e14",
+                  "width": 2.0
+                },
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "bevel",
+              "size": 5.0,
+              "angle": 120.0,
+              "strength": 1.2,
+              "highlight": "#ffffffc8",
+              "shadow": "#000000a0"
+            },
+            {
+              "type": "drop_shadow",
+              "color": "#00000080",
+              "dx": 0.0,
+              "dy": 4.0,
+              "blur": 6.0
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "ui"
+      ]
+    },
+    {
+      "id": "sprite_17",
+      "name": "rune_stone",
+      "width": 256,
+      "height": 256,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_18",
+          "name": "stone",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_19",
+              "name": "gem",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "gem",
+                "radius": 92.16,
+                "sides": 7,
+                "irregularity": 0.3,
+                "aspect": 1.12,
+                "seed": 1
+              },
+              "style": {
+                "fill": "#21b394",
+                "stroke": {
+                  "color": "#082d25",
+                  "width": 2.5
+                },
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "bevel",
+              "size": 6.0,
+              "angle": 120.0,
+              "strength": 0.8,
+              "highlight": "#ffffffc8",
+              "shadow": "#000000a0"
+            },
+            {
+              "type": "drop_shadow",
+              "color": "#00000066",
+              "dx": 3.0,
+              "dy": 6.0,
+              "blur": 5.0
+            }
+          ]
+        },
+        {
+          "id": "layer_20",
+          "name": "rune",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_21",
+              "name": "rune",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 133.12,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "text",
+                "text": "ᚠ",
+                "size": 92.16,
+                "weight": 0.16,
+                "spacing": 0.0
+              },
+              "style": {
+                "fill": "#0a362c",
+                "stroke": null,
+                "wobble": 0.6,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "bevel",
+              "size": 2.0,
+              "angle": 300.0,
+              "strength": 0.9,
+              "highlight": "#ffffff70",
+              "shadow": "#000000a0"
+            }
+          ]
+        }
+      ],
+      "tags": []
+    },
+    {
+      "id": "sprite_22",
+      "name": "score_digits",
+      "width": 902,
+      "height": 163,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_23",
+          "name": "ink",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_24",
+              "name": "ink",
+              "visible": true,
+              "transform": {
+                "x": 451.0,
+                "y": 81.5,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "text",
+                "text": "0123456789",
+                "size": 96.0,
+                "weight": 0.24,
+                "spacing": 0.0
+              },
+              "style": {
+                "fill": "#3a0b55",
+                "stroke": {
+                  "color": "#3a0b55",
+                  "width": 5.7599998
+                },
+                "wobble": 0.96,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "drop_shadow",
+              "color": "#00000070",
+              "dx": 0.0,
+              "dy": 4.8,
+              "blur": 2.8799999
+            }
+          ]
+        },
+        {
+          "id": "layer_25",
+          "name": "face",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_26",
+              "name": "face",
+              "visible": true,
+              "transform": {
+                "x": 451.0,
+                "y": 81.5,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "text",
+                "text": "0123456789",
+                "size": 96.0,
+                "weight": 0.24,
+                "spacing": 0.0
+              },
+              "style": {
+                "fill": "#ffffff",
+                "stroke": null,
+                "wobble": 0.96,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "color_overlay",
+              "paint": {
+                "linear": {
+                  "from": [
+                    0.0,
+                    33.5
+                  ],
+                  "to": [
+                    0.0,
+                    129.5
+                  ],
+                  "stops": [
+                    [
+                      0.0,
+                      "#ff9cf5"
+                    ],
+                    [
+                      0.5,
+                      "#c45cff"
+                    ],
+                    [
+                      1.0,
+                      "#6d1fc4"
+                    ]
+                  ]
+                }
+              },
+              "mode": "normal",
+              "opacity": 1.0
+            },
+            {
+              "type": "bevel",
+              "size": 4.8,
+              "angle": 120.0,
+              "strength": 1.1,
+              "highlight": "#ffffffc8",
+              "shadow": "#000000a0"
+            },
+            {
+              "type": "inner_glow",
+              "color": "#ffffff60",
+              "radius": 2.8799999,
+              "strength": 1.0
+            }
+          ]
+        }
+      ],
+      "tags": [
+        "ui"
+      ]
+    },
+    {
+      "id": "sprite_27",
+      "name": "chain",
+      "width": 256,
+      "height": 256,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_28",
+          "name": "chain",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_29",
+              "name": "chain",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "chain",
+                "points": [
+                  [
+                    -102.4,
+                    -32.0
+                  ],
+                  [
+                    -76.8,
+                    -4.0
+                  ],
+                  [
+                    -51.2,
+                    16.0
+                  ],
+                  [
+                    -25.599998,
+                    28.0
+                  ],
+                  [
+                    0.0,
+                    32.0
+                  ],
+                  [
+                    25.599998,
+                    28.0
+                  ],
+                  [
+                    51.200005,
+                    16.0
+                  ],
+                  [
+                    76.799995,
+                    -4.0
+                  ],
+                  [
+                    102.4,
+                    -32.0
+                  ]
+                ],
+                "link_length": 28.0,
+                "link_width": 17.36,
+                "thickness": 4.76,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#8d99a6",
+                "stroke": {
+                  "color": "#15191e",
+                  "width": 1.6
+                },
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "bevel",
+              "size": 2.0,
+              "angle": 120.0,
+              "strength": 0.9,
+              "highlight": "#ffffffc8",
+              "shadow": "#000000a0"
+            },
+            {
+              "type": "drop_shadow",
+              "color": "#00000060",
+              "dx": 2.0,
+              "dy": 4.0,
+              "blur": 3.0
+            }
+          ]
+        }
+      ],
+      "tags": []
+    },
+    {
+      "id": "sprite_30",
+      "name": "smoke_puff",
+      "width": 256,
+      "height": 256,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_31",
+          "name": "shadow",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_32",
+              "name": "shade",
+              "visible": true,
+              "transform": {
+                "x": 135.68,
+                "y": 143.36,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "cloud",
+                "w": 204.8,
+                "h": 128.0,
+                "lumps": 6,
+                "seed": 2
+              },
+              "style": {
+                "fill": "#b46846",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": false
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "blur",
+              "radius": 3.0
+            }
+          ]
+        },
+        {
+          "id": "layer_33",
+          "name": "puff",
+          "visible": true,
+          "locked": false,
+          "opacity": 0.92,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_34",
+              "name": "puff",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 128.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "cloud",
+                "w": 199.68,
+                "h": 122.88,
+                "lumps": 7,
+                "seed": 1
+              },
+              "style": {
+                "fill": "#f08a5d",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "blur",
+              "radius": 3.0
+            },
+            {
+              "type": "noise",
+              "amount": 0.25,
+              "scale": 3.0,
+              "seed": 0
+            }
+          ]
+        }
+      ],
+      "tags": []
+    },
+    {
+      "id": "sprite_35",
+      "name": "potion",
+      "width": 256,
+      "height": 256,
+      "background": null,
+      "pivot": null,
+      "layers": [
+        {
+          "id": "layer_36",
+          "name": "flask",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_37",
+              "name": "neck",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 55.04,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "rect",
+                "w": 42.24,
+                "h": 53.760002,
+                "radius": 6.144,
+                "chamfer": 0.0
+              },
+              "style": {
+                "fill": "#bfe3f2",
+                "stroke": {
+                  "color": "#1a2230",
+                  "width": 3.0
+                },
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            },
+            {
+              "id": "item_38",
+              "name": "body",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 139.52,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 76.8,
+                "ry": 72.96
+              },
+              "style": {
+                "fill": "#bfe3f2",
+                "stroke": {
+                  "color": "#1a2230",
+                  "width": 3.0
+                },
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "drop_shadow",
+              "color": "#00000055",
+              "dx": 3.0,
+              "dy": 6.0,
+              "blur": 6.0
+            }
+          ]
+        },
+        {
+          "id": "layer_39",
+          "name": "liquid",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_40",
+              "name": "liquid",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 139.52,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "path",
+                "points": [
+                  [
+                    -66.048004,
+                    -3.8400002
+                  ],
+                  [
+                    -23.04,
+                    4.6080003
+                  ],
+                  [
+                    23.04,
+                    -4.6080003
+                  ],
+                  [
+                    66.048004,
+                    3.072
+                  ],
+                  [
+                    53.760002,
+                    42.24
+                  ],
+                  [
+                    0.0,
+                    64.512
+                  ],
+                  [
+                    -53.760002,
+                    42.24
+                  ]
+                ],
+                "closed": true,
+                "smooth": true
+              },
+              "style": {
+                "fill": {
+                  "linear": {
+                    "from": [
+                      0.0,
+                      -7.6800003
+                    ],
+                    "to": [
+                      0.0,
+                      69.12
+                    ],
+                    "stops": [
+                      [
+                        0.0,
+                        "#e8667b"
+                      ],
+                      [
+                        1.0,
+                        "#7b1c2b"
+                      ]
+                    ]
+                  }
+                },
+                "stroke": null,
+                "wobble": 0.6,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "inner_glow",
+              "color": "#430f1899",
+              "radius": 8.0,
+              "strength": 1.0
+            }
+          ]
+        },
+        {
+          "id": "layer_41",
+          "name": "details",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "items": [
+            {
+              "id": "item_42",
+              "name": "cork",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 22.015999,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "rect",
+                "w": 47.616,
+                "h": 27.648003,
+                "radius": 6.144,
+                "chamfer": 0.0
+              },
+              "style": {
+                "fill": "#9a6a3c",
+                "stroke": {
+                  "color": "#2a1a0e",
+                  "width": 2.5
+                },
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            },
+            {
+              "id": "item_43",
+              "name": "glint",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 139.52,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    -47.616,
+                    -7.6800003,
+                    0.6
+                  ],
+                  [
+                    -38.4,
+                    -34.56,
+                    1.0
+                  ],
+                  [
+                    -15.360001,
+                    -53.760002,
+                    0.5
+                  ]
+                ],
+                "width": 10.752001,
+                "taper_start": 0.3,
+                "taper_end": 0.5,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#ffffffd0",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true
+              }
+            }
+          ],
+          "effects": []
+        }
+      ],
+      "tags": []
+    }
+  ],
+  "palette": [
+    "#1b1b22",
+    "#f4efe6",
+    "#e8dcc0",
+    "#8a96a3",
+    "#ff2d3a",
+    "#f08a5d",
+    "#ffd23f",
+    "#2fb59a",
+    "#2a6bff",
+    "#c77dff",
+    "#3a3f52",
+    "#6b3a2a"
+  ],
+  "next_id": 44
+}
