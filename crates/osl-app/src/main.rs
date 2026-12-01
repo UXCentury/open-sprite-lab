@@ -1,4 +1,6 @@
 mod app;
+mod gpu_canvas;
+mod gpu_scene;
 mod inspector;
 
 use std::path::PathBuf;
