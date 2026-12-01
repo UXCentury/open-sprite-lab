@@ -275,3 +275,25 @@ Lessons from tuning:
 | The glints were heavy | Material sparkle: one glint at 2.0×size (was two at 2.4×); the gem stone has 2 sparkles (was 3) |
 
 Outline weight now matches the refs: about 1–1.5 px of warm dark ink at 256 px, heavier on the shadow side.
+
+## Round 8: the crown coin
+
+Before this round the coin had a raised inner disc and a heavy bar under the crown, and the
+crown was flat and blocky. The references show a single face: a raised rim, a slightly
+concave field, a crown stamped in relief, and a thick reeded edge.
+
+| what the reference does | engine change |
+|---|---|
+| **Crown in relief:** bright bevel toward the light, warm dark bevel away from it, a tight dark side wall and a soft shadow into the field | `relief` effect: rounded height field lit by the key light (plus a specular streak), a wall cast a few px away from the light, and a blurred soft shadow beyond it. It is relit by `set_light`, like every other lit effect |
+| **Crown shape:** triangular points with slightly concave flanks meeting in V valleys | `crown` flanks are now two shallow concave curves per valley instead of one U-sweep. The U turned the points into thin spikes |
+| **Reeded edge** that reads at icon size | `cylinder` ridges draw a dark groove plus a light catch line per ridge |
+| Optional beaded border | `beads` shape (a circle of round beads) |
+
+The coin itself uses no new composite shape. It is a cylinder (face plus thick reeded edge),
+then a field ellipse with a radial gold gradient (light upper-left falling to warm orange),
+satin texture, and an inset emboss and inner shadow that make it concave. On top sit a rim
+ring and the crown's body, band and tips, all gold with `relief`.
+
+Lessons from tuning:
+- The crown has to be a slightly different gold from the field (`gold` with a colour); otherwise the relief alone doesn't separate them.
+- The bead ring spread the contrast around the edge, so the critique found no focal point (79 → 82 without it). The reference has no beads either, so they are left off.

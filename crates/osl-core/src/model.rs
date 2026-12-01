@@ -535,6 +535,17 @@ pub enum Shape {
         #[serde(default)]
         start: f32,
     },
+    /// Circle of round beads: the beaded border inside a coin's rim, pearl strings, rivet
+    /// circles. `count` beads `size` across, centered on `radius`.
+    Beads {
+        radius: f32,
+        size: f32,
+        count: u32,
+        #[serde(default = "d_sweep")]
+        sweep: f32,
+        #[serde(default)]
+        start: f32,
+    },
     /// Spiral vortex arms (magic, portals, wind).
     Swirl {
         radius: f32,
@@ -977,6 +988,7 @@ impl Shape {
             Shape::Streak { .. } => "streak",
             Shape::Cylinder { .. } => "cylinder",
             Shape::Flask { .. } => "flask",
+            Shape::Beads { .. } => "beads",
             Shape::Crown { .. } => "crown",
             Shape::Curl { .. } => "curl",
             Shape::Coin { .. } => "coin",
@@ -1062,6 +1074,7 @@ impl Shape {
             Shape::Streak { .. } => Style::filled("#ff60c0"),
             Shape::Cylinder { .. } => Style::filled("#e0a020"),
             Shape::Flask { .. } => Style::filled("#d8f0ff"),
+            Shape::Beads { .. } => Style::filled("#f0b420"),
             Shape::Crown { .. } => Style::filled("#f0b420"),
             Shape::Curl { .. } => Style::filled("#e0a020"),
             Shape::Icon { .. } => Style::inked("#ffd23f", "#2a1606", 2.5),
@@ -1148,6 +1161,36 @@ pub enum Effect {
         /// Push inward instead of outward (engraved / debossed).
         #[serde(default)]
         inset: bool,
+    },
+    /// Stamped relief: a motif raised off a metal field (coin crowns, medal portraits, embossed
+    /// logos). Rounded bevel lit from the light (bright lit bevel, warm dark far bevel, a
+    /// specular streak), plus what a real relief casts onto the field: a tight dark side wall
+    /// and a soft shadow, both on the side away from the light. `set_light` turns all of it.
+    Relief {
+        /// Bevel width in px.
+        size: f32,
+        #[serde(default = "d_one")]
+        depth: f32,
+        #[serde(default = "d_angle")]
+        angle: f32,
+        #[serde(default = "d_elev")]
+        elevation: f32,
+        #[serde(default = "d_relief_hl")]
+        highlight: Color,
+        #[serde(default = "d_relief_sh")]
+        shadow: Color,
+        #[serde(default = "d_relief_spec")]
+        specular: f32,
+        /// Side wall width in px (default 0.45 × size).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<f32>,
+        #[serde(default = "d_relief_wall")]
+        wall: Color,
+        /// Soft shadow blur in px (default 1.2 × size).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blur: Option<f32>,
+        #[serde(default = "d_relief_soft")]
+        soft: Color,
     },
     /// Smooth volumetric lighting of the silhouette, like a painter's rendered base: wraps the
     /// form with shadow → midtone (the painted colors) → light, plus edge occlusion and a specular.
@@ -1547,6 +1590,21 @@ fn d_tex_color() -> Color {
 fn d_chisel() -> String {
     "chisel".into()
 }
+fn d_relief_hl() -> Color {
+    Color([255, 248, 214, 235])
+}
+fn d_relief_sh() -> Color {
+    Color([110, 40, 0, 190])
+}
+fn d_relief_spec() -> f32 {
+    0.8
+}
+fn d_relief_wall() -> Color {
+    Color([84, 30, 0, 225])
+}
+fn d_relief_soft() -> Color {
+    Color([50, 18, 0, 120])
+}
 fn d_elev() -> f32 {
     35.0
 }
@@ -1602,6 +1660,7 @@ impl Effect {
             Effect::DropShadow { .. } => "drop_shadow",
             Effect::Bevel { .. } => "bevel",
             Effect::Emboss { .. } => "emboss",
+            Effect::Relief { .. } => "relief",
             Effect::FormLight { .. } => "form_light",
             Effect::Texture { .. } => "texture",
             Effect::Gemstone { .. } => "gemstone",

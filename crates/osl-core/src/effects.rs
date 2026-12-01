@@ -306,6 +306,25 @@ pub fn height_normals_smooth(alpha: &[f32], w: usize, h: usize, size: f32, profi
     n
 }
 
+/// `a` moved by (dx, dy) px, bilinear.
+fn shifted(a: &[f32], w: usize, h: usize, dx: f32, dy: f32) -> Vec<f32> {
+    let at = |x: isize, y: isize| -> f32 {
+        if x < 0 || y < 0 || x >= w as isize || y >= h as isize { 0.0 } else { a[y as usize * w + x as usize] }
+    };
+    let (fx, fy) = (dx.floor(), dy.floor());
+    let (tx, ty) = (dx - fx, dy - fy);
+    let (ix, iy) = (fx as isize, fy as isize);
+    let mut out = vec![0.0; a.len()];
+    for y in 0..h as isize {
+        for x in 0..w as isize {
+            let (sx, sy) = (x - ix, y - iy);
+            let v = at(sx, sy) * (1.0 - tx) * (1.0 - ty) + at(sx - 1, sy) * tx * (1.0 - ty) + at(sx, sy - 1) * (1.0 - tx) * ty + at(sx - 1, sy - 1) * tx * ty;
+            out[y as usize * w + x as usize] = v;
+        }
+    }
+    out
+}
+
 pub fn light_dir(angle_deg: f32, elev_deg: f32) -> [f32; 3] {
     let (a, e) = (angle_deg.to_radians(), elev_deg.to_radians());
     [a.cos() * e.cos(), -a.sin() * e.cos(), e.sin()]
@@ -417,7 +436,7 @@ pub fn relight(fx: &Effect, light: &crate::model::Light) -> Effect {
         | Effect::Hatch { angle, .. }
         | Effect::RimLight { angle, .. }
         | Effect::OutlineStack { angle, .. } => turn(angle),
-        Effect::Emboss { angle, elevation, .. } | Effect::FormLight { angle, elevation, .. } => {
+        Effect::Emboss { angle, elevation, .. } | Effect::Relief { angle, elevation, .. } | Effect::FormLight { angle, elevation, .. } => {
             turn(angle);
             if let Some(el) = light.elevation {
                 *elevation = el;
@@ -905,6 +924,39 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
             }
             buf.atop(*shadow, &sh);
             buf.atop(*highlight, &hl);
+        }
+        Effect::Relief { size, depth, angle, elevation, highlight, shadow, specular, width, wall, blur: soft_r, soft } => {
+            let a = buf.alpha();
+            let sz = (size * scale).max(0.5);
+            // rounded stamp: smooth bevel, the height field softened so corners stay crisp but
+            // the medial-axis creases don't show
+            let n = height_normals_smooth(&a, w, h, sz, "smooth", *depth, false, (sz * 0.3).max(1.2));
+            let l = light_dir(*angle, *elevation);
+            let hv = { let v = [l[0], l[1], l[2] + 1.0]; let m = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / m, v[1] / m, v[2] / m] };
+            let flat = hv[2].powf(30.0);
+            let mut hl = vec![0.0; a.len()];
+            let mut sh = vec![0.0; a.len()];
+            for i in 0..a.len() {
+                if a[i] <= 0.0 {
+                    continue;
+                }
+                let nn = n[i];
+                let diff = nn[0] * l[0] + nn[1] * l[1] + nn[2] * l[2] - l[2];
+                let spec = (nn[0] * hv[0] + nn[1] * hv[1] + nn[2] * hv[2]).max(0.0).powf(30.0);
+                let s = ((spec - flat) / (1.0 - flat).max(1e-3)).max(0.0) * specular;
+                hl[i] = ((diff * 2.6).clamp(0.0, 1.0) + s).min(1.0) * a[i];
+                sh[i] = (-diff * 2.6).clamp(0.0, 1.0) * a[i];
+            }
+            buf.atop(*shadow, &sh);
+            buf.atop(*highlight, &hl);
+            // cast onto the field, away from the light: a tight side wall, then a soft shadow
+            let away = { let m = (l[0] * l[0] + l[1] * l[1]).sqrt().max(1e-3); [-l[0] / m, -l[1] / m] };
+            let ww = width.unwrap_or(size * 0.45) * scale;
+            let wall_cov = blur(&shifted(&a, w, h, away[0] * ww, away[1] * ww), w, h, (0.6 * scale).max(0.6));
+            buf.behind(*wall, &wall_cov);
+            let sr = soft_r.unwrap_or(size * 1.2) * scale;
+            let soft_cov = blur(&shifted(&a, w, h, away[0] * ww * 1.8, away[1] * ww * 1.8), w, h, sr);
+            buf.behind(*soft, &soft_cov);
         }
         Effect::FormLight { shadow, light, highlight, angle, elevation, size, occlusion, specular, shininess, amount } => {
             let a = buf.alpha();

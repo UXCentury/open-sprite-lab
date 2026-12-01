@@ -398,6 +398,7 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Lightning { length, width, branches, seed: s } => lightning(*length, *width, *branches, s.wrapping_add(seed)),
         Shape::Burst { radius, inner_radius, spikes, seed: s } => burst(*radius, inner_radius.unwrap_or(radius * 0.58), *spikes, s.wrapping_add(seed)),
         Shape::Ring { radius, thickness, sweep, start } => ring(*radius, *thickness, *sweep, *start),
+        Shape::Beads { radius, size, count, sweep, start } => bead_ring(*radius, *size, *sweep, *start, *count),
         Shape::Swirl { radius, width, arms, turns } => swirl(*radius, *width, *arms, *turns),
         Shape::Leaf { length, width, curve, vein } => leaf(*length, *width, *curve, *vein),
         Shape::Svg { d, center, even_odd, scale } => svg_prims(d, *center, *even_odd, *scale),
@@ -802,6 +803,23 @@ fn burst(r: f32, ir: f32, spikes: u32, seed: u32) -> Vec<Prim> {
         inner.push([a.cos() * ri, a.sin() * ri]);
     }
     vec![Prim::fill(vec![oriented(pts, true)]), Prim::detail(vec![oriented(inner, true)], 0.5)]
+}
+
+/// A ring of `n` round beads, `t` across, centered on radius `r` (see `Shape::Beads`).
+fn bead_ring(r: f32, t: f32, sweep: f32, start: f32, n: u32) -> Vec<Prim> {
+    let n = n.min(720) as usize;
+    let full = sweep >= 359.9;
+    let span = sweep.clamp(0.0, 360.0).to_radians();
+    let a0 = start.to_radians();
+    let br = (t * 0.5).max(0.3);
+    let dots: Vec<Vec<P>> = (0..n)
+        .map(|i| {
+            let f = if full { i as f32 / n as f32 } else if n > 1 { i as f32 / (n - 1) as f32 } else { 0.5 };
+            let a = a0 + span * f;
+            oriented(ellipse(r * a.cos(), r * a.sin(), br, br), true)
+        })
+        .collect();
+    vec![Prim::fill(dots)]
 }
 
 fn ring(r: f32, t: f32, sweep: f32, start: f32) -> Vec<Prim> {
@@ -1996,7 +2014,16 @@ fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32, taper: f32, open: bool) -> Ve
                 vec![[rx * a.cos(), yt + ry * a.sin()], [bx * a.cos(), yb + by * a.sin()]]
             })
             .collect();
-        prims.push(Prim::line(lines, (rx * 0.012).max(0.6), false).into_detail(-0.45));
+        // reeding: a dark groove and a light catch line per ridge, so it reads at icon size
+        let lw = (rx * 0.014).max(0.7);
+        let catches: Vec<Vec<P>> = (1..ridges)
+            .map(|i| {
+                let a = PI * (i as f32 + 0.38) / ridges as f32;
+                vec![[rx * a.cos(), yt + ry * a.sin()], [bx * a.cos(), yb + by * a.sin()]]
+            })
+            .collect();
+        prims.push(Prim::line(lines, lw, false).into_detail(-0.6));
+        prims.push(Prim::line(catches, lw * 0.8, false).into_detail(0.0).colored(crate::model::Color([255, 246, 210, 110])));
     }
     if open {
         // the lip: a bright band just under the front rim
@@ -2179,8 +2206,19 @@ fn crown(w: f32, h: f32, points: u32, tip: f32, band: f32, curve: f32, dip: f32,
         pts.extend(quad(bl, [first[0] + (bl[0] - first[0]) * 0.1, lerp(bl, first, 0.55)[1]], first, 14).into_iter().skip(1));
         for i in 0..n.saturating_sub(1) {
             let (a, b) = (peaks[i], peaks[i + 1]);
-            let c = [(a[0] + b[0]) * 0.5, 2.0 * valley - 0.5 * (a[1] + b[1])];
-            pts.extend(quad(a, c, b, 22).into_iter().skip(1));
+            // V-shaped valley with slightly concave flanks: crisp triangular points that read
+            // at 64 px (a U-shaped sweep turns the points into thin spikes)
+            let v = [(a[0] + b[0]) * 0.5, valley];
+            let sag = |p: P, q: P| -> P {
+                let m = lerp(p, q, 0.5);
+                let d = sub(q, p);
+                let nrm = norm([d[1], -d[0]]);
+                // bow toward the inside of the crown (downward)
+                let nrm = if nrm[1] < 0.0 { mul(nrm, -1.0) } else { nrm };
+                add(m, mul(nrm, len(d) * 0.05))
+            };
+            pts.extend(quad(a, sag(a, v), v, 12).into_iter().skip(1));
+            pts.extend(quad(v, sag(v, b), b, 12).into_iter().skip(1));
         }
         let last = peaks[n - 1];
         pts.extend(quad(last, [last[0] + (br[0] - last[0]) * 0.1, lerp(last, br, 0.45)[1]], br, 14).into_iter().skip(1));

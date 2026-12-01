@@ -860,3 +860,38 @@ fn open_cylinder_is_a_cup() {
     assert!(geom::hit(&cup, [0.0, -10.0 + 12.0 + 2.0], 0.0));
     assert_eq!(geom::bounds(&cup).unwrap()[3], geom::bounds(&solid).unwrap()[3]);
 }
+
+#[test]
+fn relief_lights_the_bevel_and_casts_away_from_the_light() {
+    let mut p = Project::new("t");
+    let (sid, _) = one_rect(&mut p, json!([{"type":"relief","size":6,"width":3}]));
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let lum = |c: [u8; 4]| c[0] as u32 + c[1] as u32 + c[2] as u32;
+    // rect spans 22..42; light from the upper left (120°)
+    let (lit, far) = (rgba_at(&pm, 23, 32), rgba_at(&pm, 40, 32));
+    assert!(lum(lit) > lum(far) + 80, "lit bevel {lit:?} vs far bevel {far:?}");
+    let (wall, open) = (rgba_at(&pm, 43, 34), rgba_at(&pm, 20, 30));
+    assert!(wall[3] > 150 && lum(wall) < 250, "dark side wall to the lower right: {wall:?}");
+    assert!(open[3] < 40, "nothing cast toward the light: {open:?}");
+    // the sprite light turns the whole relief around
+    p.patch(&sid, &json!({"light": {"angle": 300}})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert!(rgba_at(&pm, 20, 30)[3] > 150 && rgba_at(&pm, 43, 34)[3] < 40, "relit: wall moves to the upper left");
+    assert!(lum(rgba_at(&pm, 40, 32)) > lum(rgba_at(&pm, 23, 32)) + 80);
+}
+
+#[test]
+fn beads_ring_and_coin_reeding() {
+    let prims = geom::build(&shape_of(json!({"type":"beads","radius":50,"size":6,"count":24})), 0);
+    assert_eq!(prims[0].contours.len(), 24);
+    let b = geom::bounds(&prims).unwrap();
+    assert!((b[2] - 53.0).abs() < 0.6 && (b[0] + 53.0).abs() < 0.6, "{b:?}");
+    assert!(!geom::hit(&prims, [0.0, 0.0], 0.0) && geom::hit(&prims, [50.0, 0.0], 0.0));
+    let arc = geom::build(&shape_of(json!({"type":"beads","radius":50,"size":6,"count":5,"sweep":90})), 0);
+    assert!(geom::hit(&arc, [50.0, 0.0], 0.0) && geom::hit(&arc, [0.0, 50.0], 0.0), "ends land on the sweep");
+    // reeding: dark grooves plus light catch lines
+    let cyl = geom::build(&shape_of(json!({"type":"cylinder","rx":60,"ry":20,"h":20,"ridges":30})), 0);
+    let lines: Vec<&geom::Prim> = cyl.iter().filter(|p| p.line_width.is_some()).collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().any(|p| p.shade < -0.5) && lines.iter().any(|p| p.color.is_some()));
+}
