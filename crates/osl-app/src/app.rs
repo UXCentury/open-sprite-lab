@@ -9,6 +9,9 @@ use std::time::{Duration, Instant, SystemTime};
 /// Layers panel row: id, name, visible, items (id, name, type).
 type LayerRow = (String, String, bool, Vec<(String, String, String)>);
 
+/// A background sprite render: result channel + the (revision, scale) it was started for.
+type RenderJob = (std::sync::mpsc::Receiver<(tiny_skia::Pixmap, f32)>, (u64, u32));
+
 const ACCENT: Color32 = Color32::from_rgb(240, 138, 75);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -129,12 +132,47 @@ pub struct EditorApp {
     drag_mode: Option<DragMode>,
     drag_transform: Option<Transform>,
     last_render: Option<(tiny_skia::Pixmap, f32)>,
+    render_job: Option<RenderJob>,
     tablet_force: Option<f32>,
     playing: Option<(String, f64)>,
     fps: f32,
     stamp: String,
     stamp_icon: String,
     stamp_sides: u32,
+}
+
+/// A top menu-bar entry. egui's own menu button opens a menu when the pointer slides onto it
+/// from an open neighbour and then toggles it shut on the click that follows, so moving to
+/// another menu and clicking it closed the menu. Here a click on a title always opens (or keeps open) its menu;
+/// clicking outside, choosing an item or Escape closes it.
+fn bar_menu(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
+    let resp = ui.button(title);
+    let bar_key = ui.scope_id().with("osl_open_bar_menu");
+    let popup_id = egui::Popup::default_response_id(&resp);
+    let open_in_bar: Option<egui::Id> = ui.data(|d| d.get_temp(bar_key));
+    let neighbour_open = open_in_bar.is_some_and(|o| o != popup_id && egui::Popup::is_id_open(ui.ctx(), o));
+    // The clicked title keeps keyboard focus, and egui spends Escape on dropping that focus
+    // before the popup sees it, so read Escape from the raw events.
+    let escape = ui.input(|i| i.raw.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::Escape, pressed: true, .. })));
+    if escape && egui::Popup::is_id_open(ui.ctx(), popup_id) {
+        egui::Popup::close_id(ui.ctx(), popup_id);
+        resp.surrender_focus();
+    }
+    let open = (resp.clicked() || (resp.hovered() && neighbour_open)).then_some(egui::SetOpenCommand::Bool(true));
+    let shown = egui::Popup::menu(&resp)
+        .open_memory(open)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(content);
+    if shown.is_some() {
+        ui.data_mut(|d| d.insert_temp(bar_key, popup_id));
+    }
+    // A menu opened by hovering counts the click on its own title as a click outside and
+    // closes; reopen it so the click the user meant as "open" keeps it open.
+    if resp.clicked() && !egui::Popup::is_id_open(ui.ctx(), popup_id) {
+        egui::Popup::open_id(ui.ctx(), popup_id);
+        ui.data_mut(|d| d.insert_temp(bar_key, popup_id));
+        ui.ctx().request_repaint();
+    }
 }
 
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
@@ -203,6 +241,7 @@ impl EditorApp {
             drag_mode: None,
             drag_transform: None,
             last_render: None,
+            render_job: None,
             tablet_force: None,
             playing: None,
             fps: 12.0,
@@ -378,7 +417,7 @@ impl EditorApp {
 
     fn menu_bar(&mut self, ui: &mut Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button("File", |ui| {
+            bar_menu(ui, "File", |ui| {
                 if ui.button("New project").clicked() {
                     self.history.checkpoint(&self.project);
                     self.project = Project::new("Untitled");
@@ -402,7 +441,7 @@ impl EditorApp {
                     self.export_atlas_dialog();
                 }
             });
-            ui.menu_button("Edit", |ui| {
+            bar_menu(ui, "Edit", |ui| {
                 if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo  Ctrl+Z")).clicked() {
                     self.undo();
                 }
@@ -417,7 +456,7 @@ impl EditorApp {
                     self.delete_selected();
                 }
             });
-            ui.menu_button("Recipes", |ui| {
+            bar_menu(ui, "Recipes", |ui| {
                 ui.label("Build a complete sprite:");
                 for r in recipes::RECIPES {
                     if ui.button(r.name).on_hover_text(r.about).clicked() {
@@ -436,16 +475,20 @@ impl EditorApp {
                     }
                 }
             });
-            ui.menu_button("Agent", |ui| {
-                ui.label("Let an AI agent draw (MCP):");
-                let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("openspritelab".into());
-                let cmd = format!("claude mcp add openspritelab -- {exe} mcp");
-                ui.code(&cmd);
-                if ui.button("Copy command").clicked() {
-                    ui.ctx().copy_text(cmd);
-                }
-                ui.separator();
-                ui.label(format!("Live file: {}", self.path.as_ref().map(|p| p.display().to_string()).unwrap_or("none".into())));
+            bar_menu(ui, "Agent", |ui| {
+                // menus lay out justified, which letter-spaces wrapped labels; use a plain column
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_max_width(520.0);
+                    ui.label("Let an AI agent draw (MCP):");
+                    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("openspritelab".into());
+                    let cmd = format!("claude mcp add openspritelab -- {exe} mcp");
+                    ui.code(&cmd);
+                    if ui.button("Copy command").clicked() {
+                        ui.ctx().copy_text(cmd);
+                    }
+                    ui.separator();
+                    ui.label(format!("Live file: {}", self.path.as_ref().map(|p| p.display().to_string()).unwrap_or("none".into())));
+                });
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(egui::RichText::new("OpenSpriteLab").color(ACCENT).strong());
@@ -1119,6 +1162,16 @@ impl EditorApp {
         self.pen_pts.clear();
     }
 
+    fn upload_render(&mut self, ui: &Ui, pm: tiny_skia::Pixmap, scale: f32, key: (u64, u32)) {
+        let img = egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data());
+        self.last_render = Some((pm, scale));
+        match &mut self.texture {
+            Some(t) => t.set(img, egui::TextureOptions::LINEAR),
+            None => self.texture = Some(ui.ctx().load_texture("sprite", img, egui::TextureOptions::LINEAR)),
+        }
+        self.rendered_key = Some(key);
+    }
+
     fn canvas(&mut self, ui: &mut Ui) {
         let avail = ui.available_size();
         let (resp, painter) = ui.allocate_painter(avail, Sense::click_and_drag());
@@ -1135,7 +1188,7 @@ impl EditorApp {
         if resp.hovered() {
             let mut factor = pinch;
             if scroll.y != 0.0 && !mods.shift {
-                factor *= (scroll.y * 0.0025).exp();
+                factor *= (scroll.y * 0.0012).exp();
             }
             if factor != 1.0 {
                 let old = self.zoom;
@@ -1176,23 +1229,47 @@ impl EditorApp {
         }
 
         // rendered art (cached by revision + display scale)
+        // Rendering a heavy sprite at high zoom takes hundreds of ms, so it runs on a worker
+        // thread; until it lands, the previous texture is stretched to the new zoom.
         let ppp = ui.ctx().pixels_per_point();
-        let mut scale = self.zoom * ppp;
         let max_dim = sprite.width.max(sprite.height) as f32;
-        scale = scale.min(3072.0 / max_dim);
-        if self.editing && ui.input(|i| i.pointer.any_down()) {
+        // quarter-octave steps: small zoom changes reuse the cached render
+        let mut scale = 2f32.powf(((self.zoom * ppp).log2() * 4.0).ceil() / 4.0);
+        scale = scale.min(2048.0 / max_dim).max(0.05);
+        let interactive = self.editing && ui.input(|i| i.pointer.any_down());
+        if interactive {
             scale = scale.min(1.5); // stay responsive while dragging
         }
         let key = (self.rev, (scale * 100.0) as u32);
-        if self.rendered_key != Some(key) {
-            let pm = render::render_sprite(&sprite, scale);
-            let img = egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data());
-            self.last_render = Some((pm, scale));
-            match &mut self.texture {
-                Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-                None => self.texture = Some(ui.ctx().load_texture("sprite", img, egui::TextureOptions::LINEAR)),
+        if let Some((rx, job_key)) = &self.render_job {
+            match rx.try_recv() {
+                Ok((pm, sc)) => {
+                    let job_key = *job_key;
+                    self.render_job = None;
+                    // a render of an older revision would undo newer edits on screen
+                    if job_key.0 == self.rev {
+                        self.upload_render(ui, pm, sc, job_key);
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(Duration::from_millis(16)),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.render_job = None,
             }
-            self.rendered_key = Some(key);
+        }
+        if self.rendered_key != Some(key) {
+            if interactive {
+                let pm = render::render_sprite(&sprite, scale);
+                self.upload_render(ui, pm, scale, key);
+            } else if self.render_job.is_none() {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let s = sprite.clone();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let pm = render::render_sprite(&s, scale);
+                    let _ = tx.send((pm, scale));
+                    ctx.request_repaint();
+                });
+                self.render_job = Some((rx, key));
+            }
         }
         if let Some(t) = &self.texture {
             painter.image(t.id(), canvas_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
