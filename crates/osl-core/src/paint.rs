@@ -838,3 +838,102 @@ pub fn form_passes(alpha: &[f32], w: usize, h: usize, fp: &FormParams) -> Vec<Pa
     }
     passes
 }
+
+/// Stroke stabilizer ("lazy rope" plus smoothing), like the stabilization slider in paint apps.
+///
+/// The drawn point trails the pen on a rope of length `rope`: hand jitter shorter than the rope
+/// is ignored and corners round off, and an exponential average on top smooths what is left.
+/// Pressure is smoothed the same way. Call [`Stabilizer::finish`] when the pen lifts, so the
+/// stroke still ends where the pen did.
+#[derive(Clone, Debug)]
+pub struct Stabilizer {
+    rope: f32,
+    alpha: f32,
+    pos: Option<[f32; 3]>,
+    out: Option<[f32; 3]>,
+    last_raw: Option<[f32; 3]>,
+}
+
+impl Stabilizer {
+    /// `strength` 0 (off) ..= 1 (heavy); `rope_max` is the rope length at full strength, in the
+    /// same units as the points.
+    pub fn new(strength: f32, rope_max: f32) -> Self {
+        let s = strength.clamp(0.0, 1.0);
+        Stabilizer { rope: s * rope_max.max(0.0), alpha: 1.0 - 0.8 * s, pos: None, out: None, last_raw: None }
+    }
+
+    /// Feed a raw pen sample; returns the stabilized point to draw, if the pen moved enough.
+    pub fn push(&mut self, raw: [f32; 3]) -> Option<[f32; 3]> {
+        self.last_raw = Some(raw);
+        let Some(pos) = self.pos else {
+            self.pos = Some(raw);
+            self.out = Some(raw);
+            return Some(raw);
+        };
+        let (dx, dy) = (raw[0] - pos[0], raw[1] - pos[1]);
+        let d = (dx * dx + dy * dy).sqrt();
+        let pressure = pos[2] + (raw[2] - pos[2]) * self.alpha;
+        if d <= self.rope {
+            self.pos = Some([pos[0], pos[1], pressure]);
+            return None;
+        }
+        let k = (d - self.rope) / d;
+        let moved = [pos[0] + dx * k, pos[1] + dy * k, pressure];
+        self.pos = Some(moved);
+        Some(self.smooth(moved))
+    }
+
+    fn smooth(&mut self, p: [f32; 3]) -> [f32; 3] {
+        let o = match self.out {
+            Some(o) => [o[0] + (p[0] - o[0]) * self.alpha, o[1] + (p[1] - o[1]) * self.alpha, o[2] + (p[2] - o[2]) * self.alpha],
+            None => p,
+        };
+        self.out = Some(o);
+        o
+    }
+
+    /// Pen lifted: the points that carry the stroke from where it trails to where the pen is.
+    pub fn finish(&mut self) -> Vec<[f32; 3]> {
+        let (Some(end), Some(mut o)) = (self.last_raw, self.out) else { return vec![] };
+        let mut tail = vec![];
+        for _ in 0..64 {
+            let d = ((end[0] - o[0]).powi(2) + (end[1] - o[1]).powi(2)).sqrt();
+            if d < 0.5 {
+                break;
+            }
+            let t = self.alpha.max(0.35);
+            o = [o[0] + (end[0] - o[0]) * t, o[1] + (end[1] - o[1]) * t, o[2] + (end[2] - o[2]) * t];
+            tail.push(o);
+        }
+        if tail.last().is_none_or(|l| (l[0] - end[0]).abs() > 1e-3 || (l[1] - end[1]).abs() > 1e-3) {
+            tail.push([end[0], end[1], o[2]]);
+        }
+        self.out = Some(o);
+        tail
+    }
+}
+
+/// Run a whole stroke through a [`Stabilizer`] (for strokes that arrive all at once, e.g. from an
+/// agent). `rope_max` is usually around the brush size.
+pub fn stabilize_stroke(points: &[[f32; 3]], strength: f32, rope_max: f32) -> Vec<[f32; 3]> {
+    if strength <= 0.0 || points.len() < 3 {
+        return points.to_vec();
+    }
+    let mut s = Stabilizer::new(strength, rope_max);
+    let mut out: Vec<[f32; 3]> = points.iter().filter_map(|p| s.push(*p)).collect();
+    out.extend(s.finish());
+    out
+}
+
+/// Pen pressure response curve: `gamma` < 1 makes light pressure count for more (soft feel),
+/// > 1 needs a firmer press (hard feel). Input and output 0..1.
+pub fn pressure_curve(p: f32, gamma: f32) -> f32 {
+    p.clamp(0.0, 1.0).powf(gamma.clamp(0.2, 5.0))
+}
+
+/// Pressure from pen speed, for mice and pens without pressure: `amount` < 0 thins fast
+/// strokes (like ink), > 0 thickens them. `speed` in screen px per second.
+pub fn speed_pressure(pressure: f32, speed: f32, amount: f32) -> f32 {
+    let fast = (speed / 2500.0).clamp(0.0, 1.0);
+    (pressure * (1.0 + amount.clamp(-1.0, 1.0) * fast * 0.75)).clamp(0.05, 1.0)
+}

@@ -895,3 +895,51 @@ fn beads_ring_and_coin_reeding() {
     assert_eq!(lines.len(), 2);
     assert!(lines.iter().any(|p| p.shade < -0.5) && lines.iter().any(|p| p.color.is_some()));
 }
+
+// ---------------------------------------------------------------- brush stabilizer / dynamics
+
+fn wobbly_line() -> Vec<[f32; 3]> {
+    // a horizontal hand-drawn line with +-3 px tremor
+    (0..120).map(|i| [i as f32, 50.0 + if i % 2 == 0 { 3.0 } else { -3.0 }, 0.8]).collect()
+}
+
+fn roughness(pts: &[[f32; 3]]) -> f32 {
+    pts.windows(3).map(|w| (w[0][1] - 2.0 * w[1][1] + w[2][1]).abs()).sum::<f32>() / pts.len().max(1) as f32
+}
+
+#[test]
+fn stabilizer_removes_tremor_and_ends_at_the_pen() {
+    let raw = wobbly_line();
+    let out = osl_core::paint::stabilize_stroke(&raw, 0.6, 12.0);
+    assert!(out.len() >= 10, "stroke kept: {}", out.len());
+    assert!(roughness(&out) < roughness(&raw) * 0.2, "tremor {} -> {}", roughness(&raw), roughness(&out));
+    let (end, last) = (raw.last().unwrap(), out.last().unwrap());
+    assert!((end[0] - last[0]).abs() < 1e-3 && (end[1] - last[1]).abs() < 1e-3, "ends at the pen: {last:?}");
+    let first = out[0];
+    assert_eq!([first[0], first[1]], [raw[0][0], raw[0][1]], "starts at the pen");
+}
+
+#[test]
+fn stabilizer_off_is_identity() {
+    let raw = wobbly_line();
+    assert_eq!(osl_core::paint::stabilize_stroke(&raw, 0.0, 12.0), raw);
+}
+
+#[test]
+fn live_stabilizer_matches_batch() {
+    let raw = wobbly_line();
+    let mut s = osl_core::paint::Stabilizer::new(0.5, 10.0);
+    let mut live: Vec<[f32; 3]> = raw.iter().filter_map(|p| s.push(*p)).collect();
+    live.extend(s.finish());
+    assert_eq!(live, osl_core::paint::stabilize_stroke(&raw, 0.5, 10.0));
+}
+
+#[test]
+fn pressure_and_speed_response() {
+    use osl_core::paint::{pressure_curve, speed_pressure};
+    assert!(pressure_curve(0.3, 0.5) > 0.3 && pressure_curve(0.3, 2.0) < 0.3);
+    assert_eq!(pressure_curve(1.0, 3.0), 1.0);
+    assert!(speed_pressure(0.8, 3000.0, -1.0) < 0.8, "fast ink thins");
+    assert!(speed_pressure(0.5, 3000.0, 1.0) > 0.5, "fast thickens when positive");
+    assert_eq!(speed_pressure(0.8, 0.0, -1.0), 0.8, "slow keeps pressure");
+}

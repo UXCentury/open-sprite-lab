@@ -99,6 +99,8 @@ brush strokes rendered as dabs: pressure changes size/opacity, bristle/canvas/ch
 and *wet paint* that picks up and mixes with what is already on the layer.
 
 - `paint {target, color, brush, strokes: [[[x,y,pressure?],...], ...], humanize}`.
+  `stabilize: 0..1` smooths noisy/shaky points (lazy-rope stabilizer, the same one as the
+  editor's Stabilizer slider); the stroke still ends at its last point.
   `brush` is a preset (round, ink, hair, soft, oil, gouache, watercolor, chalk, pencil,
   smudge, blender, glaze, light, glow, eraser) or `{preset, size, opacity, flow, hardness,
   wet, texture, mode, ...}`. With `humanize` (default 1) you can give just a few points: the

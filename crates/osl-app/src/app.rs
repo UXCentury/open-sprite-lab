@@ -95,12 +95,19 @@ pub struct BrushSettings {
     outline: bool,
     outline_color: String,
     outline_width: f32,
-    pressure_from_speed: bool,
+    /// Stroke stabilizer 0 (off) ..= 1 (heavy), like the stabilization slider in paint apps.
+    stabilizer: f32,
+    /// Pen pressure curve: < 1 soft (light touch counts), > 1 hard (needs a firm press).
+    pressure_gamma: f32,
+    /// Speed response -1..1: < 0 fast strokes get thinner (ink), > 0 thicker.
+    speed: f32,
     texture: String,
     opacity: f32,
     mirror: bool,
     /// "vector" (ink ribbon) or a paint preset (oil, gouache, watercolor, ...)
     engine: String,
+    /// Full settings of the raster brush (loaded from the preset named by `engine`).
+    spec: osl_core::paint::BrushSpec,
 }
 
 pub struct EditorApp {
@@ -146,6 +153,11 @@ pub struct EditorApp {
     last_render: Option<(tiny_skia::Pixmap, f32)>,
     render_job: Option<RenderJob>,
     drag_preview: Option<DragPreview>,
+    stabilizer: Option<osl_core::paint::Stabilizer>,
+    /// Last raw (pre-stabilizer) pen sample of the stroke being drawn.
+    last_raw: Option<[f32; 3]>,
+    /// Brush preset previews, by preset + color.
+    brush_thumbs: std::collections::HashMap<(String, String), egui::TextureHandle>,
     dock: DockState<Panel>,
     tablet_force: Option<f32>,
     playing: Option<(String, f64)>,
@@ -273,10 +285,11 @@ pub enum Panel {
     Sprites,
     Layers,
     Inspector,
+    Brush,
 }
 
 impl Panel {
-    const TOOLS: [Panel; 3] = [Panel::Sprites, Panel::Layers, Panel::Inspector];
+    const TOOLS: [Panel; 4] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush];
 
     fn title(self) -> &'static str {
         match self {
@@ -284,6 +297,7 @@ impl Panel {
             Panel::Sprites => "Sprites",
             Panel::Layers => "Layers",
             Panel::Inspector => "Inspector",
+            Panel::Brush => "Brush",
         }
     }
 }
@@ -294,7 +308,7 @@ fn default_dock() -> DockState<Panel> {
     let tree = dock.main_surface_mut();
     let [center, left] = tree.split_left(NodeIndex::root(), 0.17, vec![Panel::Sprites]);
     tree.split_below(left, 0.3, vec![Panel::Layers]);
-    tree.split_right(center, 0.76, vec![Panel::Inspector]);
+    tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush]);
     dock
 }
 
@@ -317,6 +331,7 @@ impl TabViewer for PanelViewer<'_> {
             Panel::Sprites => self.0.sprites_panel(ui),
             Panel::Layers => self.0.layers_panel(ui),
             Panel::Inspector => self.0.inspector_panel(ui),
+            Panel::Brush => self.0.brush_panel(ui),
         }
     }
 
@@ -332,6 +347,68 @@ impl TabViewer for PanelViewer<'_> {
     fn scroll_bars(&self, _tab: &Panel) -> [bool; 2] {
         [false, false]
     }
+}
+
+/// Brush engines offered in the editor: "vector" is the clean ink ribbon, the rest are raster
+/// paint presets (see `osl_core::paint::BrushSpec::preset`).
+const BRUSH_ENGINES: [&str; 14] = ["vector", "ink", "pencil", "oil", "gouache", "watercolor", "soft", "chalk", "hair", "smudge", "blender", "glaze", "light", "glow"];
+
+/// A sample S-stroke painted with a brush preset, for the Brush panel.
+fn brush_thumb(engine: &str, color: &str) -> Result<tiny_skia::Pixmap, String> {
+    let (w, h) = (132u32, 40u32);
+    let mut p = Project::new("thumb");
+    let sid = p.add_sprite("t", w, h);
+    let lid = p.add_layer(&sid, "l")?;
+    let pts: Vec<[f32; 3]> = (0..=48)
+        .map(|i| {
+            let t = i as f32 / 48.0;
+            let pressure = (std::f32::consts::PI * t).sin().powf(0.7).max(0.15);
+            [12.0 + t * (w as f32 - 24.0), h as f32 / 2.0 + (t * std::f32::consts::TAU).sin() * 9.0, pressure]
+        })
+        .collect();
+    let fill = Color::parse(color).map(Paint::Solid);
+    let (shape, style) = if engine == "vector" {
+        (Shape::Stroke { points: pts, width: 9.0, taper_start: 0.3, taper_end: 0.4, smooth: true }, Style { fill, ..Default::default() })
+    } else {
+        let mut spec = osl_core::paint::BrushSpec::preset(engine);
+        spec.size = 12.0;
+        // glaze darkens and light/glow brighten what is already there: give them something to act on
+        let under = match engine {
+            "glaze" => Some("#e2b45a"),
+            "light" | "glow" => Some("#2c3350"),
+            _ => None,
+        };
+        if let Some(c) = under {
+            let mut wash = osl_core::paint::BrushSpec::preset("gouache");
+            wash.size = 30.0;
+            let band = Shape::Brush { strokes: vec![(0..=12).map(|i| [6.0 + i as f32 * (w as f32 - 12.0) / 12.0, h as f32 / 2.0, 1.0]).collect()], brush: wash };
+            p.add_item(&lid, "under", band, Some(Style { fill: Color::parse(c).map(Paint::Solid), ..Default::default() }), Transform::default())?;
+        }
+        if matches!(engine, "smudge" | "blender") {
+            // blending tools need paint to push around
+            let mut under = osl_core::paint::BrushSpec::preset("gouache");
+            under.size = 14.0;
+            let base = Shape::Brush { strokes: vec![pts.iter().map(|q| [q[0], q[1] - 5.0, 1.0]).collect(), pts.iter().map(|q| [q[0], q[1] + 6.0, 1.0]).collect()], brush: under };
+            p.add_item(&lid, "under", base, Some(Style { fill: Color::parse("#5a7bd8").map(Paint::Solid), ..Default::default() }), Transform::default())?;
+        }
+        (Shape::Brush { strokes: vec![pts], brush: spec }, Style { fill, ..Default::default() })
+    };
+    p.add_item(&lid, "s", shape, Some(style), Transform::default())?;
+    Ok(render::render_sprite(p.sprite(&sid)?, 2.0))
+}
+
+/// Tiny plot of the pen pressure curve.
+fn pressure_curve_preview(ui: &mut Ui, gamma: f32) {
+    let (r, painter) = ui.allocate_painter(Vec2::splat(28.0), Sense::hover());
+    let r = r.rect.shrink(2.0);
+    painter.rect_stroke(r, 2.0, Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color), egui::StrokeKind::Inside);
+    let pts: Vec<Pos2> = (0..=16)
+        .map(|i| {
+            let x = i as f32 / 16.0;
+            Pos2::new(r.left() + x * r.width(), r.bottom() - osl_core::paint::pressure_curve(x, gamma) * r.height())
+        })
+        .collect();
+    painter.add(egui::Shape::line(pts, Stroke::new(1.5, ACCENT)));
 }
 
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
@@ -374,11 +451,14 @@ impl EditorApp {
                 outline: false,
                 outline_color: "#1b1b22".into(),
                 outline_width: 2.0,
-                pressure_from_speed: true,
+                stabilizer: 0.35,
+                pressure_gamma: 1.0,
+                speed: -0.6,
                 texture: String::new(),
                 opacity: 1.0,
                 mirror: false,
                 engine: "oil".into(),
+                spec: osl_core::paint::BrushSpec::preset("oil"),
             },
             fill_color: "#e9dcbd".into(),
             ink_color: "#1b1b22".into(),
@@ -403,6 +483,9 @@ impl EditorApp {
             last_render: None,
             render_job: None,
             drag_preview: None,
+            stabilizer: None,
+            last_raw: None,
+            brush_thumbs: Default::default(),
             dock: default_dock(),
             tablet_force: None,
             playing: None,
@@ -738,6 +821,154 @@ impl EditorApp {
         });
     }
 
+    /// Switch brush engine: loads that preset's full settings (keeping the size).
+    fn set_brush_engine(&mut self, engine: &str) {
+        self.brush.engine = engine.to_string();
+        if engine != "vector" {
+            self.brush.spec = osl_core::paint::BrushSpec::preset(engine);
+        }
+    }
+
+    /// Bring the panel for the active tool's settings forward (Brush panel for brush tools).
+    fn show_tool_panel(&mut self) {
+        if matches!(self.tool, Tool::Brush | Tool::Eraser) {
+            if let Some(path) = self.dock.find_tab(&Panel::Brush) {
+                let _ = self.dock.set_active_tab(path);
+            }
+        }
+    }
+
+    /// Brush panel: preset gallery with live previews, stabilizer and pen response, and every
+    /// setting of the raster brush engine.
+    fn brush_panel(&mut self, ui: &mut Ui) {
+        egui::ScrollArea::vertical().id_salt("brush_panel").show(ui, |ui| {
+            // leave room for the value box and the label after each slider
+            ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(60.0);
+            ui.horizontal(|ui| {
+                inspector::color_button(ui, &mut self.brush.color);
+                ui.add(egui::Slider::new(&mut self.brush.width, 0.5..=200.0).logarithmic(true).text("size"));
+            });
+            ui.add(egui::Slider::new(&mut self.brush.opacity, 0.05..=1.0).text("opacity"));
+
+            // preset gallery
+            ui.add_space(4.0);
+            let cols = ((ui.available_width() + 6.0) / 120.0).floor().max(1.0) as usize;
+            let cell = ((ui.available_width() - 6.0 * (cols as f32 - 1.0)) / cols as f32 - 2.0).floor();
+            let color = self.brush.color.clone();
+            // previews sit on paper that contrasts with the brush colour
+            let lum = Color::parse(&color).map(|c| (0.3 * c.0[0] as f32 + 0.59 * c.0[1] as f32 + 0.11 * c.0[2] as f32) / 255.0).unwrap_or(0.0);
+            let paper = if lum < 0.55 { Color32::from_rgb(236, 231, 220) } else { Color32::from_rgb(38, 40, 48) };
+            let ink = if lum < 0.55 { Color32::from_gray(60) } else { Color32::from_gray(200) };
+            egui::Grid::new("brush_presets").spacing([6.0, 6.0]).show(ui, |ui| {
+                for (i, e) in BRUSH_ENGINES.iter().enumerate() {
+                    let key = (e.to_string(), color.clone());
+                    if !self.brush_thumbs.contains_key(&key) {
+                        if let Ok(pm) = brush_thumb(e, &color) {
+                            self.brush_thumbs.insert(key.clone(), to_texture(ui, &format!("brush_{e}"), &pm));
+                        }
+                    }
+                    let selected = self.brush.engine == *e;
+                    let frame = egui::Frame::new()
+                        .fill(paper)
+                        .stroke(Stroke::new(if selected { 2.5 } else { 1.0 }, if selected { ACCENT } else { ui.visuals().widgets.noninteractive.bg_stroke.color }))
+                        .corner_radius(6.0)
+                        .inner_margin(egui::Margin::same(4));
+                    let r = frame
+                        .show(ui, |ui| {
+                            ui.set_width(cell - 10.0);
+                            ui.vertical_centered(|ui| {
+                                if let Some(t) = self.brush_thumbs.get(&key) {
+                                    ui.add(egui::Image::new(t).fit_to_exact_size(Vec2::new(cell - 10.0, (cell - 10.0) * 40.0 / 132.0)));
+                                }
+                                ui.label(egui::RichText::new(*e).small().color(ink));
+                            });
+                        })
+                        .response
+                        .interact(Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if r.clicked() {
+                        self.set_brush_engine(e);
+                    }
+                    if (i + 1) % cols == 0 {
+                        ui.end_row();
+                    }
+                }
+            });
+            if self.brush_thumbs.len() > 64 {
+                // colors changed a lot: drop old previews
+                self.brush_thumbs.retain(|k, _| k.1 == color);
+            }
+
+            ui.add_space(6.0);
+            egui::CollapsingHeader::new("Stabilizer & pen").default_open(true).show(ui, |ui| {
+                ui.add(egui::Slider::new(&mut self.brush.stabilizer, 0.0..=1.0).text("stabilizer")).on_hover_text("Smooths shaky hands: the stroke trails the pen on a short rope (shown while drawing).");
+                ui.horizontal(|ui| {
+                    ui.add(egui::Slider::new(&mut self.brush.pressure_gamma, 0.3..=3.0).logarithmic(true).text("pressure curve")).on_hover_text("< 1 soft: a light touch already paints fully · > 1 hard: needs a firm press");
+                    pressure_curve_preview(ui, self.brush.pressure_gamma);
+                });
+                ui.add(egui::Slider::new(&mut self.brush.speed, -1.0..=1.0).text("speed")).on_hover_text("< 0: fast strokes get thinner (ink) · > 0: thicker · 0: off");
+                ui.checkbox(&mut self.brush.mirror, "mirror ⇔ (symmetry)");
+            });
+
+            if self.brush.engine == "vector" {
+                egui::CollapsingHeader::new("Ink ribbon").default_open(true).show(ui, |ui| {
+                    ui.add(egui::Slider::new(&mut self.brush.taper_start, 0.0..=1.0).text("taper in"));
+                    ui.add(egui::Slider::new(&mut self.brush.taper_end, 0.0..=1.0).text("taper out"));
+                    ui.add(egui::Slider::new(&mut self.brush.wobble, 0.0..=10.0).text("hand wobble"));
+                    egui::ComboBox::from_label("texture").selected_text(if self.brush.texture.is_empty() { "ink" } else { self.brush.texture.as_str() }).show_ui(ui, |ui| {
+                        for t in ["", "pencil", "chalk", "charcoal", "soft", "marker", "watercolor"] {
+                            ui.selectable_value(&mut self.brush.texture, t.to_string(), if t.is_empty() { "ink" } else { t });
+                        }
+                    });
+                });
+                return;
+            }
+            let b = &mut self.brush.spec;
+            egui::CollapsingHeader::new("Tip").default_open(true).show(ui, |ui| {
+                ui.add(egui::Slider::new(&mut b.hardness, 0.0..=1.0).text("hardness"));
+                ui.add(egui::Slider::new(&mut b.roundness, 0.05..=1.0).text("roundness"));
+                ui.add(egui::Slider::new(&mut b.angle, -90.0..=90.0).suffix("°").text("angle"));
+                ui.checkbox(&mut b.follow, "rotate with the stroke");
+                ui.add(egui::Slider::new(&mut b.spacing, 0.02..=1.0).logarithmic(true).text("spacing"));
+            });
+            egui::CollapsingHeader::new("Paint").default_open(true).show(ui, |ui| {
+                egui::ComboBox::from_label("mode").selected_text(b.mode.as_str()).show_ui(ui, |ui| {
+                    for m in ["paint", "smudge", "blend", "glaze", "light", "glow", "erase"] {
+                        ui.selectable_value(&mut b.mode, m.to_string(), m);
+                    }
+                });
+                ui.add(egui::Slider::new(&mut b.flow, 0.02..=1.0).text("flow"));
+                ui.add(egui::Slider::new(&mut b.wet, 0.0..=1.0).text("wet mix")).on_hover_text("How much colour the brush picks up from the canvas and mixes in");
+                egui::ComboBox::from_label("texture").selected_text(if b.texture.is_empty() { "none" } else { b.texture.as_str() }).show_ui(ui, |ui| {
+                    for t in ["", "bristle", "canvas", "chalk", "grain"] {
+                        ui.selectable_value(&mut b.texture, t.to_string(), if t.is_empty() { "none" } else { t });
+                    }
+                });
+                if !b.texture.is_empty() {
+                    ui.add(egui::Slider::new(&mut b.texture_amount, 0.0..=1.0).text("texture amount"));
+                }
+            });
+            egui::CollapsingHeader::new("Pressure").show(ui, |ui| {
+                ui.add(egui::Slider::new(&mut b.size_pressure, 0.0..=1.0).text("→ size"));
+                ui.add(egui::Slider::new(&mut b.opacity_pressure, 0.0..=1.0).text("→ opacity"));
+            });
+            egui::CollapsingHeader::new("Variation").show(ui, |ui| {
+                ui.add(egui::Slider::new(&mut b.jitter, 0.0..=1.0).text("scatter"));
+                ui.add(egui::Slider::new(&mut b.size_jitter, 0.0..=1.0).text("size jitter"));
+                ui.add(egui::Slider::new(&mut b.color_jitter, 0.0..=0.2).text("colour jitter"));
+            });
+            egui::CollapsingHeader::new("Stroke").show(ui, |ui| {
+                ui.add(egui::Slider::new(&mut b.taper, 0.0..=0.5).text("taper"));
+                ui.checkbox(&mut b.smooth, "smooth path");
+            });
+            ui.add_space(4.0);
+            if ui.button("↺ Reset to preset").clicked() {
+                let e = self.brush.engine.clone();
+                self.set_brush_engine(&e);
+            }
+        });
+    }
+
     fn duplicate_selected(&mut self) {
         if let Some(id) = self.selected.clone() {
             self.begin_edit();
@@ -766,6 +997,7 @@ impl EditorApp {
                 let b = egui::Button::selectable(self.tool == t, egui::RichText::new(icon).size(18.0)).min_size(Vec2::splat(30.0));
                 if ui.add(b).on_hover_text(tip).clicked() {
                     self.tool = t;
+                    self.show_tool_panel();
                     self.pen_pts.clear();
                 }
             }
@@ -779,11 +1011,13 @@ impl EditorApp {
                     ui.add(egui::DragValue::new(&mut self.brush.taper_start).range(0.0..=1.0).speed(0.01).prefix("taper in "));
                     ui.add(egui::DragValue::new(&mut self.brush.taper_end).range(0.0..=1.0).speed(0.01).prefix("out "));
                     ui.add(egui::DragValue::new(&mut self.brush.wobble).range(0.0..=10.0).speed(0.05).prefix("wobble "));
-                    ui.checkbox(&mut self.brush.pressure_from_speed, "speed→pressure");
+                    ui.add(egui::DragValue::new(&mut self.brush.stabilizer).range(0.0..=1.0).speed(0.01).prefix("stabilizer ")).on_hover_text("Smooths shaky hands: the stroke trails the pen on a short rope. More options in the Brush panel.");
                     if self.tool == Tool::Brush {
                         egui::ComboBox::from_id_salt("engine").width(100.0).selected_text(self.brush.engine.as_str()).show_ui(ui, |ui| {
-                            for e in ["vector", "oil", "gouache", "watercolor", "soft", "chalk", "pencil", "ink", "hair", "smudge", "blender", "glaze", "light", "glow"] {
-                                ui.selectable_value(&mut self.brush.engine, e.to_string(), e);
+                            for e in BRUSH_ENGINES {
+                                if ui.selectable_label(self.brush.engine == e, e).clicked() {
+                                    self.set_brush_engine(e);
+                                }
                             }
                         }).response.on_hover_text("vector = clean ink ribbon; the rest are raster paint brushes with wet mixing");
                     }
@@ -1676,33 +1910,47 @@ impl EditorApp {
                 if resp.drag_started_by(egui::PointerButton::Primary) && !space {
                     self.stroke_pts.clear();
                     self.last_pt_time = ui.input(|i| i.time);
+                    // rope up to ~28 screen px at full strength, whatever the zoom
+                    self.stabilizer = Some(osl_core::paint::Stabilizer::new(self.brush.stabilizer, 28.0 / self.zoom.max(0.05)));
                 }
                 if resp.dragged_by(egui::PointerButton::Primary) && !space {
                     if let Some(p) = pointer {
                         let sp = to_sprite(p);
                         let now = ui.input(|i| i.time);
                         let min_d = 1.5 / self.zoom.max(0.25);
-                        let far = self.stroke_pts.last().map(|l| ((l[0] - sp[0]).powi(2) + (l[1] - sp[1]).powi(2)).sqrt() >= min_d).unwrap_or(true);
+                        let last = self.last_raw.filter(|_| !self.stroke_pts.is_empty() || self.stabilizer.is_some());
+                        let far = last.map(|l| ((l[0] - sp[0]).powi(2) + (l[1] - sp[1]).powi(2)).sqrt() >= min_d).unwrap_or(true);
                         if far {
-                            let pressure = if let Some(f) = self.tablet_force {
-                                f.clamp(0.05, 1.0)
-                            } else if self.brush.pressure_from_speed {
-                                let (dist, dt) = match self.stroke_pts.last() {
-                                    Some(l) => (((l[0] - sp[0]).powi(2) + (l[1] - sp[1]).powi(2)).sqrt() * self.zoom, (now - self.last_pt_time).max(1e-3) as f32),
-                                    None => (0.0, 1.0),
-                                };
-                                let speed = dist / dt; // screen px / s
-                                let target = (1.15 - speed / 2500.0).clamp(0.35, 1.0);
-                                // smooth pressure so it breathes like a real pen
-                                let prev = self.stroke_pts.last().map(|l| l[2]).unwrap_or(target);
-                                prev + (target - prev) * 0.35
-                            } else {
-                                1.0
+                            let (dist, dt) = match last {
+                                Some(l) => (((l[0] - sp[0]).powi(2) + (l[1] - sp[1]).powi(2)).sqrt() * self.zoom, (now - self.last_pt_time).max(1e-3) as f32),
+                                None => (0.0, 1.0),
                             };
-                            self.stroke_pts.push([sp[0], sp[1], pressure]);
+                            let base = match self.tablet_force {
+                                Some(f) => osl_core::paint::pressure_curve(f, self.brush.pressure_gamma).max(0.05),
+                                None => 1.0,
+                            };
+                            let target = osl_core::paint::speed_pressure(base, dist / dt, self.brush.speed);
+                            // ease pressure so it breathes like a real pen
+                            let prev = last.map(|l| l[2]).unwrap_or(target);
+                            let raw = [sp[0], sp[1], prev + (target - prev) * 0.35];
+                            self.last_raw = Some(raw);
                             self.last_pt_time = now;
+                            let out = match &mut self.stabilizer {
+                                Some(st) => st.push(raw),
+                                None => Some(raw),
+                            };
+                            if let Some(q) = out {
+                                self.stroke_pts.push(q);
+                            }
                         }
                     }
+                }
+                if resp.drag_stopped() {
+                    if let Some(mut st) = self.stabilizer.take() {
+                        let tail = st.finish();
+                        self.stroke_pts.extend(tail);
+                    }
+                    self.last_raw = None;
                 }
                 if resp.drag_stopped() && !self.stroke_pts.is_empty() {
                     let pts = std::mem::take(&mut self.stroke_pts);
@@ -1725,7 +1973,7 @@ impl EditorApp {
                         }
                         if !erase && self.brush.engine != "vector" {
                             // raster paint: one item holds the stroke (and its mirror)
-                            let mut spec = osl_core::paint::BrushSpec::preset(&self.brush.engine);
+                            let mut spec = self.brush.spec.clone();
                             spec.size = self.brush.width;
                             spec.opacity *= self.brush.opacity;
                             let st = Style { fill: Color::parse(&self.brush.color).map(Paint::Solid), ..Default::default() };
@@ -1761,6 +2009,10 @@ impl EditorApp {
                 // brush cursor
                 if let Some(hp) = resp.hover_pos() {
                     painter.circle_stroke(hp, self.brush.width * self.zoom / 2.0, Stroke::new(1.0, Color32::from_white_alpha(160)));
+                    // stabilizer rope: from the pen to where the stroke is being drawn
+                    if let Some(q) = self.stroke_pts.last().filter(|_| self.stabilizer.is_some()) {
+                        painter.line_segment([sprite_to_screen(origin, self.zoom, [q[0], q[1]]), hp], Stroke::new(1.0, ACCENT.linear_multiply(0.7)));
+                    }
                 }
             }
             Tool::Pen => {
@@ -1891,6 +2143,7 @@ impl EditorApp {
                 k => {
                     if let Some((t, ..)) = Tool::ALL.iter().find(|(_, _, _, key)| *key == Some(k)) {
                         self.tool = *t;
+                        self.show_tool_panel();
                     }
                 }
             }
