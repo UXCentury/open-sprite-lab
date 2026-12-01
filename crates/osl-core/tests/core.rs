@@ -484,6 +484,7 @@ fn styles_and_premium_recipes() {
         ("premium_gem", json!({"cut":"emerald","setting":"none"})),
         ("premium_coin", json!({"tilt":0.6,"icon":"star","size":128})),
         ("premium_crown", json!({"metal":"silver"})),
+        ("premium_orb", json!({"color":"#2a8cff","metal":"pink_gold"})),
         ("premium_letter", json!({"text":"BIG\nWIN","depth":"#2040c0"})),
         ("premium_letter", json!({"text":"POP","style":"candy","glyph":48})),
     ] {
@@ -492,6 +493,12 @@ fn styles_and_premium_recipes() {
         assert!(render::alpha_bounds(&render::render_sprite(s, 0.5)).is_some(), "{r}");
     }
     assert!(recipes::run(&mut p, "premium_gem", None, &json!({"cut":"blob"})).is_err());
+    // premium pieces define their edges with outline stacks, never the shapes' default ink
+    for s in p.sprites.iter().filter(|s| s.name.starts_with("premium")) {
+        for it in s.layers.iter().flat_map(|l| &l.items) {
+            assert!(it.style.stroke.is_none(), "{} / {} inherited an ink stroke", s.name, it.name);
+        }
+    }
     assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
 }
 

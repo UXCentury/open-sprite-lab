@@ -155,7 +155,7 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 | sharpen | amount?, radius? — crisp finish |
 | emboss | size, profile (chisel\|smooth\|dome\|ridge), depth?, angle?, elevation?, highlight?, shadow?, specular?, shininess?, inset? — rendered 3D bevel with specular; `inset: true` engraves |
 | inner_shadow | color, dx?, dy?, blur? — recess / engraving / socket shading |
-| metal | preset (gold, slot_gold, pale_gold, silver, bronze, copper, steel, rose_gold, pink_gold, obsidian) or ramp, or `color` + `bands` (2–5) to generate a banded ramp from any hue; profile? (chisel\|smooth\|dome\|ridge — ridge = raised rim with a groove, great for coins and bezels), specular?, size?, angle?, detail? — polished metal with banded reflections |
+| metal | preset (gold, slot_gold, pale_gold, silver, polished_silver, bronze, copper, steel, rose_gold, pink_gold, obsidian) or ramp, or `color` + `bands` (2–5) to generate a banded ramp from any hue; profile? (chisel\|smooth\|dome\|ridge — ridge = raised rim with a groove, great for coins and bezels), specular?, size?, angle?, detail? — polished metal with banded reflections |
 | gloss | opacity?, inset?, height? — glassy highlight across the top |
 | texture | kind (wood \| stone \| fabric \| leather \| brushed), scale?, angle?, amount?, color?, seed? — procedural material grain |
 | blur | radius |
@@ -191,7 +191,9 @@ bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion
 flame_sword, slime, portal, impact, slot_symbol, jewel_cushion, and the premium set:
 premium_gem (cut stone in a beaded bezel with prongs), premium_coin (rim + groove, recessed
 field, relief emblem, dentils; `tilt` shows the edge), premium_crown (velvet cap, pearls,
-per-item-lit jewels), premium_letter (title text with outline stack and extrusion).
+per-item-lit jewels), premium_orb (glass crystal ball with nebula, refraction-dark edge,
+specular + bounce light, on a gold claw stand), premium_letter (title text with outline stack
+and extrusion).
 Use them as a starting point, then `get_node` / `update_node` to art-direct.
 
 ## Workflow that works

@@ -1143,7 +1143,7 @@ pub enum Effect {
     /// Polished metal: re-lights the layer as gold/silver/bronze… with multi-band reflections
     /// that follow the form. Painted darker details stay visible.
     Metal {
-        /// gold | slot_gold | pale_gold | silver | bronze | copper | steel | rose_gold | pink_gold |
+        /// gold | slot_gold | pale_gold | silver | polished_silver | bronze | copper | steel | rose_gold | pink_gold |
         /// obsidian, or give `ramp`, or `color` to build a banded ramp from any base color.
         #[serde(default = "d_gold")]
         preset: String,

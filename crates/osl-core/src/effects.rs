@@ -1179,7 +1179,9 @@ pub fn metal_ramp(preset: &str) -> Vec<(f32, Color)> {
         // slot-machine gold: lemon highlights, saturated orange body, red-brown shadows
         "slot_gold" => hexs(&[(0.0, "#5a1600"), (0.1, "#a83c00"), (0.21, "#ea7a00"), (0.31, "#d46200"), (0.42, "#ffac00"), (0.52, "#ffcc00"), (0.62, "#ffe31c"), (0.72, "#fff59c"), (0.83, "#ffd000"), (1.0, "#fffff2")]),
         // pink / lavender gold for fantasy and candy themes
-        "pink_gold" => hexs(&[(0.0, "#2c0c26"), (0.12, "#6e2f62"), (0.25, "#c477a6"), (0.35, "#93487c"), (0.48, "#e59cc0"), (0.6, "#f7c6d6"), (0.7, "#fff0e4"), (0.82, "#d88cb2"), (1.0, "#fff8f4")]),
+        "pink_gold" => hexs(&[(0.0, "#2a0622"), (0.1, "#5e1a50"), (0.22, "#c45a98"), (0.32, "#7e2c68"), (0.45, "#ec8cbc"), (0.57, "#fbc0d8"), (0.67, "#fff2ea"), (0.79, "#c86ea2"), (1.0, "#fffaf6")]),
+        // chunky polished silver: blue-black troughs, hard white crests
+        "polished_silver" => hexs(&[(0.0, "#10161e"), (0.11, "#323e4e"), (0.23, "#b4c2d2"), (0.33, "#4a586c"), (0.45, "#ccd6e2"), (0.57, "#eef3f9"), (0.67, "#ffffff"), (0.79, "#7e8ca2"), (1.0, "#ffffff")]),
         "pale_gold" => hexs(&[(0.0, "#2e1802"), (0.12, "#6b420a"), (0.25, "#c08a22"), (0.36, "#8a5a10"), (0.5, "#e2ad32"), (0.62, "#f7d466"), (0.72, "#fff4c4"), (0.84, "#f0c048"), (1.0, "#fffbe8")]),
         // rich saturated gold: orange-brown shadows, deep yellow body, cream highlights
         _ => hexs(&[(0.0, "#2a1000"), (0.1, "#5e2c02"), (0.22, "#b5650a"), (0.32, "#7a3e04"), (0.46, "#e49a12"), (0.58, "#ffc21f"), (0.68, "#ffe27a"), (0.76, "#fff6d2"), (0.86, "#f2a81a"), (1.0, "#fffbe6")]),

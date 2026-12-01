@@ -15,12 +15,12 @@ pub struct StyleInfo {
 
 pub const STYLES: &[StyleInfo] = &[
     StyleInfo { name: "gold", about: "slot gold: lemon-to-orange banded metal, cream specular, thin dark-amber outline with a bright inner lip, sparkles, soft shadow" },
-    StyleInfo { name: "silver", about: "polished silver/platinum with blue-grey troughs, white glints" },
+    StyleInfo { name: "silver", about: "chunky polished silver: blue-black troughs, hard white crests, white glints" },
     StyleInfo { name: "pink_gold", about: "pink / lavender gold for fantasy and candy themes" },
     StyleInfo { name: "metal", about: "multi-band metal generated from `color` (any hue: emerald bronze, violet chrome…)" },
     StyleInfo { name: "gem", about: "transparent gemstone body in `color`: light through the stone, far-side kicker, deep outline, glow and glints (use on jewel/facet/diamond shapes)" },
     StyleInfo { name: "letter", about: "chunky title lettering in `color`: bright-to-deep face gradient, rounded bevel, light inner line + colored band + dark ink outline stack, 3D extrusion" },
-    StyleInfo { name: "candy", about: "glossy pop/candy look in `color`: domed bevel, gloss, warm outline stack" },
+    StyleInfo { name: "candy", about: "glossy pop/candy look in `color`: domed bevel, gloss band, warm outline stack, 3D extrusion" },
     StyleInfo { name: "magic", about: "soft painterly airbrushed volume in `color` with a pink kicker rim, mottled paint and an aura (clouds, capes, orbs)" },
     StyleInfo { name: "enamel", about: "flat colored enamel inlay in `color` set into metal: inner shadow, soft gloss" },
 ];
@@ -47,8 +47,8 @@ pub fn style_effects(name: &str, color: Option<Color>, size: f32) -> Result<Vec<
     let v: Vec<Value> = match name {
         "gold" | "silver" | "pink_gold" | "metal" => {
             let (metal, ink, lip, glint) = match name {
-                "silver" => (json!({"preset": "silver"}), "#1c2430", "#ffffff", "#ffffff"),
-                "pink_gold" => (json!({"preset": "pink_gold"}), "#4a1840", "#fff0f6", "#fff4fa"),
+                "silver" => (json!({"preset": "polished_silver"}), "#0e141c", "#ffffff", "#ffffff"),
+                "pink_gold" => (json!({"preset": "pink_gold"}), "#3a0a30", "#fff0f6", "#fff4fa"),
                 "metal" => {
                     let c = def("#3fbf7f");
                     (json!({"color": hx(c), "bands": 3}), "", "", "#ffffff")
@@ -103,13 +103,15 @@ pub fn style_effects(name: &str, color: Option<Color>, size: f32) -> Result<Vec<
             let c = def("#ff2fa8");
             vec![
                 json!({"type": "color_overlay", "fit": true, "paint": {"linear": {"from": [0, 0], "to": [0.3, 1], "stops": [[0.0, hx(c.brighten(0.3))], [1.0, hx(c.deepen(0.25))]]}}}),
-                json!({"type": "emboss", "profile": "dome", "size": s * 2.2, "depth": 0.55, "specular": 0.9, "shininess": 24, "highlight": "#ffffff80", "shadow": "#00000045"}),
-                json!({"type": "gloss", "opacity": 0.4, "inset": s * 0.6, "height": 0.42}),
+                json!({"type": "emboss", "profile": "dome", "size": s * 2.2, "depth": 0.85, "specular": 1.1, "shininess": 26, "highlight": "#ffffffa0", "shadow": "#00000060"}),
+                // glossy band across the upper half of every letter
+                json!({"type": "gloss", "opacity": 0.62, "inset": s * 0.45, "height": 0.46}),
                 json!({"type": "outline_stack", "rings": [
                     {"color": hx(c.brighten(0.6).with_alpha(0.8)), "width": (s * 0.2).max(0.8), "inner": true},
                     {"color": "#ffa040", "bottom": "#ff6a20", "width": s * 0.6},
-                    {"color": hx(c.deepen(0.85)), "width": (s * 0.2).max(0.8)}]}),
-                json!({"type": "drop_shadow", "color": "#00000060", "dx": 0, "dy": s * 0.6, "blur": s * 0.7}),
+                    {"color": hx(c.deepen(0.9)), "width": s * 0.32}]}),
+                json!({"type": "extrude", "dx": 0, "dy": s * 1.7, "color": hx(c.deepen(0.62)), "far": hx(c.deepen(0.92))}),
+                json!({"type": "drop_shadow", "color": "#00000070", "dx": 0, "dy": s * 0.6, "blur": s * 0.7}),
             ]
         }
         "magic" => {

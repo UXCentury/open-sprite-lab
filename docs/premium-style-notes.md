@@ -161,4 +161,5 @@ depth and per-item effects.
 | layout-independent face gradients | `color_overlay` `fit` |
 | per-object lighting (jewels on a band) | `Item.effects` (per-item effect stacks) |
 | one-call looks | `styles::style_effects` / `finish_effects` → MCP `apply_style`, editor "✨ style" and "finish" |
-| complete symbols | recipes `premium_gem`, `premium_coin`, `premium_crown`, `premium_letter` |
+| glass sphere: inner nebula, refraction-dark edge, specular + bounce light | recipe `premium_orb` (clip layers in screen / multiply / add) |
+| complete symbols | recipes `premium_gem`, `premium_coin`, `premium_crown`, `premium_orb`, `premium_letter` |

@@ -1627,11 +1627,12 @@ fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32
                 let k = (j + 1) % 8;
                 let q = vec![corner(win[0], j), corner(win[0], k), corner(win[1], k), corner(win[1], j)];
                 let d = lit(cen(&q));
+                // steps alternate hard between light and dark: the hall-of-mirrors look
                 let band = match ri {
-                    0 => d * 0.4 - 0.15,
-                    1 => d * 0.75 + 0.05,
-                    2 => -d * 0.45 - 0.1,
-                    _ => d * 0.55 + 0.15,
+                    0 => d * 0.4 - 0.2,
+                    1 => d * 0.7 + 0.22,
+                    2 => -d * 0.35 - 0.42,
+                    _ => d * 0.55 + 0.3,
                 };
                 facets.push((q, band + flash((ri * 8 + j) as u32) * 0.6));
                 edge(corner(win[0], j), corner(win[1], j), 0.0);
@@ -1639,8 +1640,8 @@ fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32
             }
         }
         let tab: Vec<P> = (0..8).map(|j| corner(t, j)).collect();
-        facets.push((tab, 0.22));
-        for (s, v) in [(0.78f32, -0.3f32), (0.56, 0.12), (0.34, -0.36)] {
+        facets.push((tab, 0.08));
+        for (s, v) in [(0.8f32, -0.5f32), (0.6, 0.22), (0.4, -0.55), (0.2, 0.1)] {
             facets.push(((0..8).map(|j| corner(t * s, j)).collect(), v));
         }
     } else {
