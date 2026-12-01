@@ -729,47 +729,110 @@ fn premium(p: &mut Project, sid: &str, recipe: &str, params: &Value) -> R<()> {
         }
         "premium_crown" => {
             let ms = metal_style(s(params, "metal", "gold"));
+            let preset = match ms { "gold" => "slot_gold", m => m };
             let velvet = c(params, "velvet", "#b0122e");
-            let cap = layer(p, sid, "velvet", json!({}))?;
-            p.patch(&cap, &json!({"effects":[
-                {"type":"form_light","shadow": velvet.deepen(0.85).to_hex(),"light": velvet.brighten(0.45).to_hex(),"occlusion":0.7,"specular":0.2},
-                {"type":"noise","amount":0.12,"scale":1.2},
-                {"type":"outline","color": velvet.deepen(0.92).to_hex(),"width":1.2}]}))?;
-            put(p, &cap, json!([{"shape":{"type":"ellipse","rx":84,"ry":76},"style":{"fill": velvet},"x":128,"y":128}]))?;
-            let tips: [(f32, f32); 5] = [(-92.0, 76.0), (-46.0, 60.0), (0.0, 42.0), (46.0, 60.0), (92.0, 76.0)];
-            let body = layer(p, sid, "crown", json!({}))?;
-            let mut fxs = styled(ms, None, 6.0)?;
-            fxs[0]["size"] = json!(10.0);
-            p.patch(&body, &json!({"effects": fxs}))?;
-            let pts = json!([[-82,156],[-92,76],[-68,120],[-46,60],[-24,110],[0,42],[24,110],[46,60],[68,120],[92,76],[82,156]]);
-            put(p, &body, json!([{"name":"spires","shape":{"type":"path","points":pts,"closed":true},"style":{"fill":"#e0a020"},"x":128,"y":0}]))?;
-            let band = layer(p, sid, "band", json!({}))?;
-            let mut fxs = styled(ms, None, 5.0)?;
-            fxs[0]["profile"] = json!("ridge");
-            fxs[0]["size"] = json!(9.0);
-            p.patch(&band, &json!({"effects": fxs}))?;
-            put(p, &band, json!([{"name":"band","shape":{"type":"rect","w":188,"h":42,"radius":10},"style":{"fill":"#e0a020"},"x":128,"y":172}]))?;
-            // pearls on the tips
-            let pe = layer(p, sid, "pearls", json!({"effects":[
-                {"type":"form_light","shadow":"#7a6a80","light":"#ffffff","highlight":"#ffffff","occlusion":0.4,"specular":1.0,"shininess":30},
-                {"type":"outline","color":"#4a3a2a","width":0.8},
-                {"type":"drop_shadow","color":"#00000060","dx":0,"dy":2,"blur":2}]}))?;
-            let items: Vec<Value> = tips.iter().map(|(x, y)| json!({"shape":{"type":"ellipse","rx":9,"ry":9},"style":{"fill":"#f2e8f0"},"x":128.0 + x,"y":y - 7.0})).collect();
-            put(p, &pe, json!(items))?;
-            // jewels on the band, each with its own lighting so their glows don't mix
-            let jw = layer(p, sid, "jewels", json!({}))?;
-            for (name, cut, x, w, hh, col) in [("ruby", "oval", 128.0f32, 26.0f32, 34.0f32, "#e0102a"), ("sapphire", "round", 82.0, 22.0, 22.0, "#1f5cff"), ("emerald", "round", 174.0, 22.0, 22.0, "#12b060"), ("amethyst", "pear", 128.0, 16.0, 22.0, "#9a3cff")] {
-                let y = if name == "amethyst" { 92.0 } else { 172.0 };
-                let ids = put(p, &jw, json!([{"name":name,"shape":{"type":"jewel","cut":cut,"w":w,"h":hh,"seed":seed,"fire":0.5},"style":{"fill":col},"x":x,"y":y}]))?;
-                let mut fxs = styled("gem", Color::parse(col), 2.2)?;
-                if let Some(a) = fxs.as_array_mut() {
-                    // the setting: a thin gold collar around each stone
-                    a.insert(4, json!({"type":"outline_stack","rings":[{"color":"#ffe27a","width":1.6},{"color":"#6a2400","width":1.0}]}));
+            // every gold part is its own lit volume (per-item metal), so the crown reads as many
+            // bevelled pieces instead of one flat plate; the layer adds the shared outline stack
+            let metal_item = |size: f32, profile: &str| json!([{"type":"metal","preset":preset,"size":size,"profile":profile,"specular":1.3,"detail":0.25}]);
+            let ink = if ms == "gold" { "#4a1200" } else if ms == "silver" { "#18202c" } else { "#46163e" };
+            let lip = if ms == "silver" { "#ffffffb0" } else { "#fff4b0b0" };
+            let gold_layer = |p: &mut Project, name: &str, shadow: bool| -> R<String> {
+                let mut fx = vec![json!({"type":"outline_stack","rings":[{"color":lip,"width":0.9,"inner":true},{"color":ink,"width":1.6}]})];
+                if shadow {
+                    fx.push(json!({"type":"drop_shadow","color":"#00000080","dx":0,"dy":4,"blur":4}));
                 }
-                p.patch(&ids[0], &json!({"effects": fxs}))?;
+                layer(p, sid, name, json!({"effects": fx}))
+            };
+            let with_fx = |p: &mut Project, ids: &[String], fx: Value| -> R<()> {
+                for id in ids {
+                    p.patch(id, &json!({"effects": fx}))?;
+                }
+                Ok(())
+            };
+            // band: the front of a ring seen slightly from above, so both edges sag in the middle
+            let band_y = |x: f32, y0: f32| y0 + 9.0 * (1.0 - (x / 96.0).powi(2));
+            let curve = |y0: f32, y1: f32, hw: f32| -> Value {
+                let mut pts: Vec<[f32; 2]> = (0..=20).map(|i| { let x = -hw + 2.0 * hw * i as f32 / 20.0; [x, band_y(x, y0)] }).collect();
+                pts.extend((0..=20).rev().map(|i| { let x = -hw + 2.0 * hw * i as f32 / 20.0; [x, band_y(x, y1)] }));
+                json!(pts)
+            };
+            // velvet cap inside the crown: a soft dome with folds gathering to the top
+            let cap = layer(p, sid, "velvet", json!({"effects":[
+                {"type":"form_light","shadow": velvet.deepen(0.88).to_hex(),"light": velvet.brighten(0.5).to_hex(),"highlight": velvet.brighten(0.85).to_hex(),"occlusion":0.8,"specular":0.35,"shininess":9},
+                {"type":"rim_light","color":"#ff9ab8a0","width":7,"angle":320,"softness":0.85},
+                {"type":"noise","amount":0.1,"scale":1.2},
+                {"type":"outline","color": velvet.deepen(0.95).to_hex(),"width":1.2}]}))?;
+            put(p, &cap, json!([{"name":"cap","shape":{"type":"path","smooth":true,"points":[[-84,160],[-80,110],[-58,78],[-28,62],[0,58],[28,62],[58,78],[80,110],[84,160]]},"style":{"fill": velvet},"x":128,"y":0}]))?;
+            let folds = layer(p, sid, "velvet_folds", json!({"clip":true,"blend":"multiply","opacity":0.8,"effects":[{"type":"blur","radius":2.5}]}))?;
+            let dark = velvet.deepen(0.7).to_hex();
+            let mut fold_items = vec![];
+            for (x0, x1) in [(-62.0f32, -10.0f32), (-30.0, -4.0), (30.0, 4.0), (62.0, 10.0)] {
+                fold_items.push(json!({"shape":{"type":"stroke","points":[[x0 + 128.0, 150.0, 1.0],[(x0 + x1) * 0.5 + 128.0, 108.0, 0.8],[x1 + 128.0, 66.0, 0.2]],"width":7,"taper_end":0.6},"style":{"fill": dark},"x":0,"y":0}));
             }
+            put(p, &folds, json!(fold_items))?;
+            // sheen on the crests between the folds
+            let sheen = layer(p, sid, "velvet_sheen", json!({"clip":true,"blend":"screen","opacity":0.45,"effects":[{"type":"blur","radius":3}]}))?;
+            let lite = velvet.brighten(0.55).to_hex();
+            let mut sheen_items = vec![];
+            for (x0, x1) in [(-46.0f32, -8.0f32), (-14.0, -2.0), (14.0, 2.0), (46.0, 8.0)] {
+                sheen_items.push(json!({"shape":{"type":"stroke","points":[[x0 + 128.0, 150.0, 1.0],[(x0 + x1) * 0.5 + 128.0, 106.0, 0.7],[x1 + 128.0, 68.0, 0.2]],"width":6,"taper_end":0.6},"style":{"fill": lite},"x":0,"y":0}));
+            }
+            put(p, &sheen, json!(sheen_items))?;
+            // spires: outer ones behind, the tall center one in front
+            let sp = gold_layer(p, "spires", false)?;
+            let spire = |tx: f32, ty: f32, hw: f32| json!([[tx - hw, 156.0],[tx - hw * 0.45, 128.0],[tx - hw * 0.12, ty + 22.0],[tx, ty],[tx + hw * 0.12, ty + 22.0],[tx + hw * 0.45, 128.0],[tx + hw, 156.0]]);
+            let tips: [(f32, f32, f32); 5] = [(-84.0, 74.0, 18.0), (84.0, 74.0, 18.0), (-46.0, 60.0, 26.0), (46.0, 60.0, 26.0), (0.0, 40.0, 30.0)];
+            for (tx, ty, hw) in tips {
+                let ids = put(p, &sp, json!([{"name":"spire","shape":{"type":"path","points": spire(tx, ty, hw),"closed":true},"style":{"fill":"#e0a020"},"x":128,"y":0}]))?;
+                with_fx(p, &ids, metal_item(hw * 0.55, "dome"))?;
+            }
+            // band body + rolled top and bottom edges
+            let band = gold_layer(p, "band", true)?;
+            let body = put(p, &band, json!([{"name":"band","shape":{"type":"path","points": curve(146.0, 192.0, 96.0),"closed":true},"style":{"fill":"#e0a020"},"x":128,"y":0}]))?;
+            with_fx(p, &body, metal_item(24.0, "dome"))?;
+            let rolls = put(p, &band, json!([
+                {"name":"top_roll","shape":{"type":"path","points": curve(142.0, 152.0, 99.0),"closed":true},"style":{"fill":"#e0a020"},"x":128,"y":0},
+                {"name":"bottom_roll","shape":{"type":"path","points": curve(186.0, 197.0, 99.0),"closed":true},"style":{"fill":"#e0a020"},"x":128,"y":0}]))?;
+            with_fx(p, &rolls, metal_item(5.0, "dome"))?;
+            // a row of granulated beads along each roll
+            let beads = layer(p, sid, "beads", json!({"effects":[
+                {"type":"metal","preset":preset,"size":2.6,"profile":"dome","specular":1.4},
+                {"type":"outline","color": format!("{ink}c0"),"width":0.6}]}))?;
+            let mut bead_items = vec![];
+            for k in 0..19 {
+                let x = -90.0 + k as f32 * 10.0;
+                for y0 in [147.0f32, 191.5] {
+                    bead_items.push(json!({"shape":{"type":"ellipse","rx":2.4,"ry":2.4},"style":{"fill":"#e0a020"},"x":128.0 + x,"y":band_y(x, y0)}));
+                }
+            }
+            put(p, &beads, json!(bead_items))?;
+            // cut jewels, each in its own gold bezel, each lit on its own
+            let jw = layer(p, sid, "jewels", json!({}))?;
+            let stones = [("sapphire", "round", -58.0f32, 24.0f32, 24.0f32, "#1f5cff"), ("emerald", "round", 58.0, 24.0, 24.0, "#12b060"), ("ruby", "oval", 0.0, 28.0, 34.0, "#e0102a")];
+            for (name, cut, x, w, hh, col) in stones {
+                let y = band_y(x, 169.0);
+                let bz = put(p, &jw, json!([{"name": format!("{name}_bezel"),"shape":{"type":"jewel","cut":cut,"w":w + 8.0,"h":hh + 8.0},"style":{"fill":"#e0a020","details":false},"x":128.0 + x,"y":y}]))?;
+                with_fx(p, &bz, json!([{"type":"metal","preset":preset,"size":4,"profile":"ridge","specular":1.3},
+                    {"type":"outline_stack","rings":[{"color":lip,"width":0.7,"inner":true},{"color":ink,"width":1.2}]},
+                    {"type":"drop_shadow","color":"#3a0e00a0","dx":0,"dy":2,"blur":2}]))?;
+                let ids = put(p, &jw, json!([{"name":name,"shape":{"type":"jewel","cut":cut,"w":w,"h":hh,"seed":seed,"fire":0.5,"contrast":1.2},"style":{"fill":col},"x":128.0 + x,"y":y}]))?;
+                p.patch(&ids[0], &json!({"effects": styled("gem", Color::parse(col), 2.0)?}))?;
+            }
+            // small pear amethyst in a bezel on the center spire
+            let bz = put(p, &jw, json!([{"name":"amethyst_bezel","shape":{"type":"jewel","cut":"pear","w":22,"h":30},"style":{"fill":"#e0a020","details":false},"x":128,"y":96}]))?;
+            with_fx(p, &bz, json!([{"type":"metal","preset":preset,"size":3,"profile":"ridge","specular":1.3},{"type":"outline","color":ink,"width":1.0}]))?;
+            let am = put(p, &jw, json!([{"name":"amethyst","shape":{"type":"jewel","cut":"pear","w":15,"h":22,"seed":seed + 1,"fire":0.4},"style":{"fill":"#9a3cff"},"x":128,"y":97}]))?;
+            p.patch(&am[0], &json!({"effects": styled("gem", Color::parse("#9a3cff"), 1.6)?}))?;
+            // pearls: warm white with cool iridescent kicker and a crisp highlight
+            let pe = layer(p, sid, "pearls", json!({"effects":[
+                {"type":"form_light","shadow":"#7a6672","light":"#fffaf2","highlight":"#ffffff","occlusion":0.45,"specular":1.4,"shininess":40},
+                {"type":"rim_light","color":"#b8d0ffc0","width":3,"angle":300,"softness":0.7},
+                {"type":"outline_stack","rings":[{"color":"#3a2a2ad0","width":1.0}]},
+                {"type":"drop_shadow","color":"#00000070","dx":0,"dy":2,"blur":2}]}))?;
+            let items: Vec<Value> = tips.iter().map(|(x, y, _)| json!({"shape":{"type":"ellipse","rx":9.5,"ry":9.5},"style":{"fill":"#efe6ea"},"x":128.0 + x,"y":y - 6.0})).collect();
+            put(p, &pe, json!(items))?;
             let gl = layer(p, sid, "glints", json!({"effects":[{"type":"glow","color":"#fff4c0","radius":4}]}))?;
-            put(p, &gl, json!([{"shape":{"type":"glint","size":30,"rays":8},"x":86,"y":66},{"shape":{"type":"glint","size":18},"x":186,"y":158}]))?;
+            put(p, &gl, json!([{"shape":{"type":"glint","size":30,"rays":8},"x":84,"y":62},{"shape":{"type":"glint","size":18},"x":190,"y":150}]))?;
             p.sprite_mut(sid)?.post = crate::styles::finish_effects("warm")?;
         }
         _ => unreachable!(),
