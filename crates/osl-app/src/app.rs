@@ -735,7 +735,8 @@ impl EditorApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             if let Some(id) = self.selected.clone() {
                 ui.heading("Item");
-                self.edit_node(ui, &id, &["id"]);
+                self.edit_node(ui, &id, &["id", "effects"]);
+                self.effects_editor(ui, &id);
                 ui.horizontal(|ui| {
                     if ui.button("Duplicate").clicked() {
                         self.duplicate_selected();
@@ -773,6 +774,19 @@ impl EditorApp {
             if let Some(sid) = self.sprite.clone() {
                 ui.heading("Sprite");
                 self.edit_node(ui, &sid, &["id", "layers"]);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("finish");
+                    for f in osl_core::styles::FINISHES {
+                        if ui.small_button(f.name).on_hover_text(f.about).clicked() {
+                            if let Ok(post) = osl_core::styles::finish_effects(f.name) {
+                                self.begin_edit();
+                                if self.project.patch(&sid, &json!({ "post": post })).is_ok() {
+                                    self.changed();
+                                }
+                            }
+                        }
+                    }
+                });
                 ui.horizontal_wrapped(|ui| {
                     ui.label("palette");
                     let pal = self.project.palette.clone();
@@ -849,7 +863,11 @@ impl EditorApp {
                     ("bloom", json!({"type":"bloom","threshold":0.78,"radius":6,"strength":0.5})),
                     ("sharpen", json!({"type":"sharpen","amount":0.5,"radius":1.2})),
                     ("cel shade", json!({"type":"cel_shade","amount":0.5,"softness":0.15})),
-                    ("rim light", json!({"type":"rim_light","color":"#ffffffaa","width":3,"angle":120})),
+                    ("rim light", json!({"type":"rim_light","color":"#ffffffaa","width":3,"angle":120,"softness":0,"strength":1})),
+                    ("kicker (soft back rim)", json!({"type":"rim_light","color":"#ffb0e8c0","width":8,"angle":320,"softness":0.8,"strength":1})),
+                    ("outline stack (light / color / ink)", json!({"type":"outline_stack","rings":[{"color":"#fff6c0e0","width":1.2,"inner":true},{"color":"#ff8a1c","bottom":"#c83a00","width":4},{"color":"#3a0a00","width":2.5}]})),
+                    ("extrude (3D depth)", json!({"type":"extrude","dx":0,"dy":8,"color":"#a0146e","far":"#3a0630"})),
+                    ("sparkle (star glints)", json!({"type":"sparkle","count":4,"size":14,"color":"#ffffff","threshold":0.8,"seed":0})),
                     ("gradient overlay", json!({"type":"color_overlay","paint":{"linear":{"from":[0,0],"to":[0,h],"stops":[[0,"#ffffff"],[1,"#5a2ca0"]]}},"mode":"multiply","opacity":1})),
                     ("noise / grain", json!({"type":"noise","amount":0.2,"scale":2})),
                     ("hatching", json!({"type":"hatch","color":"#14141e96","spacing":5,"angle":120,"coverage":0.45})),
@@ -861,6 +879,19 @@ impl EditorApp {
                     if ui.button(n).clicked() {
                         effects.as_array_mut().unwrap().push(e);
                         changed = true;
+                    }
+                }
+            });
+            ui.menu_button("✨ style", |ui| {
+                // premium presets replace the stack; tinted with the current fill color
+                let tint = Color::parse(&self.fill_color);
+                let size = self.current_sprite().map(|s| (s.width.min(s.height) as f32 * 0.024).max(2.0)).unwrap_or(6.0);
+                for st in osl_core::styles::STYLES {
+                    if ui.button(st.name).on_hover_text(st.about).clicked() {
+                        if let Ok(fx) = osl_core::styles::style_effects(st.name, tint, size) {
+                            effects = serde_json::to_value(fx).unwrap_or(json!([]));
+                            changed = true;
+                        }
                     }
                 }
             });

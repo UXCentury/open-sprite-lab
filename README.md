@@ -27,6 +27,13 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
 - **S-grade finish.** Smooth rendered volume under the brushwork (`form_light`), gemstones with
   light passing through them and caustic sparkles, bloom and sharpening as sprite-wide `post`
   effects, and 2× supersampled previews and exports.
+- **Premium slot style.** Cut `jewel` stones (round, oval, cushion, marquise, pear, heart,
+  trillion, emerald) with full facet maps and the pavilion refracted through the table;
+  `outline_stack` (light lip, colour band, dark ink in one pass), `extrude` block depth,
+  `sparkle` star glints, soft kicker rim lights, tinted bloom, lemon `slot_gold` and any-hue
+  banded metal; per-item effect stacks; one-call styles (`apply_style`: gold, gem, letter,
+  candy, magic…) and the `premium_gem`, `premium_coin`, `premium_crown` and `premium_letter`
+  recipes. Technique notes: [docs/premium-style-notes.md](docs/premium-style-notes.md).
 - **Premium detail.** SVG path shapes (Bézier curves and arcs) for any outline, 27 built-in
   emblems, polished **metal** materials (gold, silver, bronze, copper, steel, rose gold,
   obsidian) with banded reflections, glassy gloss, carved faceted gem faces, brilliant-cut
@@ -113,7 +120,7 @@ the `openspritelab://guide` resource.
 | Inspector | every parameter of the selected item, layer, effect and sprite |
 | 🖌 Paint form | paints the selected layer's shape with shadow, light and highlight strokes on a clipping layer |
 | **S** stamp | icons, faceted gem faces, symbol frames, diamonds, cushions, glints, scrollwork |
-| Recipes menu | complete sprites in one click: slot_symbol, jewel_cushion, flame_sword, slime, portal, impact, bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion |
+| Recipes menu | complete sprites in one click: premium_gem, premium_coin, premium_crown, premium_letter, slot_symbol, jewel_cushion, flame_sword, slime, portal, impact, bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion |
 | ▶ play | previews `name_01…` frame sequences at the chosen fps |
 
 Other shortcuts: Ctrl+Z / Ctrl+Shift+Z undo and redo, Ctrl+D duplicate, Del delete, mouse wheel

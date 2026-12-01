@@ -650,6 +650,28 @@ pub enum Shape {
         #[serde(default)]
         thickness: Option<f32>,
     },
+    /// Front-view cut gemstone with a full facet map: table, star, kite (bezel) and upper-girdle
+    /// facets, plus the pavilion reflected through the table (arrows / bow-tie) and spectral fire.
+    /// `cut`: round | oval | cushion | marquise | pear | heart | trillion | emerald (step cut).
+    /// `w` × `h` is the girdle size; the facets are shaded from the fill color, lit from the top-left.
+    Jewel {
+        #[serde(default = "d_round")]
+        cut: String,
+        w: f32,
+        #[serde(default)]
+        h: Option<f32>,
+        /// Table size relative to the girdle (0..1).
+        #[serde(default = "d_jtable")]
+        table: f32,
+        /// Facet contrast (0 = flat, 1 = default, 1.5 = punchy).
+        #[serde(default = "d_one")]
+        contrast: f32,
+        /// Spectral fire flashes (0..1).
+        #[serde(default = "d_half")]
+        fire: f32,
+        #[serde(default)]
+        seed: u32,
+    },
     /// Sparkle / lens glint: thin 4-ray (or 8-ray) star.
     Glint {
         size: f32,
@@ -667,6 +689,12 @@ pub enum Shape {
     Image { path: String, w: f32, h: f32 },
 }
 
+fn d_round() -> String {
+    "round".into()
+}
+fn d_jtable() -> f32 {
+    0.52
+}
 fn d_count3() -> u32 {
     3
 }
@@ -750,6 +778,7 @@ impl Shape {
             Shape::Diamond { .. } => "diamond",
             Shape::Cushion { .. } => "cushion",
             Shape::Glint { .. } => "glint",
+            Shape::Jewel { .. } => "jewel",
             Shape::Coin { .. } => "coin",
             Shape::Scroll { .. } => "scroll",
             Shape::Facet { .. } => "facet",
@@ -786,6 +815,15 @@ impl Shape {
                 }
                 Ok(())
             }
+            Shape::Jewel { cut, w, h, .. } => {
+                if !w.is_finite() || h.is_some_and(|h| !h.is_finite()) {
+                    return Err("jewel has non-finite size".into());
+                }
+                if !crate::geom::JEWEL_CUTS.contains(&cut.as_str()) {
+                    return Err(format!("unknown jewel cut '{cut}'. Cuts: {}", crate::geom::JEWEL_CUTS.join(", ")));
+                }
+                Ok(())
+            }
             Shape::Icon { name, .. } => crate::svg::icon_path(name)
                 .map(|_| ())
                 .ok_or_else(|| format!("unknown icon '{name}'. Icons: {}", crate::svg::ICONS)),
@@ -818,6 +856,7 @@ impl Shape {
             Shape::Coin { .. } => Style::inked("#f0b420", "#5a2c02", 1.2),
             Shape::Scroll { .. } => Style::inked("#e0b040", "#3a2206", 1.5),
             Shape::Facet { .. } => Style::filled("#2f9cf0"),
+            Shape::Jewel { .. } => Style::filled("#2a6bff"),
             Shape::Icon { .. } => Style::inked("#ffd23f", "#2a1606", 2.5),
             Shape::Path { closed: false, .. } => Style {
                 fill: None,
@@ -952,6 +991,9 @@ pub enum Effect {
         radius: f32,
         #[serde(default = "d_half")]
         strength: f32,
+        /// Tint the bloom light (warm gold, magic violet…); default keeps the source color.
+        #[serde(default)]
+        tint: Option<Color>,
     },
     /// Unsharp-mask sharpening for crisp, finished edges and texture.
     Sharpen {
@@ -990,8 +1032,12 @@ pub enum Effect {
         blur: f32,
     },
     /// Paint a fill over the layer's pixels (sprite-space coordinates), e.g. a gradient.
+    /// With `fit: true` the paint's coordinates are 0..1 across the layer's visible bounds
+    /// instead (`from:[0,0], to:[0,1]` = top-to-bottom gradient whatever the layout).
     ColorOverlay {
         paint: Paint,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fit: bool,
         /// "normal" | "multiply" | "screen" | "overlay" | "add"
         #[serde(default = "d_normal")]
         mode: String,
@@ -1043,12 +1089,49 @@ pub enum Effect {
         #[serde(default = "d_soft")]
         softness: f32,
     },
-    /// Bright line along the edges that face the light.
+    /// Bright line along the edges that face the light. `softness` (0..1) turns the hard line
+    /// into a soft falloff into the form; an `angle` opposite the key light makes a colored
+    /// kicker / back light on the shadow side.
     RimLight {
         color: Color,
         width: f32,
         #[serde(default = "d_angle")]
         angle: f32,
+        #[serde(default)]
+        softness: f32,
+        #[serde(default = "d_one")]
+        strength: f32,
+    },
+    /// Several outline rings in one pass, the slot-art "outline stack": `rings` are listed from
+    /// the silhouette outward, e.g. a light inner line, a saturated band and a dark outer ink.
+    /// `inner: true` rings are drawn inside the edge instead (a bright lip just inside the form).
+    /// A ring with `bottom` fades vertically from `color` (top) to `bottom`.
+    OutlineStack { rings: Vec<OutlineRing> },
+    /// Solid 3D extrusion behind the silhouette (block letters, chunky badges): `dx`,`dy` is the
+    /// depth direction and length, shaded from `color` (near) to `far`.
+    Extrude {
+        #[serde(default)]
+        dx: f32,
+        #[serde(default = "d_six")]
+        dy: f32,
+        color: Color,
+        #[serde(default)]
+        far: Option<Color>,
+    },
+    /// Star glints on the brightest highlights (polished gold, gems): `count` 4-ray sparkles,
+    /// biggest on the hottest pixels.
+    Sparkle {
+        #[serde(default = "d_four")]
+        count: u32,
+        #[serde(default = "d_sparkle_size")]
+        size: f32,
+        #[serde(default = "d_white")]
+        color: Color,
+        /// Brightness (0..1) a pixel needs to carry a glint.
+        #[serde(default = "d_bloom_t")]
+        threshold: f32,
+        #[serde(default)]
+        seed: u32,
     },
     /// Recolor by brightness through a gradient (draw in grays, map to fire/ice/poison).
     GradientMap {
@@ -1060,9 +1143,16 @@ pub enum Effect {
     /// Polished metal: re-lights the layer as gold/silver/bronze… with multi-band reflections
     /// that follow the form. Painted darker details stay visible.
     Metal {
-        /// gold | silver | bronze | copper | steel | rose_gold | obsidian, or give `ramp`.
+        /// gold | slot_gold | pale_gold | silver | bronze | copper | steel | rose_gold | pink_gold |
+        /// obsidian, or give `ramp`, or `color` to build a banded ramp from any base color.
         #[serde(default = "d_gold")]
         preset: String,
+        /// Generate a multi-band reflection ramp from this base color (overrides `preset`).
+        #[serde(default)]
+        color: Option<Color>,
+        /// Number of light/dark reflection bands in a generated ramp (2..5, default 3).
+        #[serde(default)]
+        bands: u32,
         /// Bevel width in px for the reflections.
         #[serde(default = "d_metal_size")]
         size: f32,
@@ -1104,6 +1194,25 @@ pub enum Effect {
 
 fn d_angle() -> f32 {
     120.0
+}
+fn d_six() -> f32 {
+    6.0
+}
+fn d_sparkle_size() -> f32 {
+    14.0
+}
+
+/// One ring of an `outline_stack`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OutlineRing {
+    pub color: Color,
+    pub width: f32,
+    /// Draw inside the silhouette edge instead of outside.
+    #[serde(default)]
+    pub inner: bool,
+    /// Vertical gradient: `color` at the top of the form, `bottom` at its bottom.
+    #[serde(default)]
+    pub bottom: Option<Color>,
 }
 fn d_hl() -> Color {
     Color([255, 255, 255, 200])
@@ -1225,6 +1334,9 @@ impl Effect {
             Effect::Metal { .. } => "metal",
             Effect::Gloss { .. } => "gloss",
             Effect::RimLight { .. } => "rim_light",
+            Effect::OutlineStack { .. } => "outline_stack",
+            Effect::Extrude { .. } => "extrude",
+            Effect::Sparkle { .. } => "sparkle",
             Effect::GradientMap { .. } => "gradient_map",
             Effect::Blur { .. } => "blur",
             Effect::Pixelate { .. } => "pixelate",
@@ -1246,6 +1358,10 @@ pub struct Item {
     pub shape: Shape,
     #[serde(default)]
     pub style: Style,
+    /// Effects on this item alone, applied before it joins its layer (a gem's glow that
+    /// shouldn't light the frame next to it, a single jewel's sparkle…).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<Effect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]

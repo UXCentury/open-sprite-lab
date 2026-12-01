@@ -25,6 +25,10 @@ pub const RECIPES: &[RecipeInfo] = &[
     RecipeInfo { name: "portal", about: "Glowing magic vortex portal with rings and sparks", params: "color, size" },
     RecipeInfo { name: "impact", about: "Comic impact burst VFX with shockwave ring and shards (try make_frames on it)", params: "color, size" },
     RecipeInfo { name: "slot_symbol", about: "Premium slot/match-3 symbol: hand-painted faceted gem in a polished metal frame, engraved emblem, gold scrollwork", params: "style (painted|clean), shape (rhombus|triangle|triangle_up|hexagon|hexagon_flat|square|octagon), color, icon (any icon name), icon_metal (none = engraved|gold|silver|steel|bronze), icon_color, frame (gold|silver|bronze|rose_gold|steel|obsidian), clasp (bool: scrollwork under the frame), flourish (bool: small crest on top), seed, size" },
+    RecipeInfo { name: "premium_gem", about: "S-grade cut gemstone (full facet map, internal refraction, fire) in a beaded metal bezel with prongs, glints and bloom", params: "cut (round|oval|cushion|marquise|pear|heart|trillion|emerald), color, setting (gold|silver|pink_gold|none), seed, size" },
+    RecipeInfo { name: "premium_coin", about: "Slot gold coin: raised rim with a groove, recessed field, relief emblem, dentil beads, sparkles; tilt shows the thick edge", params: "icon (any icon name), metal (gold|silver|pink_gold), tilt (0..1), size" },
+    RecipeInfo { name: "premium_crown", about: "Gold crown with velvet cap, pearl-tipped spires and cut jewels on the band (each jewel lit by its own per-item effects)", params: "velvet (color), metal (gold|silver|pink_gold), size" },
+    RecipeInfo { name: "premium_letter", about: "Title lettering (WIN, BIG, MEGA…): gradient face, bevel, light/colored/dark outline stack, 3D extrusion in a contrasting color, sparkles", params: "text, color, depth (extrusion color, default magenta-maroon), glyph (px glyph height), style (letter|candy)" },
     RecipeInfo { name: "jewel_cushion", about: "Hand-painted treasure resting on a painted velvet cushion with gold piping and tassels", params: "style (painted|clean), object (diamond|goblet|apple|crown|any icon name), velvet (color), trim (color), metal (gold|silver|...), color, seed, size" },
 ];
 
@@ -101,12 +105,21 @@ fn st(v: Value) -> Style {
 pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) -> R<String> {
     let size = u(params, "size", match recipe {
         "claw_slash" => 384,
-        "score_digits" => 0,
+        "score_digits" | "premium_letter" => 0,
         _ => 256,
     });
     let name = s(params, "name", recipe).to_string();
     let sid = match sprite {
         Some(id) => p.sprite(id)?.id.clone(),
+        None if recipe == "premium_letter" => {
+            let text = s(params, "text", "WIN");
+            let gh = f(params, "glyph", 96.0);
+            let longest = text.split('\n').map(|l| l.chars().count()).max().unwrap_or(1) as f32;
+            let lines = text.split('\n').count() as f32;
+            let w = (longest * gh * 0.9 + gh * 0.9) as u32;
+            let h = (gh * (1.0 + 1.35 * (lines - 1.0)) + gh * 0.95) as u32;
+            p.add_sprite(&name, w, h)
+        }
         None if recipe == "score_digits" => {
             let text = s(params, "text", "0123456789");
             let gh = f(params, "glyph", 96.0);
@@ -266,6 +279,41 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
             p.add_item(&top, "glint", sh(json!({"type":"stroke","points":[[-r*0.62,-r*0.1,0.6],[-r*0.5,-r*0.45,1.0],[-r*0.2,-r*0.7,0.5]],"width":r*0.14,"taper_start":0.3,"taper_end":0.5})),
                 Some(st(json!({"fill":"#ffffffd0"}))), Transform::at(w/2.0, h/2.0 + r*0.15))?;
             p.layer_mut(&glass)?.effects = vec![fx(json!({"type":"drop_shadow","color":"#00000055","dx":3.0*k,"dy":6.0*k,"blur":6.0*k}))];
+        }
+        "premium_letter" => {
+            let text = s(params, "text", "WIN").to_string();
+            let gh = f(params, "glyph", 96.0);
+            let style = s(params, "style", "letter");
+            let col = params.get("color").and_then(|v| v.as_str()).and_then(Color::parse);
+            let l = p.add_layer(&sid, "letters")?;
+            // sit a little high: the extrusion hangs below
+            p.add_item(&l, "text", sh(json!({"type":"text","text":text,"size":gh,"weight":0.26,"spacing":gh*0.04})),
+                Some(st(json!({"fill":"#ffffff"}))), Transform::at(w / 2.0, h / 2.0 - gh * 0.06))?;
+            let mut fxs = crate::styles::style_effects(style, col, gh * 0.075)?;
+            if let Some(d) = params.get("depth").and_then(|v| v.as_str()).and_then(Color::parse) {
+                for e in fxs.iter_mut() {
+                    if let Effect::Extrude { color, far, .. } = e {
+                        *color = d;
+                        *far = Some(d.deepen(0.75));
+                    }
+                }
+            }
+            fxs.push(fx(json!({"type":"sparkle","count":2,"size":gh*0.2,"threshold":0.9,"seed":3})));
+            p.layer_mut(&l)?.effects = fxs;
+            p.sprite_mut(&sid)?.post = crate::styles::finish_effects("premium")?;
+            p.sprite_mut(&sid)?.tags.push("ui".into());
+        }
+        "premium_gem" | "premium_coin" | "premium_crown" => {
+            let design = 256u32;
+            {
+                let sp = p.sprite_mut(&sid)?;
+                sp.width = design;
+                sp.height = design;
+            }
+            premium(p, &sid, recipe, params)?;
+            if size != design {
+                p.resize_sprite(&sid, size, size, true)?;
+            }
         }
         "flame_sword" | "slime" | "portal" | "impact" | "slot_symbol" | "jewel_cushion" => {
             // designed on a 256 canvas, then scaled to the requested size
@@ -557,4 +605,175 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
         }
     }
     Ok(sid)
+}
+
+
+/// Metal style name for a `metal`/`setting` param.
+fn metal_style(m: &str) -> &'static str {
+    match m {
+        "silver" | "platinum" | "steel" => "silver",
+        "pink_gold" | "rose_gold" | "pink" => "pink_gold",
+        _ => "gold",
+    }
+}
+
+fn styled(name: &str, color: Option<Color>, size: f32) -> R<Value> {
+    Ok(serde_json::to_value(crate::styles::style_effects(name, color, size)?).unwrap())
+}
+
+/// The premium_* recipes, designed on a 256 × 256 canvas.
+fn premium(p: &mut Project, sid: &str, recipe: &str, params: &Value) -> R<()> {
+    let seed = u(params, "seed", 3);
+    match recipe {
+        "premium_gem" => {
+            let cut = s(params, "cut", "oval").to_string();
+            if !crate::geom::JEWEL_CUTS.contains(&cut.as_str()) {
+                return Err(format!("unknown cut '{cut}'. Cuts: {}", crate::geom::JEWEL_CUTS.join(", ")));
+            }
+            let col = c(params, "color", "#2a6bff");
+            let setting = s(params, "setting", "gold").to_string();
+            // fit the cut into the canvas: elongated cuts get a narrower girdle
+            let h0 = crate::geom::jewel_default_h(&cut, 1.0);
+            let gw = (150.0f32).min(150.0 / h0);
+            let gh = gw * h0;
+            let cy = 128.0;
+            if setting != "none" {
+                let ms = metal_style(&setting);
+                let bez = layer(p, sid, "bezel", json!({}))?;
+                let mut fxs = styled(ms, None, 5.0)?;
+                fxs[0]["profile"] = json!("ridge");
+                fxs[0]["size"] = json!(7.0);
+                p.patch(&bez, &json!({"effects": fxs}))?;
+                let (bw, bh) = (gw + 26.0, gh + 26.0);
+                let mut items = vec![json!({"name":"bezel","shape":{"type":"jewel","cut":cut,"w":bw,"h":bh},"style":{"fill":"#d8a030","details":false},"y":cy})];
+                // granulated beads around the bezel
+                let n = 28;
+                for k in 0..n {
+                    let a = k as f32 / n as f32 * std::f32::consts::TAU;
+                    let r = crate::geom::jewel_point(&cut, gw + 37.0, Some(gh + 37.0), a);
+                    items.push(json!({"name":"bead","shape":{"type":"ellipse","rx":3.6,"ry":3.6},"style":{"fill":"#e0b040"},"x":128.0 + r[0],"y":cy + r[1]}));
+                }
+                put(p, &bez, json!(items))?;
+            }
+            let g = layer(p, sid, "gem", json!({}))?;
+            p.patch(&g, &json!({"effects": styled("gem", Some(col), 5.0)?}))?;
+            put(p, &g, json!([{"name":"jewel","shape":{"type":"jewel","cut":cut,"w":gw,"h":gh,"contrast":1.15,"fire":0.6,"seed":seed},"style":{"fill": col},"y":cy}]))?;
+            if setting != "none" {
+                // four claw prongs gripping the girdle on the diagonals
+                let pr = layer(p, sid, "prongs", json!({}))?;
+                p.patch(&pr, &json!({"effects": styled(metal_style(&setting), None, 3.0)?}))?;
+                let items: Vec<Value> = (0..4).map(|k| {
+                    let deg = 45.0 + 90.0 * k as f32;
+                    let q = crate::geom::jewel_point(&cut, gw, Some(gh), deg.to_radians());
+                    json!({"name":"prong","shape":{"type":"leaf","length":20,"width":10,"vein":false},"style":{"fill":"#e0b040"},"x":128.0 + q[0],"y":cy + q[1],"rotation":deg})
+                }).collect();
+                put(p, &pr, json!(items))?;
+            }
+            let gl = layer(p, sid, "glints", json!({"effects":[{"type":"glow","color":"#ffffffc0","radius":4}]}))?;
+            put(p, &gl, json!([{"shape":{"type":"glint","size":34,"rays":8},"x":128.0 - gw * 0.22,"y":cy - gh * 0.3},
+                {"shape":{"type":"glint","size":16},"x":128.0 + gw * 0.3,"y":cy + gh * 0.24}]))?;
+            p.sprite_mut(sid)?.post = crate::styles::finish_effects("premium")?;
+        }
+        "premium_coin" => {
+            let ms = metal_style(s(params, "metal", "gold"));
+            let tilt = f(params, "tilt", 0.0).clamp(0.0, 1.2);
+            let kx = tilt.cos();
+            let r = 104.0;
+            let ex = r * tilt.sin() * 0.2;
+            let cx = 128.0 + ex * 0.5;
+            if tilt > 0.02 {
+                // the coin's thickness: a darker reeded edge peeking out on the right
+                let ed = layer(p, sid, "edge", json!({}))?;
+                let mut fxs = styled(ms, None, 4.0)?;
+                if let Some(a) = fxs.as_array_mut() {
+                    a.insert(1, json!({"type":"texture","kind":"brushed","angle":0,"scale":1.5,"amount":0.6,"color":"#4a1600"}));
+                    a.insert(2, json!({"type":"color_adjust","brightness":-0.12}));
+                }
+                p.patch(&ed, &json!({"effects": fxs}))?;
+                put(p, &ed, json!([{"shape":{"type":"ellipse","rx":r * kx,"ry":r},"style":{"fill":"#c88a20"},"x":cx - ex,"y":128}]))?;
+            }
+            let disc = layer(p, sid, "rim", json!({}))?;
+            let mut fxs = styled(ms, None, 6.0)?;
+            fxs[0]["profile"] = json!("ridge");
+            fxs[0]["size"] = json!(r * 0.2);
+            p.patch(&disc, &json!({"effects": fxs}))?;
+            put(p, &disc, json!([{"shape":{"type":"ellipse","rx":r * kx,"ry":r},"style":{"fill":"#e0a020"},"x":cx,"y":128}]))?;
+            // recessed field: a gentle cushion set below the rim
+            let field = layer(p, sid, "field", json!({"effects":[
+                {"type":"metal","preset": if ms == "gold" { "slot_gold" } else { ms },"size":30,"profile":"dome","specular":0.6,"detail":0.2},
+                {"type":"inner_shadow","color":"#3a0e00b0","dx":1.5,"dy":3,"blur":4},
+                {"type":"noise","amount":0.05,"scale":3}]}))?;
+            put(p, &field, json!([{"shape":{"type":"ellipse","rx":r * 0.7 * kx,"ry":r * 0.7},"style":{"fill":"#e0a020"},"x":cx,"y":128}]))?;
+            // dentils around the field
+            let beads = layer(p, sid, "dentils", json!({"effects":[
+                {"type":"metal","preset": if ms == "gold" { "slot_gold" } else { ms },"size":2.5,"profile":"dome","specular":1.2},
+                {"type":"outline","color":"#5a1800a0","width":0.6}]}))?;
+            let n = 40;
+            let items: Vec<Value> = (0..n).map(|k| {
+                let a = k as f32 / n as f32 * std::f32::consts::TAU;
+                json!({"shape":{"type":"ellipse","rx":2.8 * kx,"ry":2.8},"style":{"fill":"#e0a020"},"x":cx + a.cos() * r * 0.765 * kx,"y":128.0 + a.sin() * r * 0.765})
+            }).collect();
+            put(p, &beads, json!(items))?;
+            // relief emblem
+            let em = layer(p, sid, "emblem", json!({"effects":[
+                {"type":"metal","preset": if ms == "gold" { "slot_gold" } else { ms },"size":7,"profile":"smooth","specular":1.3,"detail":0.2},
+                {"type":"outline_stack","rings":[{"color":"#fff8c080","width":0.7,"inner":true},{"color":"#6a2000c0","width":1.0}]},
+                {"type":"drop_shadow","color":"#3a0e00a0","dx":2,"dy":3,"blur":2.5}]}))?;
+            let icon = s(params, "icon", "star").to_string();
+            crate::svg::icon_path(&icon).ok_or_else(|| format!("unknown icon '{icon}'. Icons: {}", crate::svg::ICONS))?;
+            let mut it = json!({"shape":{"type":"icon","name":icon,"size":r * 0.95},"style":{"fill":"#e0a020"},"x":cx,"y":128});
+            it["scale"] = json!(1.0);
+            let ids = put(p, &em, json!([it]))?;
+            p.patch(&ids[0], &json!({"transform":{"scale_x": kx}}))?;
+            p.sprite_mut(sid)?.post = crate::styles::finish_effects("warm")?;
+        }
+        "premium_crown" => {
+            let ms = metal_style(s(params, "metal", "gold"));
+            let velvet = c(params, "velvet", "#b0122e");
+            let cap = layer(p, sid, "velvet", json!({}))?;
+            p.patch(&cap, &json!({"effects":[
+                {"type":"form_light","shadow": velvet.deepen(0.85).to_hex(),"light": velvet.brighten(0.45).to_hex(),"occlusion":0.7,"specular":0.2},
+                {"type":"noise","amount":0.12,"scale":1.2},
+                {"type":"outline","color": velvet.deepen(0.92).to_hex(),"width":1.2}]}))?;
+            put(p, &cap, json!([{"shape":{"type":"ellipse","rx":84,"ry":76},"style":{"fill": velvet},"x":128,"y":128}]))?;
+            let tips: [(f32, f32); 5] = [(-92.0, 76.0), (-46.0, 60.0), (0.0, 42.0), (46.0, 60.0), (92.0, 76.0)];
+            let body = layer(p, sid, "crown", json!({}))?;
+            let mut fxs = styled(ms, None, 6.0)?;
+            fxs[0]["size"] = json!(10.0);
+            p.patch(&body, &json!({"effects": fxs}))?;
+            let pts = json!([[-82,156],[-92,76],[-68,120],[-46,60],[-24,110],[0,42],[24,110],[46,60],[68,120],[92,76],[82,156]]);
+            put(p, &body, json!([{"name":"spires","shape":{"type":"path","points":pts,"closed":true},"style":{"fill":"#e0a020"},"x":128,"y":0}]))?;
+            let band = layer(p, sid, "band", json!({}))?;
+            let mut fxs = styled(ms, None, 5.0)?;
+            fxs[0]["profile"] = json!("ridge");
+            fxs[0]["size"] = json!(9.0);
+            p.patch(&band, &json!({"effects": fxs}))?;
+            put(p, &band, json!([{"name":"band","shape":{"type":"rect","w":188,"h":42,"radius":10},"style":{"fill":"#e0a020"},"x":128,"y":172}]))?;
+            // pearls on the tips
+            let pe = layer(p, sid, "pearls", json!({"effects":[
+                {"type":"form_light","shadow":"#7a6a80","light":"#ffffff","highlight":"#ffffff","occlusion":0.4,"specular":1.0,"shininess":30},
+                {"type":"outline","color":"#4a3a2a","width":0.8},
+                {"type":"drop_shadow","color":"#00000060","dx":0,"dy":2,"blur":2}]}))?;
+            let items: Vec<Value> = tips.iter().map(|(x, y)| json!({"shape":{"type":"ellipse","rx":9,"ry":9},"style":{"fill":"#f2e8f0"},"x":128.0 + x,"y":y - 7.0})).collect();
+            put(p, &pe, json!(items))?;
+            // jewels on the band, each with its own lighting so their glows don't mix
+            let jw = layer(p, sid, "jewels", json!({}))?;
+            for (name, cut, x, w, hh, col) in [("ruby", "oval", 128.0f32, 26.0f32, 34.0f32, "#e0102a"), ("sapphire", "round", 82.0, 22.0, 22.0, "#1f5cff"), ("emerald", "round", 174.0, 22.0, 22.0, "#12b060"), ("amethyst", "pear", 128.0, 16.0, 22.0, "#9a3cff")] {
+                let y = if name == "amethyst" { 92.0 } else { 172.0 };
+                let ids = put(p, &jw, json!([{"name":name,"shape":{"type":"jewel","cut":cut,"w":w,"h":hh,"seed":seed,"fire":0.5},"style":{"fill":col},"x":x,"y":y}]))?;
+                let mut fxs = styled("gem", Color::parse(col), 2.2)?;
+                if let Some(a) = fxs.as_array_mut() {
+                    // the setting: a thin gold collar around each stone
+                    a.insert(4, json!({"type":"outline_stack","rings":[{"color":"#ffe27a","width":1.6},{"color":"#6a2400","width":1.0}]}));
+                }
+                p.patch(&ids[0], &json!({"effects": fxs}))?;
+            }
+            let gl = layer(p, sid, "glints", json!({"effects":[{"type":"glow","color":"#fff4c0","radius":4}]}))?;
+            put(p, &gl, json!([{"shape":{"type":"glint","size":30,"rays":8},"x":86,"y":66},{"shape":{"type":"glint","size":18},"x":186,"y":158}]))?;
+            p.sprite_mut(sid)?.post = crate::styles::finish_effects("warm")?;
+        }
+        _ => unreachable!(),
+    }
+    p.sprite_mut(sid)?.tags.push("symbol".into());
+    Ok(())
 }

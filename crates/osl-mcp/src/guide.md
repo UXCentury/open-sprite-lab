@@ -44,6 +44,7 @@ project
 | svg | d (SVG path data), center? (true), even_odd?, scale? | **anything**: Bézier/arc outlines for goblets, crowns, weapons, creatures |
 | icon | name, size | built-in emblems: bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, goblet, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune |
 | facet | sides, radius, table? (0.55), contrast?, rotate? | cut gem face: girdle step, kite + star facets, bright table, crisp light/dark cut lines. `rotate` turns the outline while the light stays top-left (use it instead of the item's rotation) |
+| jewel | cut (round\|oval\|cushion\|marquise\|pear\|heart\|trillion\|emerald), w, h?, table? (0.52), contrast? (1), fire? (0.5), seed? | **S-grade cut gemstone**, front view: table, star, kite and upper-girdle facets, the pavilion reflected through the table (dark arrows, bow-tie on elongated cuts), girdle lip, window reflection and spectral fire, all shaded from the fill color. Put the `gem` style on it |
 | badge | sides, radius, thickness, corner?, ornaments? | symbol frame ring (3 triangle, 4 rhombus, 6 hexagon…) |
 | diamond | width, seed? | brilliant-cut diamond, 3/4 view, with sparkle |
 | cushion | w, h, trim?, tassels? | velvet pillow with piping and tassels (fill = velvet) |
@@ -51,6 +52,10 @@ project
 | coin | radius, tilt? (0 face-on … 0.9 edge-on), thickness? | self-lit gold coins with rim, reeded edge and emblem; piles stay distinct |
 | scroll | w, h, curl? (1.5 turns), mirror? (true), style? (clasp\|corner\|flourish), leaves? (2), spread? (0), weight? (1) | gold scrollwork / filigree: C-scrolls ending in spiral volutes, hooked tendrils and acanthus lobes around a center piece. Origin = top-center attachment point, the design hangs below (rotate 180 for a crest). `spread` raises the wings: 0 for a flat edge, 45 to hug a 90° corner. `clasp` has a round bezel at (0, 0.13·w) for a jewel. Render with `metal` |
 | image | path, w, h | imported PNGs |
+
+Any item can carry its own `effects` (same objects as layer effects): pass `effects` to
+`add_shape` / `add_shapes` or patch them with `update_node`. They apply to that item alone
+before it joins the layer, e.g. three jewels on one band, each with its own glow and glints.
 
 Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
 *details* (highlights, facets, cores) that follow the fill color. `style.details: false` hides them.
@@ -119,7 +124,10 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 - Sprites have `post` effects applied to the final image: set
   `update_node {id: sprite, patch: {post: [{type: bloom}, {type: sharpen, amount: 0.4}]}}`.
 - Previews and exports are 2× supersampled automatically.
-- Gems: `facet` face + `gemstone` + subtle `emboss` + light `inner_glow`; no fake gloss.
+- Gems: `jewel` (or `facet`) + the `gem` style; no fake gloss.
+- Outlines are a stack, not one line: light inner lip → saturated band → dark ink (`outline_stack`).
+- Gold is lemon-yellow with orange-red troughs (`slot_gold`), not brown; let `sparkle` and a
+  `warm` finish put the last 5% of shine on it.
 - Values: keep gems luminous (light table, glow on the far side); shadows hue-shifted, never gray.
 
 ## Layer effects (applied in order)
@@ -131,20 +139,23 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 | inner_glow | color, radius, strength? |
 | drop_shadow | color, dx, dy, blur? |
 | bevel | size, angle? (120 = light from top-left), strength?, highlight?, shadow? — volume |
-| color_overlay | paint (sprite coords), mode? normal\|multiply\|screen\|overlay\|add\|soft_light, opacity? |
+| color_overlay | paint (sprite coords), mode? normal\|multiply\|screen\|overlay\|add\|soft_light, opacity?, fit? — with `fit: true` the paint's coords are 0..1 across the layer's visible bounds (`from [0,0] to [0,1]` = top-to-bottom whatever the layout) |
 | noise | amount, scale?, seed? — painterly grain |
 | hatch | color?, spacing?, angle?, coverage? — pen hatching on the shadow side |
 | color_adjust | hue? (degrees), saturation? (multiplier, 1 = unchanged), brightness? (added, -1..1), contrast? (multiplier, 1 = unchanged) — small steps: 1.1–1.2 is already strong |
 | cel_shade | shadow?, highlight?, angle?, amount?, softness? — toon shading bands from the form's volume |
-| rim_light | color, width, angle? — bright edge on the lit side |
+| rim_light | color, width, angle?, softness? (0..1), strength? — bright edge on the lit side; aim it opposite the key light (angle 300–320) with softness 0.7+ for a colored kicker / back light |
+| outline_stack | rings: [{color, width, inner?, bottom?}] — several outlines in one pass, listed from the silhouette outward. The slot-art stack is a light `inner` lip, a saturated band (`bottom` = vertical gradient), then a dark ink |
+| extrude | dx?, dy? (6), color, far? — solid 3D depth behind the form (title letters, chunky badges); a contrasting hue (magenta under gold) pops |
+| sparkle | count? (4), size? (14), color?, threshold? (0.78), seed? — 4-ray star glints with a halo on the hottest highlights |
 | gradient_map | stops — recolor by brightness (paint fire/ice/poison in grays, then map) |
 | form_light | shadow?, light?, highlight?, angle?, elevation?, size?, occlusion?, specular?, shininess?, amount? — smooth rendered volume (the painter's blocked-in gradient) |
 | gemstone | angle?, glow?, sparkles?, seed? — transparent stone: light exits as a glow on the far side, caustic sparkles, darker lit-side facets |
-| bloom | threshold?, radius?, strength? — bright pixels glow beyond themselves |
+| bloom | threshold?, radius?, strength?, tint? — bright pixels glow beyond themselves; `tint` colors the light (warm gold, violet magic) |
 | sharpen | amount?, radius? — crisp finish |
 | emboss | size, profile (chisel\|smooth\|dome\|ridge), depth?, angle?, elevation?, highlight?, shadow?, specular?, shininess?, inset? — rendered 3D bevel with specular; `inset: true` engraves |
 | inner_shadow | color, dx?, dy?, blur? — recess / engraving / socket shading |
-| metal | presets also include `pale_gold` (the old lighter gold); profile? (chisel\|smooth\|dome\|ridge), specular?, preset (gold, silver, bronze, copper, steel, rose_gold, obsidian) or ramp, size?, angle?, detail? — polished metal with banded reflections |
+| metal | preset (gold, slot_gold, pale_gold, silver, bronze, copper, steel, rose_gold, pink_gold, obsidian) or ramp, or `color` + `bands` (2–5) to generate a banded ramp from any hue; profile? (chisel\|smooth\|dome\|ridge — ridge = raised rim with a groove, great for coins and bezels), specular?, size?, angle?, detail? — polished metal with banded reflections |
 | gloss | opacity?, inset?, height? — glassy highlight across the top |
 | texture | kind (wood \| stone \| fabric \| leather \| brushed), scale?, angle?, amount?, color?, seed? — procedural material grain |
 | blur | radius |
@@ -153,11 +164,34 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 Tip: put the ink outline as an `outline` effect on a layer when several shapes should
 read as one silhouette; use `style.stroke` when each piece needs its own line.
 
+## Premium styles (`apply_style`)
+
+One call puts an art-directed effect stack on a layer or item, tuned for polished slot /
+casual-game art (see `docs/premium-style-notes.md` for the why):
+
+| style | look |
+|---|---|
+| gold | slot gold: lemon → orange bands, cream specular, bright inner lip + dark-amber outline, sparkles, soft shadow |
+| silver, pink_gold | the same build in silver / pink-lavender gold |
+| metal | a banded metal generated from `color` (emerald bronze, violet chrome…) |
+| gem | transparent stone in `color`: gemstone light, far-side kicker, top-left rim, deep outline, glow, glints — use on `jewel` |
+| letter | title lettering: bright-to-deep face gradient, bevel, light/colored/dark outline stack, magenta 3D extrusion |
+| candy | glossy pop look: domed bevel, gloss, warm orange outline band |
+| magic | soft airbrushed volume, peach-light / blue-violet-shadow temperature shift, pink kicker, aura |
+| enamel | colored enamel inlay set into metal |
+
+`color` tints the style; `size` is the feature size in px (about 2.5% of the sprite: 6 at
+256). `mode: "append"` adds to the existing stack. On a sprite, `finish: premium | warm | magic`
+sets the post stack (bloom on hot highlights + sharpen + slight saturation).
+
 ## Recipes
 
 `apply_recipe` builds a whole sprite from ordinary editable pieces:
 bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion,
-flame_sword, slime, portal, impact, slot_symbol, jewel_cushion.
+flame_sword, slime, portal, impact, slot_symbol, jewel_cushion, and the premium set:
+premium_gem (cut stone in a beaded bezel with prongs), premium_coin (rim + groove, recessed
+field, relief emblem, dentils; `tilt` shows the edge), premium_crown (velvet cap, pearls,
+per-item-lit jewels), premium_letter (title text with outline stack and extrusion).
 Use them as a starting point, then `get_node` / `update_node` to art-direct.
 
 ## Workflow that works

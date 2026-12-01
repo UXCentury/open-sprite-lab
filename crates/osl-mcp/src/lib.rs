@@ -73,9 +73,9 @@ impl Server {
     }
 
     pub fn tools() -> Value {
-        let shape_desc = "Shape object with a \"type\": rect{w,h,radius?,chamfer?} | ellipse{rx,ry} | polygon{sides,radius,inner_radius?} | path{points:[[x,y]],closed?,smooth?} | stroke{points:[[x,y,pressure]],width,taper_start?,taper_end?} | bone{length,thickness,knob?} | chain{points,link_length,link_width,thickness,smooth?} | slash{length,width,count?,spacing?,curve?} | frame{w,h,thickness,chamfer?,ornaments?} | gem{radius,sides?,irregularity?,aspect?,seed?} | cloud{w,h,lumps?,seed?} | sparks{count,rx,ry,size,kind?:diamond|dot|shard,seed?} | text{text,size,weight?,spacing?} | flame{w,h,tongues?,seed?} (base at origin, grows up) | lightning{length,width,branches?,seed?} | burst{radius,inner_radius?,spikes?,seed?} | ring{radius,thickness,sweep?=360,start?} | swirl{radius,width,arms?,turns?} | leaf{length,width,curve?,vein?} | svg{d (SVG path data: M L H V C S Q T A Z), center?=true, even_odd?, scale?} (draw ANY outline with curves) | icon{name,size} (bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, goblet, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune) | facet{sides,radius,table?,contrast?,rotate?} (brilliant-cut gem face; rotate turns the outline but not the light) | badge{sides,radius,thickness,corner?,ornaments?} (symbol frame) | diamond{width,seed?} (brilliant cut) | cushion{w,h,trim?,tassels?} (velvet pillow) | glint{size,rays?} | coin{radius,tilt?,thickness?} (self-lit coins; piles stay distinct) | scroll{w,h,curl?=1.5,mirror?=true,style?:clasp|corner|flourish,leaves?=2,spread?=0,weight?=1} (gold scrollwork/filigree: spiral volutes + leaf lobes; origin = top-center attachment point; put a metal effect on its layer) | image{path,w,h}. Coordinates are local to the item's transform (shapes are centered on 0,0).";
+        let shape_desc = "Shape object with a \"type\": rect{w,h,radius?,chamfer?} | ellipse{rx,ry} | polygon{sides,radius,inner_radius?} | path{points:[[x,y]],closed?,smooth?} | stroke{points:[[x,y,pressure]],width,taper_start?,taper_end?} | bone{length,thickness,knob?} | chain{points,link_length,link_width,thickness,smooth?} | slash{length,width,count?,spacing?,curve?} | frame{w,h,thickness,chamfer?,ornaments?} | gem{radius,sides?,irregularity?,aspect?,seed?} | cloud{w,h,lumps?,seed?} | sparks{count,rx,ry,size,kind?:diamond|dot|shard,seed?} | text{text,size,weight?,spacing?} | flame{w,h,tongues?,seed?} (base at origin, grows up) | lightning{length,width,branches?,seed?} | burst{radius,inner_radius?,spikes?,seed?} | ring{radius,thickness,sweep?=360,start?} | swirl{radius,width,arms?,turns?} | leaf{length,width,curve?,vein?} | svg{d (SVG path data: M L H V C S Q T A Z), center?=true, even_odd?, scale?} (draw ANY outline with curves) | icon{name,size} (bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, goblet, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune) | facet{sides,radius,table?,contrast?,rotate?} (brilliant-cut gem face; rotate turns the outline but not the light) | jewel{cut: round|oval|cushion|marquise|pear|heart|trillion|emerald, w, h?, table?=0.52, contrast?=1, fire?=0.5, seed?} (S-grade cut gemstone seen from the front: table, star, kite and upper-girdle facets, the pavilion reflected through the table (arrows, bow-tie), spectral fire; shaded from the fill color — put the `gem` style on it) | badge{sides,radius,thickness,corner?,ornaments?} (symbol frame) | diamond{width,seed?} (brilliant cut) | cushion{w,h,trim?,tassels?} (velvet pillow) | glint{size,rays?} | coin{radius,tilt?,thickness?} (self-lit coins; piles stay distinct) | scroll{w,h,curl?=1.5,mirror?=true,style?:clasp|corner|flourish,leaves?=2,spread?=0,weight?=1} (gold scrollwork/filigree: spiral volutes + leaf lobes; origin = top-center attachment point; put a metal effect on its layer) | image{path,w,h}. Coordinates are local to the item's transform (shapes are centered on 0,0). Items can carry their own `effects` (same objects as layer effects), applied to that item alone before it joins the layer.";
         let style_desc = "Style: {fill: \"#rrggbb[aa]\" | {linear:{from:[x,y],to:[x,y],stops:[[0,\"#c\"],[1,\"#c\"]]}} | {radial:{center:[x,y],radius,stops}} | null, stroke: {color,width} | null (outside ink outline), wobble: px of hand-drawn jitter (0 = clean, 1-3 = hand-inked), seed, opacity, details: bool (generator shading), texture: \"\"|pencil|chalk|charcoal|soft|marker|watercolor (traditional media look), erase: bool (cut a hole in the layer)}. Omit style to get the shape's art-directed default look; a given style is merged onto it, but the ink outline is only kept if you pass \"stroke\".";
-        let effect_desc = "Effect objects with \"type\": outline{color,width} | glow{color,radius,strength?} | inner_glow{color,radius,strength?} | drop_shadow{color,dx,dy,blur?} | bevel{size,angle?=120,strength?,highlight?,shadow?} | color_overlay{paint,mode?:normal|multiply|screen|overlay|add|soft_light,opacity?} (paint in sprite coords) | noise{amount,scale?,seed?} | hatch{color?,spacing?,angle?,coverage?} | color_adjust{hue?,saturation?,brightness?,contrast?} | cel_shade{shadow?,highlight?,angle?,amount?,softness?} (toon shading) | rim_light{color,width,angle?} | gradient_map{stops} (recolor by brightness: draw grays, map to fire) | emboss{size, profile?: chisel|smooth|dome|ridge, depth?, angle?, elevation?, highlight?, shadow?, specular?, shininess?, inset?} (rendered 3D bevel with specular; inset engraves) | inner_shadow{color,dx?,dy?,blur?} | form_light{shadow?,light?,highlight?,angle?,elevation?,size?,occlusion?,specular?,amount?} (smooth rendered volume) | gemstone{angle?,glow?,sparkles?,seed?} (light through a transparent stone) | bloom{threshold?,radius?,strength?} | texture{kind: wood|stone|fabric|leather|brushed, scale?, angle?, amount?, color?} | sharpen{amount?,radius?} | metal{preset: gold|silver|bronze|copper|steel|rose_gold|obsidian, profile?: chisel|smooth|dome|ridge, size?, specular?, angle?, ramp?, detail?} (polished metal reflections) | gloss{opacity?,inset?,height?} (glassy top highlight) | blur{radius} | pixelate{size,colors?}. Applied in order.";
+        let effect_desc = "Effect objects with \"type\": outline{color,width} | glow{color,radius,strength?} | inner_glow{color,radius,strength?} | drop_shadow{color,dx,dy,blur?} | bevel{size,angle?=120,strength?,highlight?,shadow?} | color_overlay{paint,mode?:normal|multiply|screen|overlay|add|soft_light,opacity?,fit?} (paint in sprite coords; fit=true → 0..1 across the layer's visible bounds) | noise{amount,scale?,seed?} | hatch{color?,spacing?,angle?,coverage?} | color_adjust{hue?,saturation?,brightness?,contrast?} | cel_shade{shadow?,highlight?,angle?,amount?,softness?} (toon shading) | rim_light{color,width,angle?,softness? 0..1,strength?} (angle opposite the key light = colored kicker on the shadow side; softness fades it into the form) | outline_stack{rings:[{color,width,inner?,bottom?}]} (several outlines in one pass, listed from the silhouette outward: e.g. light inner line (inner:true), saturated band, dark ink; `bottom` = vertical gradient) | extrude{dx?,dy?=6,color,far?} (solid 3D block depth behind the form, for title letters and chunky badges) | sparkle{count?=4,size?=14,color?,threshold?=0.78,seed?} (4-ray star glints on the hottest highlights) | gradient_map{stops} (recolor by brightness: draw grays, map to fire) | emboss{size, profile?: chisel|smooth|dome|ridge, depth?, angle?, elevation?, highlight?, shadow?, specular?, shininess?, inset?} (rendered 3D bevel with specular; inset engraves) | inner_shadow{color,dx?,dy?,blur?} | form_light{shadow?,light?,highlight?,angle?,elevation?,size?,occlusion?,specular?,amount?} (smooth rendered volume) | gemstone{angle?,glow?,sparkles?,seed?} (light through a transparent stone) | bloom{threshold?,radius?,strength?,tint?} | texture{kind: wood|stone|fabric|leather|brushed, scale?, angle?, amount?, color?} | sharpen{amount?,radius?} | metal{preset: gold|slot_gold|pale_gold|silver|bronze|copper|steel|rose_gold|pink_gold|obsidian, color? + bands? (generate a banded ramp from any color), profile?: chisel|smooth|dome|ridge, size?, specular?, angle?, ramp?, detail?} (polished metal reflections) | gloss{opacity?,inset?,height?} (glassy top highlight) | blur{radius} | pixelate{size,colors?}. Applied in order.";
         let transform = json!({"type":"object","description":"{x,y,rotation (deg, clockwise),scale_x,scale_y}. You can also pass x, y, rotation, scale at the top level.","properties":{"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale_x":{"type":"number"},"scale_y":{"type":"number"}}});
         json!([
             {"name":"get_guide","description":"Read this first: how OpenSpriteLab works, every shape/effect/recipe, and a good workflow for drawing game sprites.","inputSchema":{"type":"object","properties":{}}},
@@ -86,13 +86,14 @@ impl Server {
             {"name":"get_node","description":"Full JSON of a sprite, layer or item, including every parameter you can patch. Brush stroke point lists are summarized unless full=true.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"full":{"type":"boolean"}},"required":["id"]}},
             {"name":"add_sprite","description":"Add a sprite canvas (one game asset / one animation frame). Transparent by default.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"background":{"type":"string","description":"Hex color; omit for transparent"},"pivot":{"type":"array","items":{"type":"number"},"description":"[x,y] px, exported to the atlas"},"tags":{"type":"array","items":{"type":"string"}}},"required":["name","width","height"]}},
             {"name":"add_layer","description":format!("Add a layer on top of a sprite (or directly `above` / `below` a given layer id). clip=true makes it a clipping mask (only paints inside the layer below: shading, patterns, highlights). {effect_desc}"),"inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"name":{"type":"string"},"clip":{"type":"boolean"},"above":{"type":"string"},"below":{"type":"string"},"blend":{"type":"string","enum":["normal","multiply","screen","overlay","add","darken","lighten","color_dodge"]},"opacity":{"type":"number"},"effects":{"type":"array","items":{"type":"object"}}},"required":["sprite"]}},
-            {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc}"),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
-            {"name":"add_shapes","description":"Batch version of add_shape: `items` is an array of {name?, shape, style?, transform? | x,y,rotation,scale}. Returns the new ids in order.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}},"required":["target","items"]}},
+            {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc} Optional `effects`: an effect stack for this item alone."),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"effects":{"type":"array","items":{"type":"object"}},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
+            {"name":"add_shapes","description":"Batch version of add_shape: `items` is an array of {name?, shape, style?, effects?, transform? | x,y,rotation,scale}. Returns the new ids in order.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}},"required":["target","items"]}},
             {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"texture":{"type":"string","enum":["","pencil","chalk","charcoal","soft","marker","watercolor"]},"erase":{"type":"boolean","description":"eraser stroke"},"opacity":{"type":"number"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
             {"name":"paint","description":format!("Paint like a human with a raster brush: strokes are [[x,y,pressure?],...] in sprite px. Dabs have pressure, texture and WET paint that mixes with what's already on the layer; modes smudge, blend, glaze (multiply), light, glow, erase. brush = preset name ({}) or {{preset, size, hardness, opacity, flow, spacing, texture, wet, mode, color_jitter, taper, roundness, follow, ...}}. humanize (default 1) adds a natural pressure curve, taper and slight wobble. For many colors/brushes in one call pass batch: [{{color, brush, strokes, humanize?, name?}}, ...] (top-level color/brush/humanize are defaults). Typical: block in with gouache/oil, model with oil strokes following the form, blend with 'blender', accent with small hard highlights. Paint on a clip layer above a base shape to stay inside it.", osl_core::paint::PRESETS),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite → top layer)"},"color":{"type":"string"},"brush":{},"strokes":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"humanize":{"type":"number","description":"0 = exact, 1 = natural (default), 2 = loose"},"name":{"type":"string"},"batch":{"type":"array","items":{"type":"object"}}},"required":["target"]}},
             {"name":"paint_form","description":"Paint a form like an artist: reads the silhouette of `mask` (a layer or item), works out its volume and the light, then paints strokes that follow the form in passes — shadow mass, core shadow, reflected light, light planes, blending, highlights. First lays a smooth rendered value base (form_light) on the mask layer, then strokes on `target` (default: a new clipping layer above the mask, so paint stays inside). Use it on any base shape (svg, path, ellipse...) filled with the midtone, then refine with `paint`. Params: shadow, light, highlight, reflect (colors), angle (120 = light from top-left), elevation, brush (oil|gouache|watercolor|chalk|soft), size (px, 0 = auto), density, length, direction (contour|cross|loose), blend (0..1), shadow_amount (0..1), seed.","inputSchema":{"type":"object","properties":{"mask":{"type":"string"},"target":{"type":"string"},"shadow":{"type":"string"},"light":{"type":"string"},"highlight":{"type":"string"},"reflect":{"type":"string"},"angle":{"type":"number"},"elevation":{"type":"number"},"brush":{"type":"string"},"size":{"type":"number"},"density":{"type":"number"},"length":{"type":"number"},"direction":{"type":"string","enum":["contour","cross","loose"]},"blend":{"type":"number"},"shadow_amount":{"type":"number"},"seed":{"type":"integer"},"base":{"type":"boolean","description":"smooth rendered value base under the strokes (default true)"},"stroke_opacity":{"type":"number","description":"0..1, default 0.55"}},"required":["mask"]}},
             {"name":"update_node","description":"Change any parameter of a sprite, layer or item with a JSON merge patch, e.g. {\"transform\":{\"rotation\":30}}, {\"shape\":{\"count\":4}}, {\"style\":{\"fill\":\"#ff0\",\"wobble\":2}}, {\"opacity\":0.5,\"blend\":\"add\"}. null clears an optional value (\"stroke\": null). Arrays replace.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"patch":{"type":"object"}},"required":["id","patch"]}},
             {"name":"set_effects","description":format!("Replace a layer's effect stack. {effect_desc}"),"inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"effects":{"type":"array","items":{"type":"object"}}},"required":["layer","effects"]}},
+            {"name":"apply_style","description":format!("Premium one-call look: set an art-directed effect stack on a layer or item (`target`), tuned for polished slot / casual-game art. Styles: {}. `color` tints it, `size` is the feature size in px (bevel, outline weight; default 6, ~2.5% of the sprite). mode: replace (default) or append. On a sprite target, `finish` sets the post stack instead: {}. Everything stays editable afterwards.", osl_core::styles::STYLES.iter().map(|s| format!("{} ({})", s.name, s.about)).collect::<Vec<_>>().join("; "), osl_core::styles::FINISHES.iter().map(|s| format!("{} ({})", s.name, s.about)).collect::<Vec<_>>().join("; ")),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer or item id (or sprite id with `finish`)"},"style":{"type":"string","enum": osl_core::styles::STYLES.iter().map(|s| s.name).collect::<Vec<_>>()},"color":{"type":"string"},"size":{"type":"number"},"mode":{"type":"string","enum":["replace","append"]},"finish":{"type":"string","enum": osl_core::styles::FINISHES.iter().map(|s| s.name).collect::<Vec<_>>()}},"required":["target"]}},
             {"name":"delete_node","description":"Delete a sprite, layer or item.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
             {"name":"reorder_node","description":"Move a node among its siblings (index 0 = bottom). Items can move to another layer with `parent`.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"index":{"type":"integer"},"parent":{"type":"string"}},"required":["id"]}},
             {"name":"duplicate_node","description":"Duplicate a sprite, layer or item (items offset by dx, dy).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"dx":{"type":"number"},"dy":{"type":"number"}},"required":["id"]}},
@@ -331,6 +332,34 @@ impl Server {
                 p.patch(id, &json!({"effects": fx}))?;
                 Ok(Out::Text("ok".into()))
             }
+            "apply_style" => {
+                let target = req("target")?;
+                if let Some(fin) = st("finish") {
+                    let post = osl_core::styles::finish_effects(fin)?;
+                    let sid = p.sprite(target)?.id.clone();
+                    p.patch(&sid, &json!({"post": post}))?;
+                    return Ok(Out::Text(format!("finish '{fin}' set on {sid}")));
+                }
+                if p.node_json(target)?.get("layers").is_some() {
+                    return Err("apply_style on a sprite sets its finish: pass `finish` (or target a layer / item with `style`)".into());
+                }
+                let style = req("style")?;
+                let color = match st("color") {
+                    Some(c) => Some(Color::parse(c).ok_or_else(|| format!("bad color '{c}'"))?),
+                    None => None,
+                };
+                let mut fx = osl_core::styles::style_effects(style, color, num("size").unwrap_or(0.0))?;
+                let cur: Vec<osl_core::Effect> = serde_json::from_value(p.node_json(target)?.get("effects").cloned().unwrap_or(json!([]))).unwrap_or_default();
+                if st("mode") == Some("append") {
+                    let mut all = cur;
+                    all.append(&mut fx);
+                    fx = all;
+                }
+                let names: Vec<&str> = fx.iter().map(|e| e.type_name()).collect();
+                let note = format!("{target}: {}", names.join(", "));
+                p.patch(target, &json!({"effects": fx}))?;
+                Ok(Out::Text(note))
+            }
             "delete_node" => {
                 p.delete(req("id")?)?;
                 Ok(Out::Text("deleted".into()))
@@ -561,7 +590,15 @@ fn add_one(p: &mut Project, target: &str, a: &Value) -> R<String> {
         tv["scale_y"] = v.clone();
     }
     let transform: Transform = serde_json::from_value(tv).map_err(|e| format!("transform: {e}"))?;
-    p.add_item(target, a.get("name").and_then(|v| v.as_str()).unwrap_or(""), shape, style, transform)
+    let effects: Vec<osl_core::Effect> = match a.get("effects") {
+        Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map_err(|e| format!("effects: {e}"))?,
+        _ => vec![],
+    };
+    let id = p.add_item(target, a.get("name").and_then(|v| v.as_str()).unwrap_or(""), shape, style, transform)?;
+    if !effects.is_empty() {
+        p.item_mut(&id)?.effects = effects;
+    }
+    Ok(id)
 }
 
 /// Contact sheet of sprites, each fitted in a cell, with checkerboard.
@@ -631,4 +668,39 @@ pub fn parse_args(args: &[String]) -> Option<PathBuf> {
         i += 1;
     }
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(s: &mut Server, name: &str, args: Value) -> Value {
+        let r = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).unwrap();
+        assert!(r["result"]["isError"] != json!(true), "{name}: {r}");
+        r["result"]["content"][0]["text"].clone()
+    }
+
+    #[test]
+    fn apply_style_and_item_effects() {
+        let mut s = Server::new(None);
+        let sid: Value = serde_json::from_str(call(&mut s, "add_sprite", json!({"name":"g","width":128,"height":128})).as_str().unwrap()).unwrap();
+        let sid = sid["id"].as_str().unwrap().to_string();
+        let lid: Value = serde_json::from_str(call(&mut s, "add_layer", json!({"sprite":sid})).as_str().unwrap()).unwrap();
+        let lid = lid["id"].as_str().unwrap().to_string();
+        let it: Value = serde_json::from_str(call(&mut s, "add_shape", json!({"target":lid,"shape":{"type":"jewel","cut":"pear","w":50},"x":64,"y":64,
+            "effects":[{"type":"sparkle","count":2}]})).as_str().unwrap()).unwrap();
+        let it = it["id"].as_str().unwrap().to_string();
+        assert_eq!(s.project.item(&it).unwrap().effects.len(), 1);
+        let note = call(&mut s, "apply_style", json!({"target":lid,"style":"gem","color":"#e0103a"}));
+        assert!(note.as_str().unwrap().contains("gemstone"), "{note}");
+        call(&mut s, "apply_style", json!({"target":it,"style":"gold","mode":"append"}));
+        assert!(s.project.item(&it).unwrap().effects.len() > 2);
+        call(&mut s, "apply_style", json!({"target":sid,"finish":"warm"}));
+        assert_eq!(s.project.sprite(&sid).unwrap().post.len(), 3);
+        // a sprite without `finish` is an error, not a silent no-op
+        let r = s.handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"apply_style","arguments":{"target":sid,"style":"gem"}}})).unwrap();
+        assert_eq!(r["result"]["isError"], json!(true));
+        let tools = Server::tools();
+        assert!(tools.as_array().unwrap().iter().any(|t| t["name"] == "apply_style"));
+    }
 }

@@ -36,6 +36,7 @@ fn every_shape_renders_pixels() {
         json!({"type":"slash","length":60,"width":8}),
         json!({"type":"frame","w":60,"h":60,"thickness":5}),
         json!({"type":"gem","radius":25}),
+        json!({"type":"jewel","cut":"oval","w":40}),
         json!({"type":"cloud","w":60,"h":36}),
         json!({"type":"sparks","count":12,"rx":25,"ry":25,"size":6}),
         json!({"type":"text","text":"42:X","size":20}),
@@ -366,4 +367,142 @@ fn coins_textures_and_small_forms() {
     let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
     let i = ((110 * 128 + 110) * 4) as usize;
     assert!(pm.data()[i] > 170, "pearl center stays light: {:?}", &pm.data()[i..i + 4]);
+}
+
+// ---------------------------------------------------------------- premium style
+
+fn one_rect(p: &mut Project, fx: serde_json::Value) -> (String, String) {
+    let sid = p.add_sprite("s", 64, 64);
+    let l = p.add_layer(&sid, "l").unwrap();
+    p.add_item(&l, "", Shape::Rect { w: 20.0, h: 20.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#ffcc00")), Transform::at(32.0, 32.0)).unwrap();
+    p.patch(&l, &json!({ "effects": fx })).unwrap();
+    (sid, l)
+}
+
+fn rgba_at(pm: &tiny_skia::Pixmap, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * pm.width() + x) * 4) as usize;
+    let d = pm.data();
+    [d[i], d[i + 1], d[i + 2], d[i + 3]]
+}
+
+#[test]
+fn every_jewel_cut_renders_inside_its_box() {
+    for cut in geom::JEWEL_CUTS {
+        let mut p = Project::new("t");
+        let sid = p.add_sprite("s", 128, 128);
+        let shape: Shape = serde_json::from_value(json!({"type":"jewel","cut":cut,"w":60,"h":80})).unwrap();
+        p.add_item(&sid, "", shape, None, Transform::at(64.0, 64.0)).unwrap();
+        let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+        let (x, y, w, h) = render::alpha_bounds(&pm).unwrap_or_else(|| panic!("{cut} rendered nothing"));
+        assert!((58..=63).contains(&w) && (78..=83).contains(&h), "{cut}: {w}x{h}");
+        assert!((x as i32 - 34).abs() <= 2 && (y as i32 - 24).abs() <= 2, "{cut} not centered: {x},{y}");
+    }
+    let bad: Shape = serde_json::from_value(json!({"type":"jewel","cut":"blob","w":10})).unwrap();
+    assert!(bad.validate().is_err());
+}
+
+#[test]
+fn outline_stack_draws_rings_in_order() {
+    let mut p = Project::new("t");
+    let (sid, _) = one_rect(&mut p, json!([{"type":"outline_stack","rings":[
+        {"color":"#ffffff","width":2,"inner":true},{"color":"#ff0000","width":3},{"color":"#0000ff","width":3}]}]));
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    // rect spans x 22..42: inner light lip, then red, then blue, then nothing
+    assert_eq!(rgba_at(&pm, 22, 32), [255, 255, 255, 255]);
+    assert_eq!(rgba_at(&pm, 32, 32)[2], 0);
+    assert_eq!(rgba_at(&pm, 20, 32), [255, 0, 0, 255]);
+    assert_eq!(rgba_at(&pm, 17, 32), [0, 0, 255, 255]);
+    assert_eq!(rgba_at(&pm, 14, 32)[3], 0);
+}
+
+#[test]
+fn extrude_and_sparkle_add_pixels_outside() {
+    let mut p = Project::new("t");
+    let (sid, l) = one_rect(&mut p, json!([{"type":"extrude","dy":8,"color":"#a0146e"}]));
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(rgba_at(&pm, 32, 48)[3], 255, "extruded depth below the form");
+    assert_eq!(rgba_at(&pm, 32, 18)[3], 0, "nothing above");
+    p.patch(&l, &json!({"effects":[{"type":"color_adjust","brightness":0.5},{"type":"sparkle","count":1,"size":30,"threshold":0.5}]})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let outside = (0..64).filter(|x| !(21..=42).contains(x)).filter(|x| rgba_at(&pm, *x, 32)[3] > 0 || (0..64).any(|y| rgba_at(&pm, *x, y)[3] > 0)).count();
+    assert!(outside > 0, "glint rays reach beyond the silhouette");
+}
+
+#[test]
+fn item_effects_stay_on_their_item() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 96, 48);
+    let l = p.add_layer(&sid, "l").unwrap();
+    let a = p.add_item(&l, "", Shape::Rect { w: 16.0, h: 16.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#fff")), Transform::at(24.0, 24.0)).unwrap();
+    p.add_item(&l, "", Shape::Rect { w: 16.0, h: 16.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#fff")), Transform::at(72.0, 24.0)).unwrap();
+    p.patch(&a, &json!({"effects":[{"type":"outline","color":"#000","width":4}]})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(rgba_at(&pm, 14, 24)[3], 255, "outlined item");
+    assert_eq!(rgba_at(&pm, 62, 24)[3], 0, "neighbour untouched");
+    // round-trips, and empty stacks are not serialized
+    let json = p.to_json();
+    assert_eq!(json.matches("\"effects\": [").count(), 2 + 0, "{json}");
+    assert_eq!(Project::from_json(&json).unwrap(), p);
+}
+
+#[test]
+fn fit_overlay_spans_the_visible_bounds() {
+    let mut p = Project::new("t");
+    let (sid, _) = one_rect(&mut p, json!([{"type":"color_overlay","fit":true,"paint":{"linear":{"from":[0,0],"to":[0,1],"stops":[[0,"#ff0000"],[1,"#0000ff"]]}}}]));
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let (top, bot) = (rgba_at(&pm, 32, 23), rgba_at(&pm, 32, 41));
+    assert!(top[0] > 220 && top[2] < 40, "{top:?}");
+    assert!(bot[2] > 220 && bot[0] < 40, "{bot:?}");
+}
+
+#[test]
+fn metal_color_ramp_rim_light_and_tinted_bloom() {
+    let r = effects::banded_ramp(Color::parse("#3fbf7f").unwrap(), 4);
+    assert!(r.len() >= 10 && r.windows(2).all(|w| w[0].0 <= w[1].0));
+    let mut p = Project::new("t");
+    let (sid, _) = one_rect(&mut p, json!([
+        {"type":"metal","color":"#3fbf7f","bands":4},
+        {"type":"rim_light","color":"#ff00ff","width":4,"angle":320,"softness":0.8},
+        {"type":"bloom","threshold":0.3,"radius":4,"tint":"#00ffff"}]));
+    let pm = render::render_sprite_hq(p.sprite(&sid).unwrap(), 1.0);
+    assert!(render::alpha_bounds(&pm).unwrap().2 > 20, "bloom spreads past the form");
+}
+
+#[test]
+fn styles_and_premium_recipes() {
+    for st in styles::STYLES {
+        let fx = styles::style_effects(st.name, Color::parse("#ff2266"), 6.0).unwrap();
+        assert!(!fx.is_empty(), "{}", st.name);
+    }
+    for f in styles::FINISHES {
+        assert_eq!(styles::finish_effects(f.name).unwrap().len(), 3);
+    }
+    assert!(styles::style_effects("nope", None, 6.0).is_err());
+    let mut p = Project::new("t");
+    for (r, params) in [
+        ("premium_gem", json!({"cut":"pear","color":"#e0103a"})),
+        ("premium_gem", json!({"cut":"emerald","setting":"none"})),
+        ("premium_coin", json!({"tilt":0.6,"icon":"star","size":128})),
+        ("premium_crown", json!({"metal":"silver"})),
+        ("premium_letter", json!({"text":"BIG\nWIN","depth":"#2040c0"})),
+        ("premium_letter", json!({"text":"POP","style":"candy","glyph":48})),
+    ] {
+        let sid = recipes::run(&mut p, r, None, &params).unwrap();
+        let s = p.sprite(&sid).unwrap();
+        assert!(render::alpha_bounds(&render::render_sprite(s, 0.5)).is_some(), "{r}");
+    }
+    assert!(recipes::run(&mut p, "premium_gem", None, &json!({"cut":"blob"})).is_err());
+    assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+}
+
+#[test]
+fn resize_scales_item_effects_and_rings() {
+    let mut p = Project::new("t");
+    let (sid, l) = one_rect(&mut p, json!([{"type":"outline_stack","rings":[{"color":"#f00","width":2}]}]));
+    let it = p.layer_mut(&l).unwrap().items[0].id.clone();
+    p.patch(&it, &json!({"effects":[{"type":"glow","color":"#fff","radius":4}]})).unwrap();
+    p.resize_sprite(&sid, 128, 128, true).unwrap();
+    let v = p.node_json(&l).unwrap();
+    assert_eq!(v["effects"][0]["rings"][0]["width"], json!(4.0));
+    assert_eq!(p.node_json(&it).unwrap()["effects"][0]["radius"], json!(8.0));
 }

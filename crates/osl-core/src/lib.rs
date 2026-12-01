@@ -7,6 +7,7 @@
 //! - [`render`]: tiny-skia renderer
 //! - [`atlas`]: sprite sheet packer with TexturePacker-compatible JSON
 //! - [`ops`]: the editing API shared by the editor and the MCP server
+//! - [`styles`]: premium style presets (effect stacks) for gold, gems, letters, magic…
 //! - [`recipes`]: one-call complete sprites (slash VFX, icon tiles, rune stones…)
 
 pub mod atlas;
@@ -18,6 +19,7 @@ pub mod ops;
 pub mod paint;
 pub mod recipes;
 pub mod render;
+pub mod styles;
 pub mod svg;
 
 pub use model::*;

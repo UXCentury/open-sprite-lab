@@ -142,7 +142,7 @@ impl Project {
         let id = self.gen_id("item");
         let style = style.unwrap_or_else(|| shape.default_style());
         let name = if name.is_empty() { shape.type_name().to_string() } else { name.to_string() };
-        let item = Item { id: id.clone(), name, visible: true, transform, shape, style };
+        let item = Item { id: id.clone(), name, visible: true, transform, shape, style, effects: vec![] };
         self.layer_mut(&layer_id)?.items.push(item);
         Ok(id)
     }
@@ -356,6 +356,33 @@ impl Project {
     }
 }
 
+/// Scale every pixel-sized parameter of an effect stack (radii, widths, offsets, ring widths,
+/// gradient overlay coordinates).
+fn scale_effects(fxs: &[Effect], k: f32, kx: f32, ky: f32) -> R<Vec<Effect>> {
+    let mut fx = serde_json::to_value(fxs).map_err(|e| e.to_string())?;
+    if let Some(arr) = fx.as_array_mut() {
+        for e in arr {
+            for key in ["width", "radius", "size", "dx", "dy", "blur", "spacing"] {
+                if let Some(v) = e.get(key).and_then(|v| v.as_f64()) {
+                    e[key] = json!(v * k as f64);
+                }
+            }
+            if let Some(rings) = e.get_mut("rings").and_then(|r| r.as_array_mut()) {
+                for r in rings {
+                    if let Some(v) = r.get("width").and_then(|v| v.as_f64()) {
+                        r["width"] = json!(v * k as f64);
+                    }
+                }
+            }
+            // gradient overlays are in sprite coordinates
+            if let Some(paint) = e.get_mut("paint") {
+                scale_paint(paint, kx, ky);
+            }
+        }
+    }
+    serde_json::from_value(fx).map_err(|e| e.to_string())
+}
+
 impl Project {
     /// Resize a sprite. With `scale_content`, every item position/scale and every
     /// pixel-sized effect parameter scales too, so the art stays the same design (e.g. @2x exports).
@@ -383,22 +410,12 @@ impl Project {
                 }
                 it.style.wobble *= k;
             }
-            let mut fx = serde_json::to_value(&l.effects).map_err(|e| e.to_string())?;
-            if let Some(arr) = fx.as_array_mut() {
-                for e in arr {
-                    for key in ["width", "radius", "size", "dx", "dy", "blur", "spacing"] {
-                        if let Some(v) = e.get(key).and_then(|v| v.as_f64()) {
-                            e[key] = json!(v * k as f64);
-                        }
-                    }
-                    // gradient overlays are in sprite coordinates
-                    if let Some(paint) = e.get_mut("paint") {
-                        scale_paint(paint, kx, ky);
-                    }
-                }
+            for it in &mut l.items {
+                it.effects = scale_effects(&it.effects, k, kx, ky)?;
             }
-            l.effects = serde_json::from_value(fx).map_err(|e| e.to_string())?;
+            l.effects = scale_effects(&l.effects, k, kx, ky)?;
         }
+        s.post = scale_effects(&s.post, k, kx, ky)?;
         Ok(())
     }
 }

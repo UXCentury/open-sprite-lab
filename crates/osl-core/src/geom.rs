@@ -417,6 +417,7 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Coin { radius, tilt, thickness } => coin(*radius, *tilt, thickness.unwrap_or(radius * 0.14)),
         Shape::Scroll { w, h, curl, mirror, style, leaves, spread, weight } => scroll(*w, *h, *curl, *mirror, style, *leaves, *spread, *weight),
         Shape::Facet { sides, radius, table, contrast, rotate } => facet(*sides, *radius, *table, *contrast, *rotate),
+        Shape::Jewel { cut, w, h, table, contrast, fire, seed: s } => jewel(cut, *w, *h, *table, *contrast, *fire, s.wrapping_add(seed)),
         Shape::Brush { strokes, brush } => {
             let lines: Vec<Vec<P>> = strokes.iter().map(|s| s.iter().map(|p| [p[0], p[1]]).collect()).collect();
             vec![Prim::line(lines, brush.size, false)]
@@ -1471,5 +1472,285 @@ fn coin(r: f32, tilt: f32, th: f32) -> Vec<Prim> {
     prims.push(Prim::detail(vec![oriented(star, true)], 0.3).graded(0.25));
     // specular glint
     prims.push(Prim::detail(vec![ellipse(-r * 0.35, -ry * 0.42, r * 0.18, ry * 0.08)], 0.85));
+    prims
+}
+
+
+// ---------------------------------------------------------------- jewel
+
+pub const JEWEL_CUTS: &[&str] = &["round", "oval", "cushion", "marquise", "pear", "heart", "trillion", "emerald"];
+
+/// Default height for a cut when only the width is given.
+pub fn jewel_default_h(cut: &str, w: f32) -> f32 {
+    w * match cut {
+        "oval" => 1.3,
+        "marquise" => 1.85,
+        "pear" => 1.35,
+        "emerald" => 1.3,
+        "trillion" => 0.92,
+        "heart" => 0.92,
+        _ => 1.0,
+    }
+}
+
+/// Girdle outline of a cut in its own unit space, as the distance from the cut's center along
+/// screen direction `a` (radians, y down).
+fn jewel_unit(cut: &str, a: f32) -> f32 {
+    let (s, c) = a.sin_cos();
+    // two circular arcs meeting in points along y: half-length `ah`, half-width `bh`
+    let lens = |ah: f32, bh: f32| {
+        let k = (ah * ah - bh * bh) / (2.0 * bh);
+        -k * c.abs() + (k * k * c * c + ah * ah).sqrt()
+    };
+    match cut {
+        "cushion" => (c.abs().powf(3.0) + s.abs().powf(3.0)).powf(-1.0 / 3.0),
+        "marquise" => lens(1.0, 0.5),
+        // point on top, round below
+        "pear" => if s < 0.0 { lens(1.3, 1.0) } else { 1.0 },
+        "heart" => {
+            // implicit heart (x²+y²-1)³ - x²y³ = 0 with y up, star-shaped around the origin
+            let f = |r: f32| {
+                let (x, y) = (r * c, -r * s);
+                (x * x + y * y - 1.0).powi(3) - x * x * y * y * y
+            };
+            let (mut lo, mut hi) = (0.0f32, 2.0f32);
+            for _ in 0..30 {
+                let m = (lo + hi) * 0.5;
+                if f(m) < 0.0 { lo = m } else { hi = m }
+            }
+            lo
+        }
+        "trillion" => {
+            // equilateral triangle (tip up) with slightly convex sides and softened tips
+            let nrm = [90.0f32, 210.0, 330.0].map(|d| (a - d.to_radians()).cos());
+            let m = nrm.iter().cloned().fold(f32::MIN, f32::max).max(0.5);
+            let rt = 0.5 / m;
+            (rt * (1.0 + 0.12 * (1.0 - (rt - 0.5) / 0.5))).min(0.9)
+        }
+        // emerald / step cut: rectangle with clipped corners
+        "emerald" => {
+            let (hw, hh, ch) = (1.0f32, 1.0f32, 0.32f32);
+            let mut r = f32::MAX;
+            for (nx, ny, d) in [(1.0, 0.0, hw), (0.0, 1.0, hh), (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2, (hw + hh - ch) * std::f32::consts::FRAC_1_SQRT_2)] {
+                let den = (c.abs() * nx + s.abs() * ny).max(1e-4);
+                r = r.min(d / den);
+            }
+            r
+        }
+        _ => 1.0,
+    }
+}
+
+/// A point on a jewel cut's girdle at screen angle `a` (radians), in item-local px, for
+/// placing beads, prongs or settings around a stone.
+pub fn jewel_point(cut: &str, w: f32, h: Option<f32>, a: f32) -> P {
+    let h = h.unwrap_or_else(|| jewel_default_h(cut, w));
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for i in 0..360 {
+        let b = (i as f32).to_radians();
+        let r = jewel_unit(cut, b);
+        x0 = x0.min(r * b.cos());
+        x1 = x1.max(r * b.cos());
+        y0 = y0.min(r * b.sin());
+        y1 = y1.max(r * b.sin());
+    }
+    let r = jewel_unit(cut, a);
+    [(r * a.cos() - (x0 + x1) * 0.5) * w / (x1 - x0).max(1e-3), (r * a.sin() - (y0 + y1) * 0.5) * h / (y1 - y0).max(1e-3)]
+}
+
+/// Front-view faceted gem (see `Shape::Jewel`). Facet shades are relative to the fill color.
+fn jewel(cut: &str, w: f32, h: Option<f32>, table: f32, contrast: f32, fire: f32, seed: u32) -> Vec<Prim> {
+    use crate::model::Color;
+    let h = h.unwrap_or_else(|| jewel_default_h(cut, w));
+    let c = contrast.max(0.0);
+    // fit the unit outline's bounding box to w × h
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for i in 0..360 {
+        let a = (i as f32).to_radians();
+        let r = jewel_unit(cut, a);
+        let (x, y) = (r * a.cos(), r * a.sin());
+        x0 = x0.min(x);
+        x1 = x1.max(x);
+        y0 = y0.min(y);
+        y1 = y1.max(y);
+    }
+    let (sx, sy) = (w / (x1 - x0).max(1e-3), h / (y1 - y0).max(1e-3));
+    let (ox, oy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+    let at = |s: f32, a: f32| -> P {
+        let r = jewel_unit(cut, a) * s;
+        [(r * a.cos() - ox) * sx, (r * a.sin() - oy) * sy]
+    };
+    let center = at(0.0, 0.0);
+    let rr = w.min(h) * 0.5;
+    let light = norm([-0.55, -0.85]);
+    let lit = |p: P| -> f32 {
+        let d = norm(sub(p, center));
+        d[0] * light[0] + d[1] * light[1]
+    };
+    let cen = |pts: &[P]| -> P {
+        let mut q = [0.0, 0.0];
+        for p in pts {
+            q = add(q, *p);
+        }
+        mul(q, 1.0 / pts.len() as f32)
+    };
+    let flash = |i: u32| (hash01(i.wrapping_mul(2654435761).wrapping_add(seed.wrapping_mul(97))) - 0.5) * 0.26;
+    let girdle: Vec<P> = (0..128).map(|i| at(1.0, -PI / 2.0 + i as f32 / 128.0 * 2.0 * PI)).collect();
+    let mut prims = vec![Prim::fill(vec![oriented(girdle.clone(), true)])];
+    let lw = (rr * 0.012).max(0.5);
+    let (mut bright, mut soft, mut dark) = (vec![], vec![], vec![]);
+    let mut edge = |a: P, b: P, bias: f32| {
+        let d = lit(mul(add(a, b), 0.5)) + bias;
+        if d > 0.25 {
+            bright.push(vec![a, b]);
+        } else if d < -0.3 {
+            dark.push(vec![a, b]);
+        } else {
+            soft.push(vec![a, b]);
+        }
+    };
+    let fill_sh = |v: f32| (v * c).clamp(-0.85, 0.85);
+    let t = table.clamp(0.2, 0.85);
+    let mut facets: Vec<(Vec<P>, f32)> = vec![];
+    if cut == "emerald" {
+        // step cut: concentric steps of trapezoids, a long flat table and a hall of mirrors
+        let corner = |s: f32, j: usize| -> P {
+            let a = [-112.0f32, -68.0, -22.0, 22.0, 68.0, 112.0, 158.0, 202.0][j].to_radians();
+            // corners of the clipped rectangle sit exactly on these directions in unit space
+            let r = jewel_unit("emerald", a);
+            let (xu, yu) = (r * a.cos(), r * a.sin());
+            [(xu * s - ox) * sx, (yu * s - oy) * sy]
+        };
+        let rings = [1.0f32, 0.97, 1.0 - (1.0 - t) * 0.45, 1.0 - (1.0 - t) * 0.75, t];
+        for (ri, win) in rings.windows(2).enumerate() {
+            for j in 0..8 {
+                let k = (j + 1) % 8;
+                let q = vec![corner(win[0], j), corner(win[0], k), corner(win[1], k), corner(win[1], j)];
+                let d = lit(cen(&q));
+                let band = match ri {
+                    0 => d * 0.4 - 0.15,
+                    1 => d * 0.75 + 0.05,
+                    2 => -d * 0.45 - 0.1,
+                    _ => d * 0.55 + 0.15,
+                };
+                facets.push((q, band + flash((ri * 8 + j) as u32) * 0.6));
+                edge(corner(win[0], j), corner(win[1], j), 0.0);
+                edge(corner(win[1], j), corner(win[1], k), 0.0);
+            }
+        }
+        let tab: Vec<P> = (0..8).map(|j| corner(t, j)).collect();
+        facets.push((tab, 0.22));
+        for (s, v) in [(0.78f32, -0.3f32), (0.56, 0.12), (0.34, -0.36)] {
+            facets.push(((0..8).map(|j| corner(t * s, j)).collect(), v));
+        }
+    } else {
+        let n: usize = if cut == "trillion" { 6 } else { 8 };
+        let step = 2.0 * PI / (2 * n) as f32;
+        let phi = |k: usize| -PI / 2.0 + step * k as f32;
+        let tc: Vec<P> = (0..n).map(|i| at(t, phi(2 * i))).collect();
+        let st = t + (1.0 - t) * 0.52;
+        let star: Vec<P> = (0..n).map(|i| at(st, phi(2 * i + 1))).collect();
+        let gp: Vec<P> = (0..2 * n).map(|k| at(1.0, phi(k))).collect();
+        // curved girdle edge between two girdle points
+        let garc = |k0: usize| -> Vec<P> { (1..4).map(|q| at(1.0, phi(k0) + step * q as f32 / 4.0)).collect() };
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let prev = (i + n - 1) % n;
+            // star facet on the table edge
+            let sf = vec![tc[i], star[i], tc[j]];
+            facets.push((sf.clone(), lit(cen(&sf)) * 0.45 + 0.18 + flash(i as u32 * 5)));
+            // kite (bezel) facet from a table corner down to a main girdle point
+            let kite = vec![tc[i], star[prev], gp[2 * i], star[i]];
+            let kl = lit(cen(&kite));
+            facets.push((kite, kl * 0.6 + if i % 2 == 0 { 0.06 } else { -0.06 } + flash(i as u32 * 5 + 1)));
+            // upper girdle pair: the two halves catch opposite light
+            let mut ug0 = vec![star[i], gp[2 * i]];
+            ug0.extend(garc(2 * i));
+            ug0.push(gp[2 * i + 1]);
+            let mut ug1 = vec![star[i], gp[2 * i + 1]];
+            ug1.extend(garc(2 * i + 1));
+            ug1.push(gp[(2 * i + 2) % (2 * n)]);
+            let l0 = lit(cen(&ug0));
+            let l1 = lit(cen(&ug1));
+            facets.push((ug0, l0 * 0.7 + 0.16 + flash(i as u32 * 5 + 2)));
+            facets.push((ug1, l1 * 0.7 - 0.2 + flash(i as u32 * 5 + 3)));
+            edge(tc[i], tc[j], 0.05);
+            edge(tc[i], star[i], 0.0);
+            edge(star[i], tc[j], 0.0);
+            edge(star[i], gp[2 * i], -0.05);
+            edge(star[i], gp[2 * i + 1], -0.1);
+            edge(star[i], gp[(2 * i + 2) % (2 * n)], -0.05);
+        }
+        let tab = tc.clone();
+        facets.push((tab, 0.26));
+        // the pavilion seen through the table: dark arrows toward the mains, lighter wedges
+        // between them, and a bow-tie across the short axis of elongated cuts
+        let culet = add(center, mul(light, -rr * 0.04));
+        for i in 0..n {
+            let a = phi(2 * i);
+            let shaft = vec![culet, at(t * 0.93, a - step * 0.28), at(t * 0.99, a), at(t * 0.93, a + step * 0.28)];
+            let d = lit(cen(&shaft));
+            facets.push((shaft, -0.34 + d * 0.12 + flash(i as u32 * 7 + 4) * 0.5));
+            let b = phi(2 * i + 1);
+            let wedge = vec![culet, at(t * 0.78, b - step * 0.35), at(t * 0.86, b), at(t * 0.78, b + step * 0.35)];
+            facets.push((wedge, 0.34 + lit(cen(&{ let w: Vec<P> = vec![culet, at(t, b)]; w })) * 0.15));
+        }
+        if matches!(cut, "oval" | "marquise" | "pear") {
+            let horizontal = w > h;
+            let (a0, a1) = if horizontal { (-PI / 2.0, PI / 2.0) } else { (0.0, PI) };
+            let half = if cut == "marquise" { 0.5 } else { 0.38 };
+            for a in [a0, a1] {
+                let bow = vec![culet, at(t * 1.02, a - half), at(t * 1.06, a), at(t * 1.02, a + half)];
+                facets.push((bow, -0.55));
+            }
+        }
+    }
+    // girdle band: a thin bright/dark lip all around
+    let inner: Vec<P> = (0..128).map(|i| at(0.955, -PI / 2.0 + i as f32 / 128.0 * 2.0 * PI)).collect();
+    for (k, f) in facets.iter().enumerate() {
+        let g = if k % 3 == 0 { 0.16 } else { 0.1 };
+        prims.push(Prim::detail(vec![oriented(f.0.clone(), true)], fill_sh(f.1)).graded(g * c));
+    }
+    for seg in 0..16 {
+        let a0 = seg * 8;
+        let mut band: Vec<P> = girdle[a0..=(a0 + 8).min(127)].to_vec();
+        if a0 + 8 > 127 {
+            band.push(girdle[0]);
+        }
+        let mut back: Vec<P> = inner[a0..=(a0 + 8).min(127)].to_vec();
+        if a0 + 8 > 127 {
+            back.push(inner[0]);
+        }
+        back.reverse();
+        band.extend(back);
+        let d = lit(cen(&band));
+        prims.push(Prim::detail(vec![oriented(band, true)], fill_sh(d * 0.55 - 0.05)));
+    }
+    // window reflection on the lit half of the table, as a soft white band
+    let tl: Vec<P> = (0..48).map(|i| sub(at(t * 0.92, -PI / 2.0 + i as f32 / 48.0 * 2.0 * PI), center)).collect();
+    let band = clip_half(&clip_half(&tl, light, rr * t * 0.18), mul(light, -1.0), -rr * t * 0.72);
+    if band.len() >= 3 {
+        let band: Vec<P> = band.into_iter().map(|p| add(p, center)).collect();
+        prims.push(Prim::detail(vec![oriented(band, true)], 0.0).colored(Color([255, 255, 255, (52.0 * c).clamp(0.0, 120.0) as u8])));
+    }
+    // spectral fire: a few facets flash pure color, mostly away from the light
+    if fire > 0.0 {
+        let fires = [[255u8, 96, 72], [255, 214, 64], [90, 240, 160], [80, 170, 255], [220, 100, 255]];
+        let mut rng = Rng::new(seed ^ 0xf17e);
+        let count = (3.0 + fire * 4.0) as usize;
+        for k in 0..count {
+            let idx = (rng.f() * facets.len() as f32) as usize % facets.len().max(1);
+            let f = &facets[idx];
+            if lit(cen(&f.0)) > 0.3 {
+                continue;
+            }
+            let col = fires[(k + seed as usize) % fires.len()];
+            let a = (fire.clamp(0.0, 1.0) * 120.0 * rng.range(0.5, 1.0)) as u8;
+            prims.push(Prim::detail(vec![oriented(f.0.clone(), true)], 0.0).colored(Color([col[0], col[1], col[2], a])));
+        }
+    }
+    prims.push(Prim::line(dark, lw, false).into_detail(-0.6 * c));
+    prims.push(Prim::line(soft, lw * 0.85, false).into_detail(0.3 * c));
+    prims.push(Prim::line(bright, lw * 1.1, false).into_detail(0.0).colored(Color([255, 255, 255, (150.0 * c).clamp(0.0, 235.0) as u8])));
     prims
 }

@@ -76,6 +76,37 @@ impl Buf {
         }
     }
 
+    /// Like `behind`, with a per-pixel straight color.
+    fn behind_with(&mut self, cov: &[f32], col: impl Fn(usize) -> [f32; 4]) {
+        for (i, (p, k)) in self.px.iter_mut().zip(cov).enumerate() {
+            if *k <= 0.0 {
+                continue;
+            }
+            let [r, g, b, a] = col(i);
+            let k = (k * a).clamp(0.0, 1.0);
+            let inv = 1.0 - p[3];
+            p[0] += r * k * inv;
+            p[1] += g * k * inv;
+            p[2] += b * k * inv;
+            p[3] += k * inv;
+        }
+    }
+
+    /// Like `atop`, with a per-pixel straight color.
+    fn atop_with(&mut self, cov: &[f32], col: impl Fn(usize) -> [f32; 4]) {
+        for (i, (p, k)) in self.px.iter_mut().zip(cov).enumerate() {
+            if *k <= 0.0 || p[3] <= 0.0 {
+                continue;
+            }
+            let [r, g, b, a] = col(i);
+            let k = (k * a).clamp(0.0, 1.0);
+            let da = p[3];
+            p[0] = r * k * da + p[0] * (1.0 - k);
+            p[1] = g * k * da + p[1] * (1.0 - k);
+            p[2] = b * k * da + p[2] * (1.0 - k);
+        }
+    }
+
     /// Paint a color on top, clipped to existing alpha (source-atop).
     fn atop(&mut self, c: Color, cov: &[f32]) {
         let [r, g, b, a] = c.f32();
@@ -516,7 +547,7 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
             buf.atop(*shadow, &sh);
             buf.atop(*highlight, &hl);
         }
-        Effect::RimLight { color, width, angle } => {
+        Effect::RimLight { color, width, angle, softness, strength } => {
             let a = buf.alpha();
             let outside: Vec<bool> = a.iter().map(|&v| v < 0.5).collect();
             if !outside.iter().any(|b| !*b) {
@@ -524,9 +555,143 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
             }
             let d = distance_to(&outside, w, h);
             let wpx = width * scale;
-            let f = facing(&a, w, h, (wpx * 2.0).max(2.0), *angle);
-            let cov: Vec<f32> = d.iter().zip(&f).map(|(d, f)| (wpx - d + 0.5).clamp(0.0, 1.0) * (f * 2.5).clamp(0.0, 1.0)).collect();
+            let soft = softness.clamp(0.0, 1.0);
+            let f = facing(&a, w, h, (wpx * (2.0 + 4.0 * soft)).max(2.0), *angle);
+            let reach = wpx * (1.0 + 3.0 * soft);
+            let cov: Vec<f32> = d
+                .iter()
+                .zip(&f)
+                .map(|(d, f)| {
+                    let hard = (wpx - d + 0.5).clamp(0.0, 1.0);
+                    let falloff = (1.0 - d / reach.max(0.5)).max(0.0).powi(2);
+                    let band = hard + (falloff - hard) * soft;
+                    (band * (f * (2.5 - 1.2 * soft)).clamp(0.0, 1.0) * strength).clamp(0.0, 1.0)
+                })
+                .collect();
             buf.atop(*color, &cov);
+        }
+        Effect::OutlineStack { rings } => {
+            let a = buf.alpha();
+            let inside: Vec<bool> = a.iter().map(|&v| v >= 0.5).collect();
+            if !inside.iter().any(|b| *b) {
+                return;
+            }
+            let (mut y0, mut y1) = (h, 0usize);
+            for y in 0..h {
+                if inside[y * w..y * w + w].iter().any(|b| *b) {
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                }
+            }
+            let outside: Vec<bool> = inside.iter().map(|b| !b).collect();
+            let d_out = distance_to(&inside, w, h);
+            let d_in = distance_to(&outside, w, h);
+            let tot: f32 = rings.iter().filter(|r| !r.inner).map(|r| r.width * scale).sum();
+            let (fy0, fy1) = (y0 as f32 - tot, y1 as f32 + tot);
+            let ring_color = |r: &crate::model::OutlineRing| {
+                let (top, bot) = (r.color.f32(), r.bottom.unwrap_or(r.color).f32());
+                move |i: usize| {
+                    let t = (((i / w) as f32 - fy0) / (fy1 - fy0).max(1.0)).clamp(0.0, 1.0);
+                    [0, 1, 2, 3].map(|c| top[c] + (bot[c] - top[c]) * t)
+                }
+            };
+            let mut cum = 0.0f32;
+            for r in rings.iter().filter(|r| r.inner) {
+                let wpx = r.width * scale;
+                let cov: Vec<f32> = d_in.iter().map(|d| (cum + wpx - d + 0.5).clamp(0.0, 1.0) * (d - cum + 0.5).clamp(0.0, 1.0)).collect();
+                buf.atop_with(&cov, ring_color(r));
+                cum += wpx;
+            }
+            cum = 0.0;
+            for r in rings.iter().filter(|r| !r.inner) {
+                cum += r.width * scale;
+                let cov: Vec<f32> = d_out.iter().map(|d| (cum - d + 0.5).clamp(0.0, 1.0)).collect();
+                buf.behind_with(&cov, ring_color(r));
+            }
+        }
+        Effect::Extrude { dx, dy, color, far } => {
+            let a = buf.alpha();
+            let (ex, ey) = (dx * scale, dy * scale);
+            let n = (ex * ex + ey * ey).sqrt().ceil() as usize;
+            if n == 0 {
+                return;
+            }
+            let (near, farc) = (color.f32(), far.unwrap_or(color.deepen(0.6)).f32());
+            for s in 1..=n {
+                let t = s as f32 / n as f32;
+                let (ox, oy) = ((ex * t).round() as isize, (ey * t).round() as isize);
+                let mut cov = vec![0.0f32; a.len()];
+                for y in 0..h as isize {
+                    let sy = y - oy;
+                    if sy < 0 || sy >= h as isize {
+                        continue;
+                    }
+                    for x in 0..w as isize {
+                        let sx = x - ox;
+                        if sx >= 0 && (sx as usize) < w {
+                            cov[y as usize * w + x as usize] = a[sy as usize * w + sx as usize];
+                        }
+                    }
+                }
+                // the side walls darken with depth, the very back edge a touch more
+                let k = t.powf(0.8);
+                let c = [0, 1, 2, 3].map(|i| near[i] + (farc[i] - near[i]) * k);
+                buf.behind(Color::from_f32(c), &cov);
+            }
+        }
+        Effect::Sparkle { count, size, color, threshold, seed } => {
+            let mut cand: Vec<(f32, usize)> = vec![];
+            for (i, q) in buf.px.iter().enumerate() {
+                if q[3] < 0.5 {
+                    continue;
+                }
+                let lum = (0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2]) / q[3];
+                if lum >= *threshold {
+                    let jitter = hash01((i as u32).wrapping_mul(2654435761) ^ seed.wrapping_mul(40503)) * 0.08;
+                    cand.push((lum + jitter, i));
+                }
+            }
+            cand.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+            let base = (size * scale).max(2.0);
+            let mut picked: Vec<(f32, f32, f32)> = vec![];
+            for (lum, i) in cand {
+                if picked.len() >= *count as usize {
+                    break;
+                }
+                let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+                if picked.iter().any(|(px, py, _)| (px - x).hypot(py - y) < base * 1.6) {
+                    continue;
+                }
+                let k = if picked.is_empty() { 1.0 } else { 0.45 + 0.4 * ((lum - threshold) / (1.0 - threshold).max(0.05)).clamp(0.0, 1.0) };
+                picked.push((x, y, base * k));
+            }
+            let col = color.f32();
+            for (sx, sy, r) in picked {
+                let (x0, x1) = (((sx - r).floor().max(0.0)) as usize, ((sx + r).ceil() as usize).min(w.saturating_sub(1)));
+                let (y0, y1) = (((sy - r).floor().max(0.0)) as usize, ((sy + r).ceil() as usize).min(h.saturating_sub(1)));
+                for y in y0..=y1 {
+                    for x in x0..=x1 {
+                        let (dx, dy) = (x as f32 + 0.5 - sx, y as f32 + 0.5 - sy);
+                        let ray = |u: f32, v: f32, len: f32| {
+                            let t = 1.0 - u.abs() / len;
+                            if t <= 0.0 { 0.0 } else { (1.0 - v.abs() / (len * 0.06 * t + 0.55)).clamp(0.0, 1.0) * t.powf(1.5) }
+                        };
+                        let (du, dv) = ((dx + dy) * std::f32::consts::FRAC_1_SQRT_2, (dy - dx) * std::f32::consts::FRAC_1_SQRT_2);
+                        let m = ray(dx, dy, r).max(ray(dy, dx, r)).max(ray(du, dv, r * 0.45).max(ray(dv, du, r * 0.45)) * 0.7);
+                        let dd = (dx * dx + dy * dy).sqrt();
+                        let halo = (-(dd / (r * 0.22)).powi(2)).exp() * 0.9 + (-(dd / (r * 0.5)).powi(2)).exp() * 0.25;
+                        let k = ((m + halo) * col[3]).clamp(0.0, 1.0);
+                        if k <= 0.0 {
+                            continue;
+                        }
+                        let p = &mut buf.px[y * w + x];
+                        for c in 0..3 {
+                            p[c] = p[c] * (1.0 - k) + col[c] * k;
+                        }
+                        p[3] = p[3] * (1.0 - k) + k;
+                    }
+                }
+            }
         }
         Effect::GradientMap { stops, opacity } => {
             if stops.is_empty() {
@@ -719,15 +884,19 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 }
             }
         }
-        Effect::Bloom { threshold, radius, strength } => {
+        Effect::Bloom { threshold, radius, strength, tint } => {
             let mut br = vec![[0.0f32; 4]; buf.px.len()];
+            let tc = tint.map(|c| c.f32());
             for (b, q) in br.iter_mut().zip(&buf.px) {
                 if q[3] <= 0.0 {
                     continue;
                 }
                 let lum = 0.299 * q[0] + 0.587 * q[1] + 0.114 * q[2];
                 let k = ((lum - threshold) / (1.0 - threshold).max(0.05)).max(0.0);
-                *b = [q[0] * k, q[1] * k, q[2] * k, lum * k];
+                *b = match tc {
+                    Some(t) => [t[0] * lum * k, t[1] * lum * k, t[2] * lum * k, lum * k],
+                    None => [q[0] * k, q[1] * k, q[2] * k, lum * k],
+                };
             }
             let mut chans = vec![];
             for c in 0..4 {
@@ -814,13 +983,14 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
             let b = blur(&inv, w, h, r * scale);
             buf.atop(*color, &b);
         }
-        Effect::Metal { preset, size, angle, ramp, detail, profile, specular } => {
+        Effect::Metal { preset, color, bands, size, angle, ramp, detail, profile, specular } => {
             let a = buf.alpha();
             if !a.iter().any(|v| *v >= 0.5) {
                 return;
             }
-            let stops: Vec<(f32, Color)> = match ramp {
-                Some(r) if !r.is_empty() => r.clone(),
+            let stops: Vec<(f32, Color)> = match (ramp, color) {
+                (Some(r), _) if !r.is_empty() => r.clone(),
+                (_, Some(c)) => banded_ramp(*c, *bands),
                 _ => metal_ramp(preset),
             };
             let n = height_normals(&a, w, h, (size * scale).max(1.0), profile, 1.0, false);
@@ -976,6 +1146,27 @@ fn hexs(v: &[(f32, &str)]) -> Vec<(f32, Color)> {
     v.iter().map(|(t, c)| (*t, Color::parse(c).unwrap())).collect()
 }
 
+/// A polished-metal reflection ramp generated from any base color: `bands` (2..5, default 3)
+/// alternating dark troughs and bright crests that climb in value, hue-shifted like paint
+/// (shadows toward red-violet, lights toward warm yellow), ending in a near-white specular.
+pub fn banded_ramp(base: Color, bands: u32) -> Vec<(f32, Color)> {
+    let n = if bands == 0 { 3 } else { bands.clamp(2, 5) } as f32;
+    let mut out = vec![(0.0, base.deepen(0.92)), (0.06, base.deepen(0.75))];
+    let span = 0.9;
+    for i in 0..n as u32 {
+        let fi = i as f32;
+        let trough = 0.06 + (fi + 0.35) / n * span;
+        let crest = 0.06 + (fi + 0.8) / n * span;
+        let up = (fi + 1.0) / n;
+        out.push((trough, base.deepen(0.62 - 0.45 * up)));
+        out.push((crest, if up >= 1.0 { base.brighten(0.86) } else { base.brighten(0.12 + 0.55 * up) }));
+    }
+    out.push((1.0, base.brighten(0.97)));
+    out.retain(|(t, _)| *t <= 1.0);
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    out
+}
+
 /// Reflection ramps: deliberately non-monotonic so polished metal shows bands.
 pub fn metal_ramp(preset: &str) -> Vec<(f32, Color)> {
     match preset {
@@ -985,6 +1176,10 @@ pub fn metal_ramp(preset: &str) -> Vec<(f32, Color)> {
         "copper" => hexs(&[(0.0, "#240a04"), (0.15, "#6b2a12"), (0.28, "#c25e33"), (0.4, "#7d3519"), (0.52, "#d46e40"), (0.65, "#f3a37a"), (0.75, "#ffe1cf"), (0.87, "#c6603a"), (1.0, "#fff1e8")]),
         "rose_gold" => hexs(&[(0.0, "#2e1414"), (0.15, "#7a3f3f"), (0.3, "#d08b7f"), (0.4, "#93524c"), (0.52, "#e0a090"), (0.65, "#f6cabc"), (0.75, "#fff0ea"), (0.86, "#cf8a7c"), (1.0, "#fff7f4")]),
         "obsidian" => hexs(&[(0.0, "#030305"), (0.3, "#12121a"), (0.45, "#262636"), (0.55, "#4a4a66"), (0.62, "#191924"), (0.8, "#2c2c40"), (0.9, "#8a8ab0"), (1.0, "#d0d0f0")]),
+        // slot-machine gold: lemon highlights, saturated orange body, red-brown shadows
+        "slot_gold" => hexs(&[(0.0, "#5a1600"), (0.1, "#a83c00"), (0.21, "#ea7a00"), (0.31, "#d46200"), (0.42, "#ffac00"), (0.52, "#ffcc00"), (0.62, "#ffe31c"), (0.72, "#fff59c"), (0.83, "#ffd000"), (1.0, "#fffff2")]),
+        // pink / lavender gold for fantasy and candy themes
+        "pink_gold" => hexs(&[(0.0, "#2c0c26"), (0.12, "#6e2f62"), (0.25, "#c477a6"), (0.35, "#93487c"), (0.48, "#e59cc0"), (0.6, "#f7c6d6"), (0.7, "#fff0e4"), (0.82, "#d88cb2"), (1.0, "#fff8f4")]),
         "pale_gold" => hexs(&[(0.0, "#2e1802"), (0.12, "#6b420a"), (0.25, "#c08a22"), (0.36, "#8a5a10"), (0.5, "#e2ad32"), (0.62, "#f7d466"), (0.72, "#fff4c4"), (0.84, "#f0c048"), (1.0, "#fffbe8")]),
         // rich saturated gold: orange-brown shadows, deep yellow body, cream highlights
         _ => hexs(&[(0.0, "#2a1000"), (0.1, "#5e2c02"), (0.22, "#b5650a"), (0.32, "#7a3e04"), (0.46, "#e49a12"), (0.58, "#ffc21f"), (0.68, "#ffe27a"), (0.76, "#fff6d2"), (0.86, "#f2a81a"), (1.0, "#fffbe6")]),

@@ -247,11 +247,14 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
             continue;
         }
         let st = &item.style;
-        if st.opacity < 0.999 || st.erase || !st.texture.is_empty() {
+        if st.opacity < 0.999 || st.erase || !st.texture.is_empty() || !item.effects.is_empty() {
             let mut tmp = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
             draw_item(&mut tmp, item, base);
             if !st.texture.is_empty() {
                 apply_texture(&mut tmp, item, scale);
+            }
+            if !item.effects.is_empty() {
+                apply_effects(&mut tmp, &item.effects, w, h, scale);
             }
             let paint = sk::PixmapPaint {
                 opacity: st.opacity.clamp(0.0, 1.0),
@@ -264,23 +267,49 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
         }
     }
     if !layer.effects.is_empty() {
-        let mut buf = Buf::from_pixmap(&pm);
-        for fx in &layer.effects {
-            let overlay = if let Effect::ColorOverlay { paint, .. } = fx {
-                let mut o = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
-                let p = sk::Paint { shader: shader(paint, 1.0), anti_alias: false, ..Default::default() };
-                if let Some(r) = sk::Rect::from_xywh(0.0, 0.0, w as f32 / scale, h as f32 / scale) {
-                    o.fill_rect(r, &p, base, None);
-                }
-                Some(Buf::from_pixmap(&o))
-            } else {
-                None
-            };
-            effects::apply(&mut buf, fx, scale, overlay.as_ref());
-        }
-        buf.write_to(&mut pm);
+        apply_effects(&mut pm, &layer.effects, w, h, scale);
     }
     pm
+}
+
+/// Run an effect stack over a pixmap (a layer's, or a single item's).
+fn apply_effects(pm: &mut sk::Pixmap, fxs: &[Effect], w: u32, h: u32, scale: f32) {
+    let base = sk::Transform::from_scale(scale, scale);
+    let mut buf = Buf::from_pixmap(pm);
+    for fx in fxs {
+        let overlay = if let Effect::ColorOverlay { paint, fit, .. } = fx {
+            let mut o = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
+            let p = sk::Paint { shader: shader(paint, 1.0), anti_alias: false, ..Default::default() };
+            let (ts, rect) = if *fit {
+                // unit square mapped onto the visible bounds of what is painted so far
+                let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+                for (i, q) in buf.px.iter().enumerate() {
+                    if q[3] > 0.02 {
+                        let (x, y) = (i % buf.w, i / buf.w);
+                        x0 = x0.min(x);
+                        y0 = y0.min(y);
+                        x1 = x1.max(x);
+                        y1 = y1.max(y);
+                    }
+                }
+                if x0 == usize::MAX {
+                    continue;
+                }
+                let t = sk::Transform::from_row((x1 + 1 - x0) as f32, 0.0, 0.0, (y1 + 1 - y0) as f32, x0 as f32, y0 as f32);
+                (t, sk::Rect::from_xywh(-1.0, -1.0, 3.0, 3.0))
+            } else {
+                (base, sk::Rect::from_xywh(0.0, 0.0, w as f32 / scale, h as f32 / scale))
+            };
+            if let Some(r) = rect {
+                o.fill_rect(r, &p, ts, None);
+            }
+            Some(Buf::from_pixmap(&o))
+        } else {
+            None
+        };
+        effects::apply(&mut buf, fx, scale, overlay.as_ref());
+    }
+    buf.write_to(pm);
 }
 
 pub fn composite(dst: &mut sk::Pixmap, layer_px: &sk::Pixmap, layer: &Layer) {
