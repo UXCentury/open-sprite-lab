@@ -760,6 +760,17 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 }
             }
         }
+        Effect::Core { color, width, strength } => {
+            let a = buf.alpha();
+            let outside: Vec<bool> = a.iter().map(|&v| v < 0.5).collect();
+            if outside.iter().all(|o| *o) {
+                return;
+            }
+            let d = distance_to(&outside, w, h);
+            let wpx = (width * scale).max(0.5);
+            let cov: Vec<f32> = d.iter().map(|d| (smoothstep(0.0, wpx, *d) * strength).clamp(0.0, 1.0)).collect();
+            buf.atop(*color, &cov);
+        }
         Effect::Glitter { count, size, color, seed } => {
             let mut rng = crate::geom::Rng::new(seed.wrapping_mul(7919) ^ 0x611);
             let col = color.f32();

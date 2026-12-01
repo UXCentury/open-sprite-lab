@@ -700,6 +700,21 @@ pub enum Shape {
         #[serde(default)]
         ridges: u32,
     },
+    /// Glowing swirl streak: an S-shaped ribbon winding up through a `w` × `h` box, tapered at
+    /// both ends (potion swirls, magic trails, energy wisps). Give it the `energy` material, on a
+    /// clip layer above the form it lives in.
+    Streak {
+        w: f32,
+        h: f32,
+        /// Half-waves of the S (1 = a C, 2 = an S, 3+ = a snake).
+        #[serde(default = "d_streak_turns")]
+        turns: f32,
+        /// Ribbon width at its widest (default 7% of `w`).
+        #[serde(default)]
+        width: Option<f32>,
+        #[serde(default)]
+        seed: u32,
+    },
     /// Sparkle / lens glint: thin 4-ray (or 8-ray) star.
     Glint {
         size: f32,
@@ -717,6 +732,9 @@ pub enum Shape {
     Image { path: String, w: f32, h: f32 },
 }
 
+fn d_streak_turns() -> f32 {
+    2.0
+}
 fn d_box_depth() -> f32 {
     24.0
 }
@@ -817,6 +835,7 @@ impl Shape {
             Shape::Glint { .. } => "glint",
             Shape::Jewel { .. } => "jewel",
             Shape::Box3 { .. } => "box3",
+            Shape::Streak { .. } => "streak",
             Shape::Cylinder { .. } => "cylinder",
             Shape::Coin { .. } => "coin",
             Shape::Scroll { .. } => "scroll",
@@ -898,6 +917,7 @@ impl Shape {
             Shape::Facet { .. } => Style::filled("#2f9cf0"),
             Shape::Jewel { .. } => Style::filled("#2a6bff"),
             Shape::Box3 { .. } => Style::filled("#9a5a2c"),
+            Shape::Streak { .. } => Style::filled("#ff60c0"),
             Shape::Cylinder { .. } => Style::filled("#e0a020"),
             Shape::Icon { .. } => Style::inked("#ffd23f", "#2a1606", 2.5),
             Shape::Path { closed: false, .. } => Style {
@@ -1198,6 +1218,16 @@ pub enum Effect {
         #[serde(default)]
         seed: u32,
     },
+    /// White-hot core: paints `color` into the middle of the form, strongest farthest from its
+    /// edges (`width` px to full strength) — beams, streaks, lightning, glowing ribbons.
+    Core {
+        #[serde(default = "d_white")]
+        color: Color,
+        #[serde(default = "d_three")]
+        width: f32,
+        #[serde(default = "d_one")]
+        strength: f32,
+    },
     /// Scattered tiny stars and dots inside the form (potion glitter, starfields in orbs).
     Glitter {
         #[serde(default = "d_twelve")]
@@ -1446,6 +1476,7 @@ impl Effect {
             Effect::Sparkle { .. } => "sparkle",
             Effect::Fresnel { .. } => "fresnel",
             Effect::Nebula { .. } => "nebula",
+            Effect::Core { .. } => "core",
             Effect::Glitter { .. } => "glitter",
             Effect::GradientMap { .. } => "gradient_map",
             Effect::Blur { .. } => "blur",

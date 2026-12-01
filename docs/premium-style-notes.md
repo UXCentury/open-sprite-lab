@@ -241,6 +241,6 @@ engine changes that closed most of the gap:
 | **Clear glass** over coloured contents | glass fresnel centre lowered to 0.08 with a stronger gloss window |
 
 Still open after round 4:
-- The potion's swirl is a soft cloud. The references show a crisp, glowing ribbon. That needs a path-following "streak" primitive, or `nebula` with a ribbon profile.
+- ~~The potion's swirl is a soft cloud.~~ Closed in round 5: a `streak` shape (a tapered S-swirl ribbon), a `core` effect (white-hot middle) and an `energy` material (core + saturated tight halo + wide glow + glitter, no ink or shadow). On a clip layer with screen blend above the liquid it gives the glowing ribbon. Lessons from tuning: in normal blend a saturated pink on pink liquid vanishes; in screen blend a light colour goes white. A saturated mid-pink in screen blend lands on the reference's luminous pink.
 - The references show warm reflected light from the environment on the gold. We have no environment colour.
 - Their gems have larger, brighter crown facets.

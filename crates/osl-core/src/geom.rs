@@ -418,6 +418,7 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Scroll { w, h, curl, mirror, style, leaves, spread, weight } => scroll(*w, *h, *curl, *mirror, style, *leaves, *spread, *weight),
         Shape::Facet { sides, radius, table, contrast, rotate } => facet(*sides, *radius, *table, *contrast, *rotate),
         Shape::Jewel { cut, w, h, table, contrast, fire, seed: s } => jewel(cut, *w, *h, *table, *contrast, *fire, s.wrapping_add(seed)),
+        Shape::Streak { w, h, turns, width, seed: s } => streak(*w, *h, *turns, width.unwrap_or(w * 0.07), s.wrapping_add(seed)),
         Shape::Box3 { w, h, depth, lid, lid_h, planks } => box3(*w, *h, *depth, lid, *lid_h, *planks),
         Shape::Cylinder { rx, ry, h, ridges } => cylinder(*rx, *ry, *h, *ridges),
         Shape::Brush { strokes, brush } => {
@@ -1845,4 +1846,22 @@ fn cylinder(rx: f32, ry: f32, h: f32, ridges: u32) -> Vec<Prim> {
     }
     prims.push(face(ellipse(0.0, yt, rx, ry), 0.16, 0.12));
     prims
+}
+
+/// S-swirl ribbon; see `Shape::Streak`.
+fn streak(w: f32, h: f32, turns: f32, width: f32, seed: u32) -> Vec<Prim> {
+    let phase = (hash01(seed.wrapping_mul(2654435761)) - 0.5) * 0.8;
+    let n = 48;
+    let pts: Vec<[f32; 3]> = (0..=n)
+        .map(|i| {
+            let t = i as f32 / n as f32;
+            // wider swing in the middle, a little wobble so it reads hand-drawn
+            let env = 0.35 + 0.65 * (PI * t).sin();
+            let wob = noise1(t * 6.0, seed) * 0.08;
+            let x = 0.5 * w * env * (turns * PI * t + phase).sin() + wob * w;
+            let y = h * 0.5 - h * t;
+            [x, y, (PI * t).sin().powf(0.7).max(0.05)]
+        })
+        .collect();
+    vec![Prim::fill(vec![stroke_ribbon(&pts, width.max(0.5), 0.15, 0.25, true)])]
 }

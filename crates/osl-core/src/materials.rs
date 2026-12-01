@@ -23,6 +23,7 @@ pub const MATERIALS: &[MaterialInfo] = &[
     MaterialInfo { name: "gem", about: "transparent stone: light through the body, far-side kicker, deep outline, glints (best on jewel / facet / diamond)", color: "#2a6bff" },
     MaterialInfo { name: "glass", about: "clear tinted glass: see-through middle (fresnel), dense refraction rim, bounce light, hard specular, gloss — put contents on a layer below", color: "#8fdcff" },
     MaterialInfo { name: "liquid", about: "potion liquid: depth gradient, swirling wisps, glitter, bright meniscus line on top — put it on a layer below a glass item", color: "#ff2a8a" },
+    MaterialInfo { name: "energy", about: "emissive light: white-hot core, tight bright halo plus a wide soft glow, glitter — streaks, beams, magic wisps (no outline or shadow; on a clip layer above what it glows inside; normal blend keeps its color, screen/add make it whiter)", color: "#ff60c0" },
     MaterialInfo { name: "crystal", about: "magic crystal ball / orb: deep glassy body with a spiral nebula, starfield, refraction-dark rim, window highlight", color: "#7a2cff" },
     MaterialInfo { name: "jelly", about: "candy / jelly: saturated gradient body, glowing inner light, domed bevel, gloss band", color: "#ff2fa8" },
     MaterialInfo { name: "velvet", about: "velvet / cloth: soft rendered volume, edge sheen, fine fiber noise", color: "#b0122e" },
@@ -105,7 +106,7 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
         "liquid" => (
             vec![
                 json!({"type": "color_overlay", "fit": true, "paint": {"linear": {"from": [0, 0], "to": [0, 1], "stops": [[0.0, hx(c.brighten(0.4))], [0.45, hx(c)], [1.0, hx(c.deepen(0.55))]]}}}),
-                json!({"type": "nebula", "color": hx(c.brighten(0.8)), "core": "#ffffff", "arms": 1, "twist": 1.1, "scale": 0.9, "amount": 1.7, "seed": 3}),
+                json!({"type": "nebula", "color": hx(c.brighten(0.8)), "core": "#ffffff", "arms": 1, "twist": 1.1, "scale": 0.9, "amount": 1.15, "seed": 3}),
                 json!({"type": "glitter", "count": 22, "size": s * 1.1, "color": "#fff6ffe8", "seed": 5}),
                 json!({"type": "inner_glow", "color": hx(c.deepen(0.7).with_alpha(0.7)), "radius": s * 1.2, "strength": 0.6}),
                 // the meniscus: a bright line along the surface
@@ -113,6 +114,18 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
             ],
             c.deepen(0.9),
             c.brighten(0.7).with_alpha(0.0),
+            false,
+        ),
+        "energy" => (
+            vec![
+                // a thin white-hot line down the middle, the body stays saturated
+                json!({"type": "core", "color": "#fff6fc", "width": s * 0.6, "strength": 0.92}),
+                json!({"type": "glow", "color": hx(c), "radius": s * 1.0, "strength": 1.7}),
+                json!({"type": "glow", "color": hx(c.with_alpha(0.8)), "radius": s * 3.2, "strength": 1.0}),
+                json!({"type": "glitter", "count": 10, "size": s * 1.3, "color": "#ffffff", "seed": 9}),
+            ],
+            c,
+            c.with_alpha(0.0),
             false,
         ),
         "crystal" => (
@@ -189,7 +202,9 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
             false,
         ),
     };
-    if m.outline {
+    // light has no ink and casts no shadow
+    let emissive = i.name == "energy";
+    if m.outline && !emissive {
         // warm ink from the material's own darkest shade, heavier on the shadow side
         let ink = Color::from_f32([0, 1, 2, 3].map(|k| ink.f32()[k] * 0.7 + c.deepen(0.9).f32()[k] * 0.3));
         let mut rings = vec![];
@@ -202,7 +217,7 @@ pub fn effects(m: &MaterialRef, s: f32) -> Result<Vec<Effect>, String> {
     if m.sparkle.unwrap_or(glints) {
         v.push(json!({"type": "sparkle", "count": 2, "size": s * 2.4, "threshold": 0.88}));
     }
-    if m.shadow {
+    if m.shadow && !emissive {
         v.push(json!({"type": "drop_shadow", "color": "#00000070", "dx": 0, "dy": s * 0.6, "blur": s * 0.7}));
     }
     v.into_iter().map(|e| serde_json::from_value::<Effect>(e).map_err(|e| e.to_string())).collect()

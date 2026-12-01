@@ -691,3 +691,30 @@ fn nebula_and_glitter_stay_inside() {
     assert_eq!(outside_changed, 0);
     assert!(brighter > 300, "{brighter}");
 }
+
+#[test]
+fn streak_core_and_energy_material() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 128, 128);
+    let l = p.add_layer(&sid, "l").unwrap();
+    let it = p.add_item(&l, "", serde_json::from_value(json!({"type":"streak","w":60,"h":100,"turns":2,"width":12,"seed":1})).unwrap(), Some(Style::filled("#ff40b0")), Transform::at(64.0, 64.0)).unwrap();
+    let b = render::item_bounds(p.item(&it).unwrap()).unwrap();
+    assert!(b[3] - b[1] > 90.0 && b[2] - b[0] > 30.0 && b[2] - b[0] < 80.0, "{b:?}");
+    // core: the middle of a form turns white, the edge keeps its color
+    let core = p.add_sprite("c", 64, 64);
+    let cl = p.add_layer(&core, "l").unwrap();
+    p.add_item(&cl, "", Shape::Rect { w: 30.0, h: 30.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#ff0000")), Transform::at(32.0, 32.0)).unwrap();
+    p.patch(&cl, &json!({"effects":[{"type":"core","color":"#ffffff","width":8}]})).unwrap();
+    let pm = render::render_sprite(p.sprite(&core).unwrap(), 1.0);
+    let (mid, edge) = (rgba_at(&pm, 32, 32), rgba_at(&pm, 18, 32));
+    assert!(mid[1] > 240 && edge[1] < 120, "mid {mid:?} edge {edge:?}");
+    // energy: no ink, no shadow, glows beyond the form
+    let m: MaterialRef = serde_json::from_value(json!("energy")).unwrap();
+    let fx = materials::effects(&m, 6.0).unwrap();
+    assert!(!fx.iter().any(|e| matches!(e.type_name(), "outline_stack" | "drop_shadow")));
+    assert!(fx.iter().any(|e| e.type_name() == "core") && fx.iter().any(|e| e.type_name() == "glow"));
+    p.patch(&it, &json!({"material": "energy"})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let lit = (0..128u32).flat_map(|y| (0..128u32).map(move |x| (x, y))).filter(|(x, y)| rgba_at(&pm, *x, *y)[3] > 0).count();
+    assert!(lit as f32 > 128.0 * 128.0 * 0.15, "halo spreads: {lit}");
+}

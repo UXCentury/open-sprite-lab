@@ -46,6 +46,7 @@ project
 | facet | sides, radius, table? (0.55), contrast?, rotate? | cut gem face: girdle step, kite + star facets, bright table, crisp light/dark cut lines. `rotate` turns the outline while the light stays top-left (use it instead of the item's rotation) |
 | jewel | cut (round\|oval\|cushion\|marquise\|pear\|heart\|trillion\|emerald), w, h?, table? (0.52), contrast? (1), fire? (0.5), seed? | **S-grade cut gemstone**, front view: table, star, kite and upper-girdle facets, the pavilion reflected through the table (dark arrows, bow-tie on elongated cuts), girdle lip, window reflection and spectral fire, all shaded from the fill color. Put the `gem` style on it |
 | box3 | w, h, depth? (24), lid? (none\|flat\|dome), lid_h?, planks? | box in 3/4 view: front face centered on the origin, a side face receding up-right by `depth`×(0.62, −0.5), and a flat or barrel-vault lid (dome = vault + arched end cap). Faces are pre-shaded and plank seams drawn, so a material (wood, gold) keeps them readable. Chests, crates, heel caps |
+| streak | w, h, turns? (2), width?, seed? | glowing S-swirl ribbon with tapered ends, winding up through w × h (potion swirls, magic trails, energy wisps). Give it the `energy` material on a clip layer (`blend: screen`) above the liquid / orb it lives in |
 | cylinder | rx, ry, h, ridges? | cylinder from slightly above: top ellipse at y = −h/2. Rotate −90 for a coin seen at an angle (face on the left, thick reeded edge on the right); also corks, pedestals, collars |
 | badge | sides, radius, thickness, corner?, ornaments? | symbol frame ring (3 triangle, 4 rhombus, 6 hexagon…) |
 | diamond | width, seed? | brilliant-cut diamond, 3/4 view, with sparkle |
@@ -149,6 +150,7 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 | rim_light | color, width, angle?, softness? (0..1), strength? — bright edge on the lit side; aim it opposite the key light (angle 300–320) with softness 0.7+ for a colored kicker / back light |
 | outline_stack | rings: [{color, width, inner?, bottom?}], light? (0), angle? (120) — several outlines in one pass, listed from the silhouette outward. The slot-art stack is a light `inner` lip, a saturated band (`bottom` = vertical gradient), then a dark ink. `light` 0..1 varies the outer weight with the key light: thin where the edge faces the light, heavy on the shadow side (materials use 0.5) |
 | nebula | color?, core?, arms? (2), twist? (1), scale? (1), amount? (1), seed? — spiral galaxy / swirling wisps added as light inside the form (crystal balls, potions, magic); arms 0 = loose wisps |
+| core | color? (white), width? (3), strength? (1) — white-hot middle of a form, strongest farthest from its edges (beams, streaks, lightning) |
 | glitter | count? (12), size? (6), color?, seed? — tiny scattered stars and dots inside the form |
 | extrude | dx?, dy? (6), color, far? — solid 3D depth behind the form (title letters, chunky badges); a contrasting hue (magenta under gold) pops |
 | sparkle | count? (4), size? (14), color?, threshold? (0.78), seed? — 4-ray star glints with a halo on the hottest highlights |
@@ -187,6 +189,7 @@ each lit separately.
 | gem | stones (`jewel`, `facet`, `diamond` shapes) |
 | glass | bottles, orbs, windows: see-through middle (`fresnel`), dense rim. Put the contents on a layer **below** |
 | liquid | potion contents: depth gradient, swirling wisps, glitter, bright meniscus — on a layer **below** a glass item, shaped as the bowl below a surface line that dips toward the viewer |
+| energy | emissive light for streaks, beams and wisps: white-hot core, tight saturated halo, wide soft glow, glitter; no ink or shadow. On a clip layer with `blend: screen`, pick a saturated color so the screen lifts it to bright pink/cyan rather than white |
 | crystal | magic crystal balls / orbs: deep body, spiral nebula, starfield, dark refraction rim, window highlight |
 | jelly | candy, slime, gummy letters |
 | velvet | cloth, cushions, capes, caps |
