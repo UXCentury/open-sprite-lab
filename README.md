@@ -19,6 +19,10 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
   marker or watercolor. An eraser cuts shapes out of a layer.
 - **Clipping masks.** A layer marked `clip` only paints inside the layer below, which is how
   you add shading, stripes and wraps without spilling outside the form.
+- **Premium detail.** SVG path shapes (Bézier curves and arcs) for any outline, 27 built-in
+  emblems, polished **metal** materials (gold, silver, bronze, copper, steel, rose gold,
+  obsidian) with banded reflections, glassy gloss, carved faceted gem faces, brilliant-cut
+  diamonds, velvet cushions with piping and tassels, symbol frames and sparkle glints.
 - **Game-art generators.** Bones, chains, claw slashes, card frames, faceted gems, clouds, sparks,
   flames, lightning, impact bursts, rings and shockwaves, swirls, leaves, and a chunky carved
   display font (0-9, A-Z, runes). Each one comes with shading details.
@@ -34,6 +38,8 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
   sends the agent a picture of its own work, optionally with a labelled coordinate grid and
   highlighted item bounds so it can place things precisely. The editor watches the same file, so you see the
   agent draw live and the agent sees your edits.
+
+<p align="center"><img src="docs/slot_symbols.png" alt="Slot symbols made with the slot_symbol and jewel_cushion recipes: gold, silver, bronze, obsidian and rose-gold framed faceted gems with bolt, moon, trident, clover, seven, bell, skull and heart emblems, and a diamond, goblet, golden apple and crown on velvet cushions" width="720" /></p>
 
 <p align="center"><img src="docs/features.png" alt="Feature sheet: flame, lightning, comic POW burst, shockwave rings, purple swirl, leaves, a cel-shaded blob, a fire gradient map, and pencil, chalk, charcoal, airbrush, marker and watercolor strokes, plus a clipping mask with an erased hole" width="720" /></p>
 
@@ -92,7 +98,8 @@ the `openspritelab://guide` resource.
 | generators | bone, chain, slash, frame, gem, cloud, sparks, flame, lightning, burst, ring, swirl, leaf: drag a box to size them |
 | **T** text | carved display text and digits |
 | Inspector | every parameter of the selected item, layer, effect and sprite |
-| Recipes menu | complete sprites in one click: flame_sword, slime, portal, impact, bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion |
+| **S** stamp | icons, faceted gem faces, symbol frames, diamonds, cushions, glints |
+| Recipes menu | complete sprites in one click: slot_symbol, jewel_cushion, flame_sword, slime, portal, impact, bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion |
 | ▶ play | previews `name_01…` frame sequences at the chosen fps |
 
 Other shortcuts: Ctrl+Z / Ctrl+Shift+Z undo and redo, Ctrl+D duplicate, Del delete, mouse wheel

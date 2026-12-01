@@ -488,6 +488,68 @@ pub enum Shape {
         #[serde(default = "d_true")]
         vein: bool,
     },
+    /// Any vector drawing as SVG path data (M L H V C S Q T A Z, absolute or relative).
+    /// With `center` (default) the path's bounding box is centered on the item origin.
+    Svg {
+        d: String,
+        #[serde(default = "d_true")]
+        center: bool,
+        /// Even-odd fill: overlapping subpaths cut holes.
+        #[serde(default)]
+        even_odd: bool,
+        /// Uniform scale applied to the path coordinates.
+        #[serde(default = "d_one")]
+        scale: f32,
+    },
+    /// Built-in emblem: bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven,
+    /// apple, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune.
+    Icon { name: String, size: f32 },
+    /// Polygonal symbol frame ring (3 = triangle, 4 = rhombus, 6 = hexagon...), with
+    /// inner bevel line and ornament spikes. Rotate with the transform.
+    Badge {
+        #[serde(default = "d_four")]
+        sides: u32,
+        radius: f32,
+        thickness: f32,
+        /// Rounds the corners (px).
+        #[serde(default)]
+        corner: f32,
+        #[serde(default = "d_true")]
+        ornaments: bool,
+    },
+    /// Brilliant-cut diamond (side view): table, crown and pavilion facets, sparkle.
+    Diamond {
+        width: f32,
+        #[serde(default)]
+        seed: u32,
+    },
+    /// Velvet cushion / pillow with folds, center tuft, piping and corner tassels in `trim` color.
+    Cushion {
+        w: f32,
+        h: f32,
+        #[serde(default)]
+        trim: Option<Color>,
+        #[serde(default = "d_true")]
+        tassels: bool,
+    },
+    /// Carved gem face: regular polygon with beveled facets rising to a flat table, lit from
+    /// the top-left. The face of a framed symbol, a cut stone, a beveled button.
+    Facet {
+        sides: u32,
+        radius: f32,
+        /// Size of the flat table relative to the radius (0..1).
+        #[serde(default = "d_table")]
+        table: f32,
+        /// Facet contrast.
+        #[serde(default = "d_one")]
+        contrast: f32,
+    },
+    /// Sparkle / lens glint: thin 4-ray (or 8-ray) star.
+    Glint {
+        size: f32,
+        #[serde(default = "d_four")]
+        rays: u32,
+    },
     /// Placed raster image (PNG path), w/h in pixels, centered.
     Image { path: String, w: f32, h: f32 },
 }
@@ -512,6 +574,12 @@ fn d_spark_kind() -> String {
 }
 fn d_weight() -> f32 {
     0.2
+}
+fn d_table() -> f32 {
+    0.55
+}
+fn d_four() -> u32 {
+    4
 }
 fn d_tongues() -> u32 {
     5
@@ -554,7 +622,31 @@ impl Shape {
             Shape::Ring { .. } => "ring",
             Shape::Swirl { .. } => "swirl",
             Shape::Leaf { .. } => "leaf",
+            Shape::Svg { .. } => "svg",
+            Shape::Icon { .. } => "icon",
+            Shape::Badge { .. } => "badge",
+            Shape::Diamond { .. } => "diamond",
+            Shape::Cushion { .. } => "cushion",
+            Shape::Glint { .. } => "glint",
+            Shape::Facet { .. } => "facet",
             Shape::Image { .. } => "image",
+        }
+    }
+
+    /// Check parameters that can't be expressed in the type system (path data, icon names).
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Shape::Svg { d, .. } => {
+                let cs = crate::svg::parse(d).map_err(|e| format!("svg path: {e}"))?;
+                if cs.is_empty() {
+                    return Err("svg path has no drawable subpaths".into());
+                }
+                Ok(())
+            }
+            Shape::Icon { name, .. } => crate::svg::icon_path(name)
+                .map(|_| ())
+                .ok_or_else(|| format!("unknown icon '{name}'. Icons: {}", crate::svg::ICONS)),
+            _ => Ok(()),
         }
     }
 
@@ -576,6 +668,12 @@ impl Shape {
             Shape::Ring { .. } => Style::filled("#9fe8ff"),
             Shape::Swirl { .. } => Style::filled("#b46bff"),
             Shape::Leaf { .. } => Style::inked("#5fbf4a", "#163010", 2.0),
+            Shape::Badge { .. } => Style::inked("#e0b040", "#3a2206", 2.0),
+            Shape::Diamond { .. } => Style::inked("#8fd8ff", "#0d2a4a", 2.0),
+            Shape::Cushion { .. } => Style::inked("#5b2a9c", "#1c0b30", 2.0),
+            Shape::Glint { .. } => Style::filled("#ffffff"),
+            Shape::Facet { .. } => Style::filled("#2f9cf0"),
+            Shape::Icon { .. } => Style::inked("#ffd23f", "#2a1606", 2.5),
             Shape::Path { closed: false, .. } => Style {
                 fill: None,
                 stroke: Some(StrokeStyle { color: Color::parse("#1b1b22").unwrap(), width: 3.0 }),
@@ -699,6 +797,35 @@ pub enum Effect {
         #[serde(default = "d_one")]
         opacity: f32,
     },
+    /// Polished metal: re-lights the layer as gold/silver/bronze… with multi-band reflections
+    /// that follow the form. Painted darker details stay visible.
+    Metal {
+        /// gold | silver | bronze | copper | steel | rose_gold | obsidian, or give `ramp`.
+        #[serde(default = "d_gold")]
+        preset: String,
+        /// Bevel width in px for the reflections.
+        #[serde(default = "d_metal_size")]
+        size: f32,
+        #[serde(default = "d_angle")]
+        angle: f32,
+        /// Custom reflection ramp `[[t, "#color"], ...]` (dark → bright bands).
+        #[serde(default)]
+        ramp: Option<Vec<(f32, Color)>>,
+        /// How much painted luminance shows through (0..1).
+        #[serde(default = "d_detail")]
+        detail: f32,
+    },
+    /// Glossy highlight on the upper part of the silhouette (gems, glass, candy, eyes).
+    Gloss {
+        #[serde(default = "d_gloss")]
+        opacity: f32,
+        /// Inset from the edge in px.
+        #[serde(default = "d_inset")]
+        inset: f32,
+        /// Portion of the height covered (0..1).
+        #[serde(default = "d_half")]
+        height: f32,
+    },
     /// Gaussian-ish blur of the whole layer (smoke, motion, depth of field).
     Blur { radius: f32 },
     /// Pixel-art look: average into blocks, hard alpha, optional palette size.
@@ -730,6 +857,21 @@ fn d_hatch_spacing() -> f32 {
 fn d_hatch_cov() -> f32 {
     0.45
 }
+fn d_gold() -> String {
+    "gold".into()
+}
+fn d_metal_size() -> f32 {
+    6.0
+}
+fn d_detail() -> f32 {
+    0.35
+}
+fn d_gloss() -> f32 {
+    0.55
+}
+fn d_inset() -> f32 {
+    4.0
+}
 fn d_cel_shadow() -> Color {
     Color([40, 20, 70, 110])
 }
@@ -756,6 +898,8 @@ impl Effect {
             Effect::Hatch { .. } => "hatch",
             Effect::ColorAdjust { .. } => "color_adjust",
             Effect::CelShade { .. } => "cel_shade",
+            Effect::Metal { .. } => "metal",
+            Effect::Gloss { .. } => "gloss",
             Effect::RimLight { .. } => "rim_light",
             Effect::GradientMap { .. } => "gradient_map",
             Effect::Blur { .. } => "blur",

@@ -17,6 +17,7 @@ pub mod model;
 pub mod ops;
 pub mod recipes;
 pub mod render;
+pub mod svg;
 
 pub use model::*;
 pub use tiny_skia;

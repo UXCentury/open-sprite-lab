@@ -162,7 +162,10 @@ fn draw_item(pm: &mut sk::Pixmap, item: &Item, base: sk::Transform) {
     for prim in &prims {
         let Some(path) = path_of(&prim.contours, prim.closed) else { continue };
         let rule = if prim.even_odd { sk::FillRule::EvenOdd } else { sk::FillRule::Winding };
-        let fill = style.fill.as_ref().map(|f| f.shaded(prim.shade));
+        let fill = match prim.color {
+            Some(c) => Some(Paint::Solid(c.shade(prim.shade))),
+            None => style.fill.as_ref().map(|f| f.shaded(prim.shade)),
+        };
         match prim.line_width {
             Some(lw) if lw <= 0.0 => {
                 // open path: only the ink line

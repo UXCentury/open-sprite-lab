@@ -21,20 +21,26 @@ pub struct Prim {
     pub detail: bool,
     /// When set, contours are center lines stroked with this width instead of filled.
     pub line_width: Option<f32>,
+    /// Paint this piece in its own color (e.g. gold trim on a velvet cushion) instead of the fill.
+    pub color: Option<crate::model::Color>,
 }
 
 impl Prim {
     pub fn fill(contours: Vec<Vec<P>>) -> Self {
-        Prim { contours, closed: true, even_odd: false, shade: 0.0, detail: false, line_width: None }
+        Prim { contours, closed: true, even_odd: false, shade: 0.0, detail: false, line_width: None, color: None }
     }
     pub fn detail(contours: Vec<Vec<P>>, shade: f32) -> Self {
-        Prim { contours, closed: true, even_odd: false, shade, detail: true, line_width: None }
+        Prim { contours, closed: true, even_odd: false, shade, detail: true, line_width: None, color: None }
     }
     pub fn line(contours: Vec<Vec<P>>, width: f32, closed: bool) -> Self {
-        Prim { contours, closed, even_odd: false, shade: 0.0, detail: false, line_width: Some(width) }
+        Prim { contours, closed, even_odd: false, shade: 0.0, detail: false, line_width: Some(width), color: None }
     }
     pub fn eo(mut self) -> Self {
         self.even_odd = true;
+        self
+    }
+    pub fn colored(mut self, c: crate::model::Color) -> Self {
+        self.color = Some(c);
         self
     }
 }
@@ -356,7 +362,7 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
                 vec![Prim::fill(vec![pts])]
             } else {
                 // open paths are drawn by the stroke style only
-                vec![Prim { contours: vec![pts], closed: false, even_odd: false, shade: 0.0, detail: false, line_width: Some(0.0) }]
+                vec![Prim { contours: vec![pts], closed: false, even_odd: false, shade: 0.0, detail: false, line_width: Some(0.0), color: None }]
             }
         }
         Shape::Stroke { points, width, taper_start, taper_end, smooth } => {
@@ -387,8 +393,278 @@ pub fn build(shape: &Shape, seed: u32) -> Vec<Prim> {
         Shape::Ring { radius, thickness, sweep, start } => ring(*radius, *thickness, *sweep, *start),
         Shape::Swirl { radius, width, arms, turns } => swirl(*radius, *width, *arms, *turns),
         Shape::Leaf { length, width, curve, vein } => leaf(*length, *width, *curve, *vein),
+        Shape::Svg { d, center, even_odd, scale } => svg_prims(d, *center, *even_odd, *scale),
+        Shape::Icon { name, size } => match crate::svg::icon(name, *size) {
+            Some(cs) => {
+                let eo = matches!(name.as_str(), "coin" | "skull" | "eye");
+                let mut p = Prim::fill(cs.into_iter().map(|c| c.pts).collect());
+                p.even_odd = eo;
+                vec![p]
+            }
+            None => vec![],
+        },
+        Shape::Badge { sides, radius, thickness, corner, ornaments } => badge(*sides, *radius, *thickness, *corner, *ornaments),
+        Shape::Diamond { width, seed: s } => brilliant(*width, s.wrapping_add(seed)),
+        Shape::Cushion { w, h, trim, tassels } => cushion(*w, *h, trim.unwrap_or(crate::model::Color([224, 176, 64, 255])), *tassels),
+        Shape::Glint { size, rays } => glint(*size, *rays),
+        Shape::Facet { sides, radius, table, contrast } => facet(*sides, *radius, *table, *contrast),
         Shape::Image { .. } => vec![],
     }
+}
+
+pub fn svg_prims(d: &str, center: bool, even_odd: bool, scale: f32) -> Vec<Prim> {
+    let Ok(cs) = crate::svg::parse(d) else { return vec![] };
+    let mut contours: Vec<Vec<P>> = cs.into_iter().map(|c| c.pts.into_iter().map(|p| mul(p, scale)).collect()).collect();
+    if center {
+        if let Some(b) = bounds(&[Prim::fill(contours.clone())]) {
+            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+            for ct in &mut contours {
+                for p in ct.iter_mut() {
+                    *p = sub(*p, c);
+                }
+            }
+        }
+    }
+    let mut p = Prim::fill(contours);
+    p.even_odd = even_odd;
+    vec![p]
+}
+
+fn reg_poly(n: usize, r: f32) -> Vec<P> {
+    (0..n).map(|i| {
+        let a = -PI / 2.0 + i as f32 / n as f32 * TAU;
+        [a.cos() * r, a.sin() * r]
+    }).collect()
+}
+
+/// Round polygon corners with quadratic fillets of radius `r` (px along each edge).
+pub fn round_poly(poly: &[P], r: f32) -> Vec<P> {
+    if r <= 0.0 {
+        return poly.to_vec();
+    }
+    let n = poly.len();
+    let mut out = vec![];
+    for i in 0..n {
+        let (prev, v, next) = (poly[(i + n - 1) % n], poly[i], poly[(i + 1) % n]);
+        let la = len(sub(prev, v));
+        let lb = len(sub(next, v));
+        let k = r.min(la * 0.45).min(lb * 0.45);
+        let a = add(v, mul(norm(sub(prev, v)), k));
+        let b = add(v, mul(norm(sub(next, v)), k));
+        for j in 0..=6 {
+            let t = j as f32 / 6.0;
+            let u = 1.0 - t;
+            out.push([u * u * a[0] + 2.0 * u * t * v[0] + t * t * b[0], u * u * a[1] + 2.0 * u * t * v[1] + t * t * b[1]]);
+        }
+    }
+    out
+}
+
+fn badge(sides: u32, r: f32, t: f32, corner: f32, ornaments: bool) -> Vec<Prim> {
+    let n = sides.max(3) as usize;
+    let k = 1.0 / (PI / n as f32).cos();
+    let outer = round_poly(&reg_poly(n, r), corner);
+    let inner = round_poly(&reg_poly(n, (r - t * k).max(1.0)), corner * 0.6);
+    let mut prims = vec![Prim::fill(vec![oriented(outer, true), oriented(inner, false)])];
+    // raised center ridge + dark inner lip
+    let ridge = round_poly(&reg_poly(n, r - t * k * 0.45), corner * 0.8);
+    prims.push(Prim::line(vec![ridge], (t * 0.14).max(0.8), true).into_detail(0.5));
+    let lip = round_poly(&reg_poly(n, r - t * k * 0.92), corner * 0.6);
+    prims.push(Prim::line(vec![lip], (t * 0.12).max(0.8), true).into_detail(-0.45));
+    if ornaments {
+        let mut orn = vec![];
+        for v in reg_poly(n, r) {
+            let d = norm(v);
+            let pp = perp(d);
+            let base = add(v, mul(d, -t * 0.3));
+            let tip = add(v, mul(d, t * 1.15));
+            let mid = add(v, mul(d, t * 0.35));
+            orn.push(oriented(vec![base, add(mid, mul(pp, t * 0.42)), tip, add(mid, mul(pp, -t * 0.42))], true));
+        }
+        prims.push(Prim::fill(orn));
+    }
+    prims
+}
+
+fn convex_hull(mut pts: Vec<P>) -> Vec<P> {
+    pts.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap().then(a[1].partial_cmp(&b[1]).unwrap()));
+    let cross = |o: P, a: P, b: P| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let mut lower: Vec<P> = vec![];
+    for p in &pts {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], *p) <= 0.0 {
+            lower.pop();
+        }
+        lower.push(*p);
+    }
+    let mut upper: Vec<P> = vec![];
+    for p in pts.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], *p) <= 0.0 {
+            upper.pop();
+        }
+        upper.push(*p);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+/// Brilliant-cut diamond, 3/4 view from above.
+fn brilliant(w: f32, seed: u32) -> Vec<Prim> {
+    let mut rng = Rng::new(seed ^ 0xd1a);
+    let tab: Vec<P> = (0..8).map(|k| {
+        let a = k as f32 / 8.0 * TAU + TAU / 16.0;
+        [0.3 * w * a.cos(), -0.3 * w + 0.085 * w * a.sin()]
+    }).collect();
+    let gir: Vec<P> = (0..16).map(|k| {
+        let b = k as f32 / 16.0 * TAU;
+        [0.5 * w * b.cos(), -0.06 * w + 0.13 * w * b.sin()]
+    }).collect();
+    let culet = [0.0, 0.5 * w];
+    let mut all = tab.clone();
+    all.extend(gir.iter().cloned());
+    all.push(culet);
+    let hull = convex_hull(all);
+    let light = norm([-0.55, -0.85]);
+    let center = [0.0, -0.1 * w];
+    let shade_of = |poly: &[P], base: f32, rng: &mut Rng| {
+        let c = mul(poly.iter().fold([0.0, 0.0], |a, p| add(a, *p)), 1.0 / poly.len() as f32);
+        let d = norm(sub(c, center));
+        (d[0] * light[0] + d[1] * light[1]) * 0.45 + base + rng.range(-0.12, 0.12)
+    };
+    let mut prims = vec![Prim::fill(vec![oriented(hull, true)])];
+    let mut edges: Vec<Vec<P>> = vec![];
+    // pavilion (front half of the girdle down to the culet): strong fire contrast
+    for j in 0..8 {
+        let (a, b) = (gir[j], gir[j + 1]);
+        let m = lerp(a, b, 0.5);
+        let mid_low = lerp(m, culet, 0.55);
+        for (k, tri) in [vec![a, m, mid_low], vec![m, b, mid_low], vec![a, mid_low, culet], vec![b, culet, mid_low]].into_iter().enumerate() {
+            let base = if (j + k) % 2 == 0 { -0.42 } else { 0.32 };
+            let sh = shade_of(&tri, base, &mut rng);
+            prims.push(Prim::detail(vec![oriented(tri, true)], sh));
+        }
+        edges.push(vec![a, culet]);
+        edges.push(vec![m, mid_low]);
+    }
+    // crown: back facets first, then front
+    let mut order: Vec<usize> = (0..8).collect();
+    order.sort_by(|a, b| tab[*a][1].partial_cmp(&tab[*b][1]).unwrap());
+    for &k in &order {
+        let k2 = (k + 1) % 8;
+        let (t0, t1) = (tab[k], tab[k2]);
+        let (g0, g1, g2) = (gir[(2 * k) % 16], gir[(2 * k + 1) % 16], gir[(2 * k + 2) % 16]);
+        for (i, tri) in [vec![t0, t1, g1], vec![t0, g0, g1], vec![t1, g1, g2]].into_iter().enumerate() {
+            let base = [0.25, -0.05, 0.12][i];
+            let sh = shade_of(&tri, base, &mut rng);
+            prims.push(Prim::detail(vec![oriented(tri, true)], sh));
+        }
+        edges.push(vec![t0, g1]);
+        edges.push(vec![t1, g1]);
+        edges.push(vec![g0, t0]);
+    }
+    prims.push(Prim::detail(vec![oriented(tab.clone(), true)], 0.38));
+    let mut tl = tab.clone();
+    tl.push(tab[0]);
+    edges.push(tl);
+    let mut gl: Vec<P> = gir[0..=8].to_vec();
+    gl.reverse();
+    edges.push(gl);
+    prims.push(Prim::line(edges, (w * 0.007).max(0.5), false).into_detail(0.7));
+    // sparkles
+    let mut gl = vec![];
+    for (p, s) in [(tab[4], w * 0.16), (add(gir[2], [w * 0.02, w * 0.06]), w * 0.1)] {
+        gl.extend(glint_contours(p, s, 4));
+    }
+    prims.push(Prim::detail(gl, 1.0));
+    prims
+}
+
+fn glint_contours(c: P, size: f32, rays: u32) -> Vec<Vec<P>> {
+    let mut out = vec![];
+    let mut star = vec![];
+    for i in 0..8 {
+        let a = -PI / 2.0 + i as f32 * TAU / 8.0;
+        let r = if i % 2 == 0 { size * 0.5 } else { size * 0.07 };
+        star.push(add(c, [a.cos() * r, a.sin() * r]));
+    }
+    out.push(oriented(star, true));
+    if rays >= 8 {
+        let mut s2 = vec![];
+        for i in 0..8 {
+            let a = -PI / 4.0 + i as f32 * TAU / 8.0;
+            let r = if i % 2 == 0 { size * 0.28 } else { size * 0.05 };
+            s2.push(add(c, [a.cos() * r, a.sin() * r]));
+        }
+        out.push(oriented(s2, true));
+    }
+    out
+}
+
+fn glint(size: f32, rays: u32) -> Vec<Prim> {
+    vec![Prim::fill(glint_contours([0.0, 0.0], size, rays))]
+}
+
+fn cushion(w: f32, h: f32, trim: crate::model::Color, tassels: bool) -> Vec<Prim> {
+    let (hw, hh) = (w / 2.0, h / 2.0);
+    // corners stick out a little, sides bulge: a plump pillow seen slightly from above
+    let corners = [[-hw, -hh * 0.82], [hw, -hh * 0.82], [hw * 0.97, hh * 0.92], [-hw * 0.97, hh * 0.92]];
+    let mids = [[0.0, -hh * 0.92], [hw * 0.9, 0.04 * h], [0.0, hh * 1.04], [-hw * 0.9, 0.04 * h]];
+    let mut ring = vec![];
+    for i in 0..4 {
+        ring.push(corners[i]);
+        // two control points per side keep the corners pointy
+        ring.push(lerp(corners[i], mids[i], 0.55));
+        ring.push(mids[i]);
+        ring.push(lerp(mids[i], corners[(i + 1) % 4], 0.45));
+    }
+    let body = catmull_rom(&ring, true, 6);
+    let mut prims = vec![Prim::fill(vec![oriented(body.clone(), true)])];
+    // front face falls into shadow, top catches the light
+    let low: Vec<P> = body.iter().map(|p| [p[0] * 0.9, p[1] * 0.6 + h * 0.22]).collect();
+    prims.push(Prim::detail(vec![oriented(catmull_rom(&low, true, 1), true)], -0.16));
+    prims.push(Prim::detail(vec![ellipse(0.0, h * 0.36, w * 0.4, h * 0.16)], -0.3));
+    prims.push(Prim::detail(vec![ellipse(-w * 0.08, -h * 0.12, w * 0.34, h * 0.2)], 0.14));
+    prims.push(Prim::detail(vec![ellipse(-w * 0.16, -h * 0.2, w * 0.14, h * 0.07)], 0.3));
+    // folds from the tuft toward each corner
+    let mut folds = vec![];
+    for c in corners {
+        let mid = add(mul(c, 0.5), [c[1] * 0.08, -c[0] * 0.03]);
+        folds.push(catmull_rom(&[mul(c, 0.1), mid, mul(c, 0.8)], false, 6));
+    }
+    prims.push(Prim::line(folds, (h * 0.028).max(0.8), false).into_detail(-0.32));
+    prims.push(Prim::detail(vec![ellipse(0.0, 0.02 * h, w * 0.045, h * 0.06)], -0.45));
+    prims.push(Prim::detail(vec![ellipse(-w * 0.008, 0.0, w * 0.02, h * 0.022)], 0.35));
+    // gold piping cord: dark under-line, body, bright top line
+    prims.push(Prim::line(vec![body.iter().map(|p| add(*p, [0.0, h * 0.012])).collect()], (h * 0.075).max(1.2), true).colored(trim.shade(-0.55)).into_detail(0.0));
+    prims.push(Prim::line(vec![body.clone()], (h * 0.055).max(1.0), true).colored(trim).into_detail(0.0));
+    prims.push(Prim::line(vec![body.iter().map(|p| add(*p, [0.0, -h * 0.012])).collect()], (h * 0.018).max(0.5), true).colored(trim.shade(0.55)).into_detail(0.0));
+    if tassels {
+        for c in corners {
+            let side = c[0].signum();
+            let d = norm([side * 0.35, 1.0]);
+            let pp = perp(d);
+            let top = add(c, [side * h * 0.02, 0.0]);
+            let end = add(top, mul(d, h * 0.34));
+            let cl: Vec<P> = (0..=12).map(|i| lerp(top, end, i as f32 / 12.0)).collect();
+            let wd: Vec<f32> = (0..=12).map(|i| {
+                let t = i as f32 / 12.0;
+                h * if t < 0.3 { 0.06 } else { 0.06 + 0.1 * ((t - 0.3) / 0.7).powf(0.8) }
+            }).collect();
+            prims.push(Prim::fill(vec![oriented(ribbon(&cl, &wd, false), true)]).colored(trim.shade(-0.08)));
+            let mut fr = vec![];
+            for k in 0..5 {
+                let off = (k as f32 - 2.0) * h * 0.028;
+                fr.push(vec![add(lerp(top, end, 0.38), mul(pp, off * 0.5)), add(end, mul(pp, off * 1.15))]);
+            }
+            prims.push(Prim::line(fr, (h * 0.01).max(0.5), false).colored(trim.shade(-0.5)).into_detail(0.0));
+            // knot + cap
+            let knot = lerp(top, end, 0.3);
+            prims.push(Prim::fill(vec![ellipse(knot[0], knot[1], h * 0.06, h * 0.045)]).colored(trim.shade(0.1)));
+            prims.push(Prim::fill(vec![ellipse(top[0], top[1], h * 0.055, h * 0.055)]).colored(trim));
+        }
+    }
+    prims
 }
 
 // ---------------------------------------------------------------- VFX + nature generators
@@ -898,4 +1174,31 @@ fn point_in_poly(p: P, poly: &[P]) -> bool {
         j = i;
     }
     inside
+}
+
+fn facet(sides: u32, r: f32, table: f32, contrast: f32) -> Vec<Prim> {
+    let n = sides.max(3) as usize;
+    let outer = reg_poly(n, r);
+    let tc = [-r * 0.04, -r * 0.06];
+    let inner: Vec<P> = reg_poly(n, r * table.clamp(0.05, 0.95)).into_iter().map(|p| add(p, tc)).collect();
+    let light = norm([-0.55, -0.85]);
+    let mut prims = vec![Prim::fill(vec![oriented(outer.clone(), true)])];
+    let mut edges = vec![];
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let mid = mul(add(outer[i], outer[j]), 0.5);
+        let nrm = norm(mid);
+        let d = nrm[0] * light[0] + nrm[1] * light[1];
+        prims.push(Prim::detail(vec![oriented(vec![outer[i], outer[j], inner[j], inner[i]], true)], d * 0.5 * contrast));
+        edges.push(vec![outer[i], inner[i]]);
+    }
+    // table: lighter, with a soft inner bevel
+    prims.push(Prim::detail(vec![oriented(inner.clone(), true)], 0.12 * contrast));
+    let inner2: Vec<P> = inner.iter().map(|p| add(tc, mul(sub(*p, tc), 0.82))).collect();
+    prims.push(Prim::detail(vec![oriented(inner2, true)], 0.2 * contrast));
+    let mut ring = inner.clone();
+    ring.push(inner[0]);
+    edges.push(ring);
+    prims.push(Prim::line(edges, (r * 0.012).max(0.6), false).into_detail(0.45 * contrast));
+    prims
 }

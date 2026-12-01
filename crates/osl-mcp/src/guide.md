@@ -41,6 +41,13 @@ project
 | ring | radius, thickness, sweep? (360), start? | shockwaves, halos; sweep < 360 = tapered crescent arc |
 | swirl | radius, width, arms?, turns? | vortex, portal, wind |
 | leaf | length, width, curve?, vein? | leaves, feathers, petals, blades |
+| svg | d (SVG path data), center? (true), even_odd?, scale? | **anything**: Bézier/arc outlines for goblets, crowns, weapons, creatures |
+| icon | name, size | built-in emblems: bolt, moon, star, heart, trident, crown, sword, shield, bell, cherry, seven, apple, goblet, leaf, drop, coin, skull, eye, diamond, horseshoe, clover, spiral, flame, key, gem, rune |
+| facet | sides, radius, table? (0.55), contrast? | carved gem face: bevel facets up to a flat table |
+| badge | sides, radius, thickness, corner?, ornaments? | symbol frame ring (3 triangle, 4 rhombus, 6 hexagon…) |
+| diamond | width, seed? | brilliant-cut diamond, 3/4 view, with sparkle |
+| cushion | w, h, trim?, tassels? | velvet pillow with piping and tassels (fill = velvet) |
+| glint | size, rays? (4 or 8) | sparkle star; put a `glow` on its layer |
 | image | path, w, h | imported PNGs |
 
 Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
@@ -85,6 +92,8 @@ below. This is how you shade, pattern or add stripes to a form without spilling 
 | cel_shade | shadow?, highlight?, angle?, amount?, softness? — toon shading bands from the form's volume |
 | rim_light | color, width, angle? — bright edge on the lit side |
 | gradient_map | stops — recolor by brightness (paint fire/ice/poison in grays, then map) |
+| metal | preset (gold, silver, bronze, copper, steel, rose_gold, obsidian) or ramp, size?, angle?, detail? — polished metal with banded reflections |
+| gloss | opacity?, inset?, height? — glassy highlight across the top |
 | blur | radius |
 | pixelate | size, colors? (levels per channel) — pixel-art look |
 
@@ -95,7 +104,7 @@ read as one silhouette; use `style.stroke` when each piece needs its own line.
 
 `apply_recipe` builds a whole sprite from ordinary editable pieces:
 bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion,
-flame_sword, slime, portal, impact.
+flame_sword, slime, portal, impact, slot_symbol, jewel_cushion.
 Use them as a starting point, then `get_node` / `update_node` to art-direct.
 
 ## Workflow that works
@@ -119,6 +128,12 @@ Use them as a starting point, then `get_node` / `update_node` to art-direct.
 - VFX: bright shapes with `glow` (two glows: tight + wide), white-hot detail cores, `sparks`;
   animate with `make_frames` tracks on radius / scale / opacity, `boil: true`.
 - Painterly: draw in grays, then `gradient_map`; add `noise`, `texture` on strokes.
+- Premium / slot / match-3 symbols (high detail): one layer per material.
+  Face: `facet` with a radial gradient fill + `inner_glow` dark + `gloss`. Frame: `badge` on its
+  own layer with `metal` (gold) + thin dark `outline` + `drop_shadow`. Emblem: `icon` or `svg` on
+  a layer with `metal` or `bevel` + `outline` + offset `drop_shadow`. Finish with a `glint` (+glow).
+  Objects: draw the silhouette as `svg`, put `metal` on its layer; jewels are small `facet`s with
+  `gloss`. Detail comes from stacking layers with effects, not from one shape.
 
 Color advice for game readability: a dark ink (not pure black) 2–4 px at 256 px,
 a light top-left highlight, a cooler darker shadow, saturated accents only where the

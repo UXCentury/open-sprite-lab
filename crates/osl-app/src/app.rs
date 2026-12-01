@@ -32,6 +32,7 @@ pub enum Tool {
     Leaf,
     Eraser,
     Eyedropper,
+    Stamp,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,7 +43,7 @@ enum DragMode {
 }
 
 impl Tool {
-    const ALL: [(Tool, &'static str, &'static str, Option<Key>); 22] = [
+    const ALL: [(Tool, &'static str, &'static str, Option<Key>); 23] = [
         (Tool::Select, "⬉", "Select / move (V)", Some(Key::V)),
         (Tool::Brush, "✎", "Brush: pressure ink (B)", Some(Key::B)),
         (Tool::Eraser, "⌫", "Eraser (X)", Some(Key::X)),
@@ -65,6 +66,7 @@ impl Tool {
         (Tool::Ring, "◎", "Ring / shockwave / halo", None),
         (Tool::Swirl, "🌀", "Swirl / vortex", None),
         (Tool::Leaf, "🍃", "Leaf / feather / petal", None),
+        (Tool::Stamp, "✚", "Stamp: icons, faceted gems, symbol frames, diamonds, cushions, glints (S)", Some(Key::S)),
     ];
 }
 
@@ -125,6 +127,9 @@ pub struct EditorApp {
     tablet_force: Option<f32>,
     playing: Option<(String, f64)>,
     fps: f32,
+    stamp: String,
+    stamp_icon: String,
+    stamp_sides: u32,
 }
 
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
@@ -195,6 +200,9 @@ impl EditorApp {
             tablet_force: None,
             playing: None,
             fps: 12.0,
+            stamp: "icon".into(),
+            stamp_icon: "bolt".into(),
+            stamp_sides: 6,
         };
         if app.project.sprites.is_empty() {
             let id = app.project.add_sprite("sprite", 256, 256);
@@ -503,6 +511,26 @@ impl EditorApp {
                 Tool::Eyedropper => {
                     ui.weak("click the canvas to pick a color for fills and the brush");
                 }
+                Tool::Stamp => {
+                    egui::ComboBox::from_id_salt("stamp").selected_text(self.stamp.as_str()).show_ui(ui, |ui| {
+                        for k in ["icon", "facet", "badge", "diamond", "cushion", "glint"] {
+                            ui.selectable_value(&mut self.stamp, k.to_string(), k);
+                        }
+                    });
+                    if self.stamp == "icon" {
+                        egui::ComboBox::from_id_salt("icon").selected_text(self.stamp_icon.as_str()).show_ui(ui, |ui| {
+                            for k in osl_core::svg::ICONS.split(", ") {
+                                ui.selectable_value(&mut self.stamp_icon, k.to_string(), k);
+                            }
+                        });
+                    }
+                    if matches!(self.stamp.as_str(), "facet" | "badge") {
+                        ui.add(egui::DragValue::new(&mut self.stamp_sides).range(3..=12).prefix("sides "));
+                    }
+                    ui.label("fill");
+                    inspector::color_button(ui, &mut self.fill_color);
+                    ui.weak("drag a box · tip: add a Metal effect on the layer for gold");
+                }
                 _ => {
                     ui.label("fill");
                     inspector::color_button(ui, &mut self.fill_color);
@@ -782,6 +810,10 @@ impl EditorApp {
                     ("inner glow", json!({"type":"inner_glow","color":"#ffffff80","radius":8,"strength":1})),
                     ("drop shadow", json!({"type":"drop_shadow","color":"#00000066","dx":3,"dy":5,"blur":4})),
                     ("bevel", json!({"type":"bevel","size":4,"angle":120,"strength":1})),
+                    ("metal (gold, silver…)", json!({"type":"metal","preset":"gold","size":5,"angle":120,"detail":0.35})),
+                    ("gloss", json!({"type":"gloss","opacity":0.55,"inset":4,"height":0.5})),
+                    ("cel shade", json!({"type":"cel_shade","amount":0.5,"softness":0.15})),
+                    ("rim light", json!({"type":"rim_light","color":"#ffffffaa","width":3,"angle":120})),
                     ("gradient overlay", json!({"type":"color_overlay","paint":{"linear":{"from":[0,0],"to":[0,h],"stops":[[0,"#ffffff"],[1,"#5a2ca0"]]}},"mode":"multiply","opacity":1})),
                     ("noise / grain", json!({"type":"noise","amount":0.2,"scale":2})),
                     ("hatching", json!({"type":"hatch","color":"#14141e96","spacing":5,"angle":120,"coverage":0.45})),
@@ -911,6 +943,24 @@ impl EditorApp {
                 Shape::Swirl { radius: w.min(h) / 2.0, width: w.min(h) * 0.16, arms: 3, turns: 0.8 }
             }
             Tool::Leaf => Shape::Leaf { length: w.max(h), width: w.min(h) * 0.5, curve: 0.25, vein: true },
+            Tool::Stamp => {
+                let m = w.min(h);
+                match self.stamp.as_str() {
+                    "facet" => {
+                        style.stroke = None;
+                        Shape::Facet { sides: self.stamp_sides, radius: m / 2.0, table: 0.5, contrast: 1.0 }
+                    }
+                    "badge" => Shape::Badge { sides: self.stamp_sides, radius: m / 2.0, thickness: m * 0.08, corner: m * 0.04, ornaments: true },
+                    "diamond" => Shape::Diamond { width: w, seed: (self.rev % 97) as u32 },
+                    "cushion" => Shape::Cushion { w, h, trim: None, tassels: true },
+                    "glint" => {
+                        style.stroke = None;
+                        style.fill = Some(Paint::Solid(Color::WHITE));
+                        Shape::Glint { size: m, rays: 8 }
+                    }
+                    _ => Shape::Icon { name: self.stamp_icon.clone(), size: m },
+                }
+            }
             _ => return,
         };
         let rot = if matches!(self.tool, Tool::Leaf) && h > w { 90.0 } else { 0.0 };

@@ -46,6 +46,13 @@ fn every_shape_renders_pixels() {
         json!({"type":"ring","radius":25,"thickness":8,"sweep":200}),
         json!({"type":"swirl","radius":35,"width":10}),
         json!({"type":"leaf","length":60,"width":20,"curve":0.3}),
+        json!({"type":"svg","d":"M0 0 C20 -30 60 -30 80 0 S 60 40 40 40 Q 10 40 0 0 Z"}),
+        json!({"type":"icon","name":"trident","size":60}),
+        json!({"type":"badge","sides":6,"radius":40,"thickness":8,"corner":4}),
+        json!({"type":"diamond","width":70}),
+        json!({"type":"cushion","w":80,"h":40}),
+        json!({"type":"glint","size":30,"rays":8}),
+        json!({"type":"facet","sides":5,"radius":35}),
     ];
     for s in shapes {
         let mut p = Project::new("t");
@@ -170,4 +177,44 @@ fn annotated_preview_has_grid() {
     let id = s.layers[0].items[1].id.clone();
     let png = render::render_annotated_png(s, 1.0, true, true, &[id]).unwrap();
     assert!(png.len() > 1000);
+}
+
+#[test]
+fn svg_paths_parse() {
+    // relative commands, implicit repeats, arcs with packed flags, smooth curves
+    let cs = svg::parse("m10 10 l20 0 10 10 h-5 v5 z M0 0 a10 10 0 01 20 0 t10 0 Z M5 5 c1 1 2 2 3 3 s4 4 5 5").unwrap();
+    assert_eq!(cs.len(), 3);
+    assert!(cs[0].closed && cs[1].closed && !cs[2].closed);
+    assert_eq!(cs[0].pts[1], [30.0, 10.0]);
+    assert_eq!(cs[0].pts[2], [40.0, 20.0]);
+    // arc from (0,0) to (20,0) with r=10 passes through y=±10
+    let ys: Vec<f32> = cs[1].pts.iter().map(|p| p[1]).collect();
+    assert!(ys.iter().any(|y| (y.abs() - 10.0).abs() < 0.5));
+    assert!(svg::parse("M0 0 X 5").is_err());
+    for name in svg::ICONS.split(", ") {
+        assert!(svg::icon(name, 100.0).map(|c| !c.is_empty()).unwrap_or(false), "icon {name}");
+    }
+}
+
+#[test]
+fn invalid_shapes_are_rejected() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 64, 64);
+    assert!(p.add_item(&sid, "", Shape::Icon { name: "nope".into(), size: 10.0 }, None, Transform::default()).is_err());
+    let id = p.add_item(&sid, "", Shape::Icon { name: "star".into(), size: 10.0 }, None, Transform::default()).unwrap();
+    assert!(p.patch(&id, &json!({"shape":{"name":"nope"}})).is_err());
+    assert!(matches!(&p.item(&id).unwrap().shape, Shape::Icon { name, .. } if name == "star"), "failed patch rolls back");
+}
+
+#[test]
+fn metal_effect_recolors() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 64, 64);
+    let l = p.add_layer(&sid, "").unwrap();
+    p.add_item(&l, "", Shape::Ellipse { rx: 24.0, ry: 24.0 }, Some(Style::filled("#808080")), Transform::at(32.0, 32.0)).unwrap();
+    p.patch(&l, &json!({"effects":[{"type":"metal","preset":"gold"}]})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let i = ((32 * 64 + 32) * 4) as usize;
+    let c = &pm.data()[i..i + 3];
+    assert!(c[0] > c[2] + 60 && c[1] > c[2], "gold is warm: {c:?}");
 }

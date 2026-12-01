@@ -137,6 +137,7 @@ impl Project {
             Some(NodeRef::Item(s, l, _)) => self.sprites[s].layers[l].id.clone(),
             None => return Err(format!("no layer or sprite '{target}'")),
         };
+        shape.validate()?;
         let id = self.gen_id("item");
         let style = style.unwrap_or_else(|| shape.default_style());
         let name = if name.is_empty() { shape.type_name().to_string() } else { name.to_string() };
@@ -170,7 +171,15 @@ impl Project {
                 apply(&mut self.sprites[s], &p, id)
             }
             NodeRef::Layer(s, l) => apply(&mut self.sprites[s].layers[l], patch, id),
-            NodeRef::Item(s, l, i) => apply(&mut self.sprites[s].layers[l].items[i], patch, id),
+            NodeRef::Item(s, l, i) => {
+                let before = self.sprites[s].layers[l].items[i].clone();
+                apply(&mut self.sprites[s].layers[l].items[i], patch, id)?;
+                if let Err(e) = self.sprites[s].layers[l].items[i].shape.validate() {
+                    self.sprites[s].layers[l].items[i] = before;
+                    return Err(e);
+                }
+                Ok(())
+            }
         }
     }
 

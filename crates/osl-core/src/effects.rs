@@ -473,6 +473,86 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 }
             }
         }
+        Effect::Metal { preset, size, angle, ramp, detail } => {
+            let a = buf.alpha();
+            let inside: Vec<bool> = a.iter().map(|&v| v >= 0.5).collect();
+            let n = inside.iter().filter(|b| **b).count();
+            if n == 0 {
+                return;
+            }
+            let stops: Vec<(f32, Color)> = match ramp {
+                Some(r) if !r.is_empty() => r.clone(),
+                _ => metal_ramp(preset),
+            };
+            let f = facing(&a, w, h, (size * scale).max(1.0), *angle);
+            // broad form term so big flat faces still get a sky/ground reflection
+            let big = facing(&a, w, h, ((n as f32).sqrt() * 0.25).max(2.0), *angle);
+            let (mut y0, mut y1) = (h, 0);
+            for y in 0..h {
+                for x in 0..w {
+                    if inside[y * w + x] {
+                        y0 = y0.min(y);
+                        y1 = y1.max(y);
+                    }
+                }
+            }
+            let hgt = (y1.saturating_sub(y0)).max(1) as f32;
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    let p = &mut buf.px[i];
+                    if p[3] <= 0.0 {
+                        continue;
+                    }
+                    let al = p[3];
+                    let lum = (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) / al;
+                    let env = 0.1 - 0.2 * ((y as f32 - y0 as f32) / hgt);
+                    let t = 0.5 + 0.42 * f[i] + 0.18 * big[i] + env + detail * (lum - 0.55);
+                    let c = sample_stops(&stops, t);
+                    p[0] = c[0] * al;
+                    p[1] = c[1] * al;
+                    p[2] = c[2] * al;
+                }
+            }
+        }
+        Effect::Gloss { opacity, inset, height } => {
+            let a = buf.alpha();
+            let outside: Vec<bool> = a.iter().map(|&v| v < 0.5).collect();
+            let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
+            for y in 0..h {
+                for x in 0..w {
+                    if !outside[y * w + x] {
+                        x0 = x0.min(x);
+                        y0 = y0.min(y);
+                        x1 = x1.max(x);
+                        y1 = y1.max(y);
+                    }
+                }
+            }
+            if x1 < x0 {
+                return;
+            }
+            let d = distance_to(&outside, w, h);
+            let ins = inset * scale;
+            let (cx, bw) = ((x0 + x1) as f32 / 2.0, (x1 - x0) as f32 / 2.0);
+            let gh = ((y1 - y0) as f32 * height.clamp(0.05, 1.0)).max(1.0);
+            let mut cov = vec![0.0; a.len()];
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let i = y * w + x;
+                    let ex = (x as f32 - cx) / (bw * 0.92);
+                    let ey = (y as f32 - y0 as f32 - ins) / gh;
+                    let e = ex * ex + ey * ey;
+                    if ey < 0.0 || e >= 1.0 {
+                        continue;
+                    }
+                    let edge = smoothstep(ins, ins + 1.5 * scale, d[i]);
+                    let fade = (1.0 - ey).powf(0.8) * 0.85 + 0.15;
+                    cov[i] = opacity * edge * smoothstep(1.0, 0.82, e) * fade;
+                }
+            }
+            buf.atop(Color::WHITE, &cov);
+        }
         Effect::ColorAdjust { hue, saturation, brightness, contrast } => {
             for p in buf.px.iter_mut() {
                 if p[3] <= 0.0 {
@@ -533,5 +613,22 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 }
             }
         }
+    }
+}
+
+fn hexs(v: &[(f32, &str)]) -> Vec<(f32, Color)> {
+    v.iter().map(|(t, c)| (*t, Color::parse(c).unwrap())).collect()
+}
+
+/// Reflection ramps: deliberately non-monotonic so polished metal shows bands.
+pub fn metal_ramp(preset: &str) -> Vec<(f32, Color)> {
+    match preset {
+        "silver" | "platinum" => hexs(&[(0.0, "#22262c"), (0.12, "#4c535d"), (0.25, "#a7b0bb"), (0.36, "#66707c"), (0.5, "#c3cbd4"), (0.62, "#e6ebf0"), (0.72, "#ffffff"), (0.84, "#b9c2cc"), (1.0, "#ffffff")]),
+        "steel" => hexs(&[(0.0, "#161b22"), (0.15, "#3a4552"), (0.3, "#7d8b9b"), (0.42, "#4f5b69"), (0.55, "#8e9cac"), (0.7, "#d4dde8"), (0.82, "#7f8c9b"), (1.0, "#eef4fb")]),
+        "bronze" => hexs(&[(0.0, "#1f0f04"), (0.14, "#5a3313"), (0.28, "#a5682d"), (0.38, "#6e4119"), (0.5, "#b97a3a"), (0.64, "#e3ae6e"), (0.74, "#ffe0b0"), (0.86, "#b5743a"), (1.0, "#fff0d6")]),
+        "copper" => hexs(&[(0.0, "#240a04"), (0.15, "#6b2a12"), (0.28, "#c25e33"), (0.4, "#7d3519"), (0.52, "#d46e40"), (0.65, "#f3a37a"), (0.75, "#ffe1cf"), (0.87, "#c6603a"), (1.0, "#fff1e8")]),
+        "rose_gold" => hexs(&[(0.0, "#2e1414"), (0.15, "#7a3f3f"), (0.3, "#d08b7f"), (0.4, "#93524c"), (0.52, "#e0a090"), (0.65, "#f6cabc"), (0.75, "#fff0ea"), (0.86, "#cf8a7c"), (1.0, "#fff7f4")]),
+        "obsidian" => hexs(&[(0.0, "#030305"), (0.3, "#12121a"), (0.45, "#262636"), (0.55, "#4a4a66"), (0.62, "#191924"), (0.8, "#2c2c40"), (0.9, "#8a8ab0"), (1.0, "#d0d0f0")]),
+        _ => hexs(&[(0.0, "#2e1802"), (0.12, "#6b420a"), (0.25, "#c08a22"), (0.36, "#8a5a10"), (0.5, "#e2ad32"), (0.62, "#f7d466"), (0.72, "#fff4c4"), (0.84, "#f0c048"), (1.0, "#fffbe8")]),
     }
 }
