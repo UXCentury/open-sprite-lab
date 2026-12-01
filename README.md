@@ -34,6 +34,11 @@ you draw the item icons, UI frames, fonts and VFX here, then rig and animate the
   banded metal; per-item effect stacks; one-call styles (`apply_style`: gold, gem, letter,
   candy, magic…) and the `premium_gem`, `premium_coin`, `premium_crown`, `premium_orb` and
   `premium_letter` recipes. Technique notes: [docs/premium-style-notes.md](docs/premium-style-notes.md).
+- **Materials, light and self-critique.** Give any item a `material` (gold, silver, gem,
+  glass, jelly, velvet, wood, stone, pearl…) that owns its fill and lights it with a ramp,
+  bevel, outline stack, specular and shadow. Set one key light per sprite (`set_light`) and
+  every effect follows it. `critique_sprite` scores the art at full size and at 64 px and
+  says what to fix, so an agent can reach premium quality from primitives alone.
 - **Premium detail.** SVG path shapes (Bézier curves and arcs) for any outline, 27 built-in
   emblems, polished **metal** materials (gold, silver, bronze, copper, steel, rose gold,
   obsidian) with banded reflections, glassy gloss, carved faceted gem faces, brilliant-cut

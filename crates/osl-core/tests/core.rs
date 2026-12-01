@@ -513,3 +513,88 @@ fn resize_scales_item_effects_and_rings() {
     assert_eq!(v["effects"][0]["rings"][0]["width"], json!(4.0));
     assert_eq!(p.node_json(&it).unwrap()["effects"][0]["radius"], json!(8.0));
 }
+
+// ---------------------------------------------------------------- materials, light, critique
+
+#[test]
+fn materials_render_and_own_the_fill() {
+    for m in materials::MATERIALS {
+        let mut p = Project::new("t");
+        let sid = p.add_sprite("s", 96, 96);
+        let l = p.add_layer(&sid, "l").unwrap();
+        let it = p.add_item(&l, "", Shape::Ellipse { rx: 30.0, ry: 30.0 }, Some(Style::filled("#00ff00")), Transform::at(48.0, 48.0)).unwrap();
+        p.patch(&it, &json!({"material": m.name})).unwrap();
+        assert_eq!(p.item(&it).unwrap().material.as_ref().unwrap().name, m.name);
+        let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+        assert!(render::alpha_bounds(&pm).is_some(), "{} rendered nothing", m.name);
+        if m.name != "glass" {
+            let c = rgba_at(&pm, 48, 48);
+            assert!(!(c[1] > 200 && c[0] < 60 && c[2] < 60), "{} kept the green fill: {c:?}", m.name);
+        }
+    }
+    // object form with overrides, and validation
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 64, 64);
+    let it = p.add_item(&sid, "", Shape::Ellipse { rx: 20.0, ry: 20.0 }, None, Transform::at(32.0, 32.0)).unwrap();
+    p.patch(&it, &json!({"material": {"name": "metal", "color": "#3050ff", "outline": false, "size": 4}})).unwrap();
+    let m = p.item(&it).unwrap().material.clone().unwrap();
+    assert!(!m.outline && m.size == Some(4.0) && m.color.is_some());
+    assert!(p.patch(&it, &json!({"material": "unobtainium"})).is_err());
+    assert_eq!(p.item(&it).unwrap().material.as_ref().unwrap().name, "metal", "failed patch rolls back");
+    let fx = materials::effects(&m, 4.0).unwrap();
+    assert!(!fx.iter().any(|e| e.type_name() == "outline_stack"));
+    assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+}
+
+#[test]
+fn sprite_light_reaims_effects_and_shadows() {
+    let l = Light { angle: 300.0, elevation: Some(50.0) };
+    match effects::relight(&serde_json::from_value(json!({"type":"drop_shadow","color":"#000","dx":0,"dy":6})).unwrap(), &l) {
+        Effect::DropShadow { dx, dy, .. } => assert!(dx.abs() < 1e-3 && (dy + 6.0).abs() < 1e-3, "{dx},{dy}"),
+        _ => unreachable!(),
+    }
+    match effects::relight(&serde_json::from_value(json!({"type":"emboss","size":4,"angle":120})).unwrap(), &l) {
+        Effect::Emboss { angle, elevation, .. } => assert!((angle - 300.0).abs() < 1e-3 && elevation == 50.0),
+        _ => unreachable!(),
+    }
+    // rendered: the shadow moves above the form when the light comes from below
+    let mut p = Project::new("t");
+    let (sid, _) = one_rect(&mut p, json!([{"type":"drop_shadow","color":"#000000","dx":0,"dy":8,"blur":0}]));
+    let below = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(rgba_at(&below, 32, 46)[3], 255);
+    p.patch(&sid, &json!({"light": {"angle": 300}})).unwrap();
+    let above = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(rgba_at(&above, 32, 46)[3], 0);
+    assert_eq!(rgba_at(&above, 32, 18)[3], 255);
+}
+
+#[test]
+fn fresnel_clears_the_middle() {
+    let mut p = Project::new("t");
+    let sid = p.add_sprite("s", 64, 64);
+    let l = p.add_layer(&sid, "l").unwrap();
+    p.add_item(&l, "", Shape::Ellipse { rx: 28.0, ry: 28.0 }, Some(Style::filled("#80d0ff")), Transform::at(32.0, 32.0)).unwrap();
+    p.patch(&l, &json!({"effects":[{"type":"fresnel","center":0.2,"width":10}]})).unwrap();
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    let (mid, rim) = (rgba_at(&pm, 32, 32)[3], rgba_at(&pm, 32, 6)[3]);
+    assert!(mid < 70 && rim > 200, "mid {mid} rim {rim}");
+}
+
+#[test]
+fn critique_scores_and_suggests() {
+    let mut p = Project::new("t");
+    let empty = p.add_sprite("e", 64, 64);
+    assert_eq!(critique::critique(p.sprite(&empty).unwrap()).score, 0);
+    // a flat grey square in the corner: flat, no highlights, no ink, small, mushy
+    let flat = p.add_sprite("f", 128, 128);
+    p.add_item(&flat, "", Shape::Rect { w: 40.0, h: 40.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#808080")), Transform::at(30.0, 30.0)).unwrap();
+    let c = critique::critique(p.sprite(&flat).unwrap());
+    assert!(c.score < 60, "{c:?}");
+    assert!(c.issues.iter().any(|i| i.contains("flat values")) && c.issues.iter().any(|i| i.contains("canvas")));
+    assert_eq!(c.issues.len(), c.suggestions.len());
+    // a premium recipe passes
+    let gem = recipes::run(&mut p, "premium_gem", None, &json!({"cut":"round"})).unwrap();
+    let c = critique::critique(p.sprite(&gem).unwrap());
+    assert!(c.score >= 85, "{c:?}");
+    assert!(critique::preview_png(p.sprite(&gem).unwrap()).unwrap().len() > 1000);
+}

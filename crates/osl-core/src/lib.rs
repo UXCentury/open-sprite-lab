@@ -20,6 +20,8 @@ pub mod paint;
 pub mod recipes;
 pub mod render;
 pub mod styles;
+pub mod materials;
+pub mod critique;
 pub mod svg;
 
 pub use model::*;

@@ -148,6 +148,7 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 | outline_stack | rings: [{color, width, inner?, bottom?}] — several outlines in one pass, listed from the silhouette outward. The slot-art stack is a light `inner` lip, a saturated band (`bottom` = vertical gradient), then a dark ink |
 | extrude | dx?, dy? (6), color, far? — solid 3D depth behind the form (title letters, chunky badges); a contrasting hue (magenta under gold) pops |
 | sparkle | count? (4), size? (14), color?, threshold? (0.78), seed? — 4-ray star glints with a halo on the hottest highlights |
+| fresnel | center? (0.25), width? (16) — see-through middle, dense rim (glass, bubbles, ice, soap film) |
 | gradient_map | stops — recolor by brightness (paint fire/ice/poison in grays, then map) |
 | form_light | shadow?, light?, highlight?, angle?, elevation?, size?, occlusion?, specular?, shininess?, amount? — smooth rendered volume (the painter's blocked-in gradient) |
 | gemstone | angle?, glow?, sparkles?, seed? — transparent stone: light exits as a glow on the far side, caustic sparkles, darker lit-side facets |
@@ -163,6 +164,50 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 
 Tip: put the ink outline as an `outline` effect on a layer when several shapes should
 read as one silhouette; use `style.stroke` when each piece needs its own line.
+
+## Materials, light and self-critique (draw premium art from primitives)
+
+**Materials.** Give any item `material: "gold"`, either in `add_shape` / `add_shapes` or with
+`set_material {target: item|layer, material, color?, size?, outline?, shadow?, sparkle?}`.
+A material owns the fill color and lights the item: fill ramp, volume or bevel, outline stack
+(light lip + dark ink), specular, texture and contact shadow. Every part of an object is its
+own item with its own material, so a chest is wood planks + gold straps + gold lock + a gem,
+each lit separately.
+
+| material | use |
+|---|---|
+| gold, silver, pink_gold, bronze | polished metal parts: straps, rims, studs, crowns, frames |
+| metal | banded metal in any `color` |
+| gem | stones (`jewel`, `facet`, `diamond` shapes) |
+| glass | bottles, orbs, windows: see-through middle (`fresnel`), dense rim. Put the contents on a layer **below** |
+| jelly | candy, liquids, slime, gummy letters |
+| velvet | cloth, cushions, capes, caps |
+| wood, stone | chests, barrels, tablets, pedestals |
+| pearl | pearls, porcelain, bubbles |
+| enamel | colored inlays |
+
+Typical sizes: the default feature size is about 7% of the item's smaller side. Pass `size`
+for tiny parts (studs: 2) or when the default bevel looks too fat. Use `sparkle: false` on
+minor parts so glints only land on the hero pieces.
+
+**Light.** `set_light {sprite, angle, elevation?}` sets one key light for the whole sprite.
+Every bevel, emboss, form light, metal, gem, rim light and cast shadow follows it
+automatically, so a sprite never mixes light directions. Effects are authored for 120°
+(top-left); `jewel`, `facet` and `coin` keep their baked top-left facet shading.
+
+**Critique.** `critique_sprite {sprite}` renders the sprite at full size and at 64 px (on dark
+and light backgrounds) and returns a score, metrics, issues and fixes. Loop until the score
+is at least 85 and there are no issues:
+`add_shapes` (with materials) → `apply_style {target: sprite, finish: "premium"}` →
+`critique_sprite` → fix → `critique_sprite`.
+
+Building a premium symbol without a recipe:
+1. `add_sprite` 256×256; `set_light` (optional).
+2. One layer per depth band (back → front). Block in each part with `rect` / `ellipse` / `svg`
+   / `path` / `jewel` / `icon` and give it a material.
+3. Small parts (studs, rivets, nails): tiny shapes with `{name: "silver", size: 2.5, sparkle: false, shadow: false}`.
+4. Finish: `apply_style {target: sprite, finish: "premium" | "warm" | "magic"}`.
+5. `critique_sprite`, fix what it reports, then repeat.
 
 ## Premium styles (`apply_style`)
 

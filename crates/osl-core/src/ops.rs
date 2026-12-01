@@ -102,6 +102,7 @@ impl Project {
             layers: vec![],
             tags: vec![],
             post: vec![],
+            light: None,
         });
         id
     }
@@ -142,7 +143,7 @@ impl Project {
         let id = self.gen_id("item");
         let style = style.unwrap_or_else(|| shape.default_style());
         let name = if name.is_empty() { shape.type_name().to_string() } else { name.to_string() };
-        let item = Item { id: id.clone(), name, visible: true, transform, shape, style, effects: vec![] };
+        let item = Item { id: id.clone(), name, visible: true, transform, shape, style, effects: vec![], material: None };
         self.layer_mut(&layer_id)?.items.push(item);
         Ok(id)
     }
@@ -175,7 +176,9 @@ impl Project {
             NodeRef::Item(s, l, i) => {
                 let before = self.sprites[s].layers[l].items[i].clone();
                 apply(&mut self.sprites[s].layers[l].items[i], patch, id)?;
-                if let Err(e) = self.sprites[s].layers[l].items[i].shape.validate() {
+                let it = &self.sprites[s].layers[l].items[i];
+                let bad_material = it.material.as_ref().filter(|m| crate::materials::info(&m.name).is_none()).map(|m| format!("unknown material '{}'. Materials: {}", m.name, crate::materials::names()));
+                if let Some(e) = bad_material.map(Err).unwrap_or_else(|| it.shape.validate()).err() {
                     self.sprites[s].layers[l].items[i] = before;
                     return Err(e);
                 }
@@ -412,6 +415,9 @@ impl Project {
             }
             for it in &mut l.items {
                 it.effects = scale_effects(&it.effects, k, kx, ky)?;
+                if let Some(m) = &mut it.material {
+                    m.size = m.size.map(|v| v * k);
+                }
             }
             l.effects = scale_effects(&l.effects, k, kx, ky)?;
         }

@@ -163,3 +163,29 @@ depth and per-item effects.
 | one-call looks | `styles::style_effects` / `finish_effects` → MCP `apply_style`, editor "✨ style" and "finish" |
 | glass sphere: inner nebula, refraction-dark edge, specular + bounce light | recipe `premium_orb` (clip layers in screen / multiply / add) |
 | complete symbols | recipes `premium_gem`, `premium_coin`, `premium_crown`, `premium_orb`, `premium_letter` |
+
+---
+
+## Gap analysis, round 2: what still separates us from the references
+
+We re-read the reference sheets (style only, same no-copy rule) and compared them with our
+samples. The hand-tuned recipes had closed most of the gap. The remaining gaps were in the
+**engine**: an agent drawing from primitives couldn't reach the same quality without a
+recipe. The table lists each gap and where it now stands.
+
+| gap | status |
+|---|---|
+| **Materials were effect soup.** Every recipe re-assembled metal + outline stack + sparkle + shadow by hand, so an agent had to know dozens of parameters to get "gold". | **Closed.** There are named `material`s on items (gold, silver, pink_gold, bronze, metal, gem, glass, jelly, velvet, wood, stone, pearl, enamel). Each bundles a ramp, volume, outline stack, specular, texture and shadow, and takes overrides (`color`, `size`, `outline`, `shadow`, `sparkle`). |
+| **Inconsistent light.** Each effect had its own angle. Rotating the light meant editing every bevel, rim, specular and shadow, and agents mixed directions. | **Closed.** `Sprite.light` / MCP `set_light` re-aims every angle (layer, item, material and post effects) and swings every cast shadow to stay opposite the light. |
+| **Glass was impossible.** A translucent fill just greyed out what was behind it. In the references, glass is clear in the middle and dense at the rim. | **Closed.** There is a `fresnel` effect and a `glass` material built on it. |
+| **No self-evaluation.** Agents couldn't tell flat from premium without a human. | **Closed.** `critique_sprite` scores value range, highlights and darks, the 64 px read on dark and light backgrounds, small-size detail, glow haze, canvas use and clipping, and hue harmony. Each issue comes with a fix phrased in terms of the tools. |
+| **Title lettering read poorly on dark reels.** A dark ink outline was the outermost ring. | **Closed.** The letter and candy styles now add a tight warm halo outside the ink. Candy uses the full letter build, so it has the same depth as the gold lettering. |
+| **Sculpted bas-relief.** The reference coin carries a hand-sculpted animal in relief. We can only bevel an icon or SVG silhouette. | **Open.** It needs a height field painted with brush strokes, lit by `metal` / `emboss`. |
+| **Organic painted masses** (clouds, capes, masks). The references stack many soft overlapping forms, each with its own light, warm and cool shifts, and lost edges. | **Partly closed.** Per-item materials (velvet, jelly) light each lump separately, but there is no "soft-edged lump" primitive and no automatic overlap occlusion. `paint_form` covers this by hand. |
+| **Iridescent / holographic surfaces** (the rainbow texture sheet). | **Open.** `gradient_map` / `color_overlay` can approximate it, but there is no iridescent material whose hue follows the surface normal. |
+| **Baked-light shapes.** `jewel`, `facet` and `coin` shade their facets for a top-left light, and `set_light` doesn't rotate them yet. | **Open.** Small. It needs the light passed into `geom::build`. |
+| **Particle sheets** (glowing orbs with a cyan halo and a warm core, scattered by the hundred). | **Partly closed.** It works with `sparks` + two `glow`s + `sparkle`. There is no dedicated two-tone halo particle generator. |
+
+Proof: a treasure chest, a potion and a horseshoe were each built purely from MCP primitive
+calls plus `material` / `set_light` / `apply_style {finish}`, with no recipe code. They pass
+`critique_sprite` with no issues (score 100). The weak "before" sprites score 74–90.

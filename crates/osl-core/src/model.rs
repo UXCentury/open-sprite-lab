@@ -1118,6 +1118,14 @@ pub enum Effect {
         #[serde(default)]
         far: Option<Color>,
     },
+    /// Fresnel transparency (glass, bubbles, ice, soap film): the form becomes see-through in
+    /// the middle (`center` opacity, 0..1) and stays dense over `width` px toward its rim.
+    Fresnel {
+        #[serde(default = "d_fresnel_c")]
+        center: f32,
+        #[serde(default = "d_fresnel_w")]
+        width: f32,
+    },
     /// Star glints on the brightest highlights (polished gold, gems): `count` 4-ray sparkles,
     /// biggest on the hottest pixels.
     Sparkle {
@@ -1194,6 +1202,12 @@ pub enum Effect {
 
 fn d_angle() -> f32 {
     120.0
+}
+fn d_fresnel_c() -> f32 {
+    0.25
+}
+fn d_fresnel_w() -> f32 {
+    16.0
 }
 fn d_six() -> f32 {
     6.0
@@ -1337,6 +1351,7 @@ impl Effect {
             Effect::OutlineStack { .. } => "outline_stack",
             Effect::Extrude { .. } => "extrude",
             Effect::Sparkle { .. } => "sparkle",
+            Effect::Fresnel { .. } => "fresnel",
             Effect::GradientMap { .. } => "gradient_map",
             Effect::Blur { .. } => "blur",
             Effect::Pixelate { .. } => "pixelate",
@@ -1362,6 +1377,74 @@ pub struct Item {
     /// shouldn't light the frame next to it, a single jewel's sparkle…).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
+    /// Named material (gold, glass, velvet…): owns the item's fill and puts a lit effect stack
+    /// (ramp, bevel, outline stack, specular, texture) in front of `effects`.
+    /// `"gold"` or `{name, color?, size?, outline?, shadow?, sparkle?}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<MaterialRef>,
+}
+
+/// A material assignment with optional overrides.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "MaterialIn")]
+pub struct MaterialRef {
+    pub name: String,
+    /// Tint / base color (default: the material's own).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    /// Feature size in sprite px (bevel width, outline weight). Default: from the item's size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f32>,
+    /// Outline stack (light lip + dark ink).
+    #[serde(default = "d_true")]
+    pub outline: bool,
+    /// Contact drop shadow.
+    #[serde(default = "d_true")]
+    pub shadow: bool,
+    /// Star glints on the highlights (default: on for metals and gems).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sparkle: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MaterialIn {
+    Name(String),
+    Full {
+        name: String,
+        #[serde(default)]
+        color: Option<Color>,
+        #[serde(default)]
+        size: Option<f32>,
+        #[serde(default = "d_true")]
+        outline: bool,
+        #[serde(default = "d_true")]
+        shadow: bool,
+        #[serde(default)]
+        sparkle: Option<bool>,
+    },
+}
+
+impl From<MaterialIn> for MaterialRef {
+    fn from(m: MaterialIn) -> Self {
+        match m {
+            MaterialIn::Name(name) => MaterialRef { name, color: None, size: None, outline: true, shadow: true, sparkle: None },
+            MaterialIn::Full { name, color, size, outline, shadow, sparkle } => MaterialRef { name, color, size, outline, shadow, sparkle },
+        }
+    }
+}
+
+/// The sprite's key light. Every effect angle (bevels, speculars, rims, metal, gems) and every
+/// cast shadow offset is authored for the default light from the top-left (120°) and rotated to
+/// this one, so the whole sprite stays consistently lit when it changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Light {
+    /// Direction the light comes from, degrees (0 = right, 90 = top, 120 = top-left).
+    #[serde(default = "d_angle")]
+    pub angle: f32,
+    /// Elevation in degrees for rendered bevels and form light (default: each effect's own).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elevation: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1420,6 +1503,9 @@ pub struct Sprite {
     /// Finishing effects applied to the whole composited sprite (bloom, sharpen, color_adjust…).
     #[serde(default)]
     pub post: Vec<Effect>,
+    /// Global key light every effect follows (see [`Light`]). None = authored angles as-is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<Light>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

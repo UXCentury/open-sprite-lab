@@ -735,6 +735,7 @@ impl EditorApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             if let Some(id) = self.selected.clone() {
                 ui.heading("Item");
+                self.material_picker(ui, &id);
                 self.edit_node(ui, &id, &["id", "effects"]);
                 self.effects_editor(ui, &id);
                 ui.horizontal(|ui| {
@@ -773,7 +774,8 @@ impl EditorApp {
             }
             if let Some(sid) = self.sprite.clone() {
                 ui.heading("Sprite");
-                self.edit_node(ui, &sid, &["id", "layers"]);
+                self.edit_node(ui, &sid, &["id", "layers", "light"]);
+                self.light_control(ui, &sid);
                 ui.horizontal_wrapped(|ui| {
                     ui.label("finish");
                     for f in osl_core::styles::FINISHES {
@@ -833,6 +835,60 @@ impl EditorApp {
         if changed {
             self.begin_edit();
             if self.project.patch(id, &v).is_ok() {
+                self.changed();
+            }
+        }
+    }
+
+    /// Material combo for an item: picking one sets `material` (tinted with the fill color
+    /// when shift is held), "none" clears it.
+    fn material_picker(&mut self, ui: &mut Ui, id: &str) {
+        let Ok(v) = self.project.node_json(id) else { return };
+        let cur = v.get("material").and_then(|m| m.get("name").or(Some(m))).and_then(|n| n.as_str()).unwrap_or("none").to_string();
+        let mut pick = None;
+        egui::ComboBox::from_label("material").selected_text(&cur).show_ui(ui, |ui| {
+            if ui.selectable_label(cur == "none", "none").clicked() {
+                pick = Some("none".to_string());
+            }
+            for m in osl_core::materials::MATERIALS {
+                if ui.selectable_label(cur == m.name, m.name).on_hover_text(m.about).clicked() {
+                    pick = Some(m.name.to_string());
+                }
+            }
+        });
+        if let Some(name) = pick {
+            let tint = ui.input(|i| i.modifiers.shift);
+            let m = if name == "none" {
+                Value::Null
+            } else if tint {
+                json!({"name": name, "color": self.fill_color})
+            } else {
+                json!(name)
+            };
+            self.begin_edit();
+            if self.project.patch(id, &json!({ "material": Value::Null })).is_ok() && self.project.patch(id, &json!({ "material": m })).is_ok() {
+                self.changed();
+            }
+        }
+    }
+
+    /// Global key light: a checkbox and an angle dial every effect follows.
+    fn light_control(&mut self, ui: &mut Ui, sid: &str) {
+        let Ok(v) = self.project.node_json(sid) else { return };
+        let light = v.get("light").filter(|l| !l.is_null()).cloned();
+        let mut on = light.is_some();
+        let mut angle = light.as_ref().and_then(|l| l["angle"].as_f64()).unwrap_or(120.0) as f32;
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            changed |= ui.checkbox(&mut on, "key light").on_hover_text("one light direction for every bevel, specular, metal, gem and shadow in this sprite").changed();
+            if on {
+                changed |= ui.add(egui::Slider::new(&mut angle, 0.0..=360.0).suffix("°")).changed();
+            }
+        });
+        if changed {
+            let l = if on { json!({"angle": angle}) } else { Value::Null };
+            self.begin_edit();
+            if self.project.patch(sid, &json!({ "light": l })).is_ok() {
                 self.changed();
             }
         }

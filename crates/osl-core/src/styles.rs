@@ -96,22 +96,27 @@ pub fn style_effects(name: &str, color: Option<Color>, size: f32) -> Result<Vec<
                     {"color": hx(c.deepen(0.12)), "bottom": hx(c.deepen(0.5)), "width": s * 0.7},
                     {"color": hx(c.deepen(0.95)), "width": s * 0.38}]}),
                 json!({"type": "extrude", "dx": 0, "dy": s * 1.7, "color": "#a0146e", "far": "#3a0630"}),
+                // a warm halo hugging the ink so the title still reads on dark reels
+                json!({"type": "glow", "color": hx(c.brighten(0.3).with_alpha(0.75)), "radius": s * 0.45, "strength": 1.3}),
                 json!({"type": "drop_shadow", "color": "#00000080", "dx": 0, "dy": s * 0.6, "blur": s * 0.6}),
             ]
         }
         "candy" => {
+            // same build as `letter` (smooth bevel, lip / band / ink stack, deep extrusion),
+            // in candy colors with an orange band and a glossy top half
             let c = def("#ff2fa8");
             vec![
-                json!({"type": "color_overlay", "fit": true, "paint": {"linear": {"from": [0, 0], "to": [0.3, 1], "stops": [[0.0, hx(c.brighten(0.3))], [1.0, hx(c.deepen(0.25))]]}}}),
-                json!({"type": "emboss", "profile": "dome", "size": s * 2.2, "depth": 0.85, "specular": 1.1, "shininess": 26, "highlight": "#ffffffa0", "shadow": "#00000060"}),
-                // glossy band across the upper half of every letter
-                json!({"type": "gloss", "opacity": 0.62, "inset": s * 0.45, "height": 0.46}),
+                json!({"type": "color_overlay", "fit": true, "paint": {"linear": {"from": [0, 0], "to": [0, 1], "stops": [
+                    [0.0, hx(c.brighten(0.6))], [0.4, hx(c.brighten(0.15))], [0.6, hx(c)], [1.0, hx(c.deepen(0.45))]]}}}),
+                json!({"type": "emboss", "profile": "smooth", "size": s * 0.9, "depth": 0.8, "specular": 1.1, "shininess": 34, "highlight": "#ffffffb0", "shadow": "#00000060"}),
+                json!({"type": "gloss", "opacity": 0.5, "inset": s * 0.5, "height": 0.45}),
                 json!({"type": "outline_stack", "rings": [
-                    {"color": hx(c.brighten(0.6).with_alpha(0.8)), "width": (s * 0.2).max(0.8), "inner": true},
-                    {"color": "#ffa040", "bottom": "#ff6a20", "width": s * 0.6},
-                    {"color": hx(c.deepen(0.9)), "width": s * 0.32}]}),
-                json!({"type": "extrude", "dx": 0, "dy": s * 1.7, "color": hx(c.deepen(0.62)), "far": hx(c.deepen(0.92))}),
-                json!({"type": "drop_shadow", "color": "#00000070", "dx": 0, "dy": s * 0.6, "blur": s * 0.7}),
+                    {"color": "#fff0f8e0", "width": (s * 0.22).max(0.8), "inner": true},
+                    {"color": "#ffb040", "bottom": "#ff5a10", "width": s * 0.7},
+                    {"color": hx(c.deepen(0.95)), "width": s * 0.38}]}),
+                json!({"type": "extrude", "dx": 0, "dy": s * 1.7, "color": "#6a0a7e", "far": "#26032e"}),
+                json!({"type": "glow", "color": "#ffb04090", "radius": s * 0.45, "strength": 1.3}),
+                json!({"type": "drop_shadow", "color": "#00000080", "dx": 0, "dy": s * 0.6, "blur": s * 0.6}),
             ]
         }
         "magic" => {

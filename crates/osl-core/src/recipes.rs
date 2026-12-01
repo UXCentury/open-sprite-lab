@@ -880,10 +880,10 @@ fn premium(p: &mut Project, sid: &str, recipe: &str, params: &Value) -> R<()> {
             let preset = match ms { "gold" => "slot_gold", m => m };
             let (ox, oy, r) = (128.0f32, 100.0f32, 78.0f32);
             let sh = layer(p, sid, "shadow", json!({"opacity":0.5,"effects":[{"type":"blur","radius":6}]}))?;
-            put_clean(p, &sh, json!([{"shape":{"type":"ellipse","rx":78,"ry":10},"style":{"fill":"#000000"},"x":128,"y":240}]))?;
+            put_clean(p, &sh, json!([{"shape":{"type":"ellipse","rx":70,"ry":8},"style":{"fill":"#000000"},"x":128,"y":236}]))?;
             // sphere body: deep glass, lighter where light passes through to the far side
             let orb = layer(p, sid, "orb", json!({"effects":[
-                {"type":"glow","color": glow.with_alpha(0.55).to_hex(),"radius":9,"strength":0.55},
+                {"type":"glow","color": glow.with_alpha(0.5).to_hex(),"radius":6,"strength":0.45},
                 {"type":"outline_stack","rings":[{"color": col.deepen(0.95).to_hex(),"width":1.6}]}]}))?;
             put_clean(p, &orb, json!([{"name":"sphere","shape":{"type":"ellipse","rx":r,"ry":r},"style":{"fill":{"radial":{"center":[r * 0.22, r * 0.3],"radius":r * 1.25,"stops":[[0.0, col.brighten(0.45)],[0.5, col.brighten(0.05)],[0.85, col.deepen(0.5)],[1.0, col.deepen(0.72)]]}}},"x":ox,"y":oy}]))?;
             // nebula inside: swirl arms, a hot core and stars, added light

@@ -395,6 +395,33 @@ pub fn blend_channel(mode: &str, b: f32, t: f32) -> f32 {
     }
 }
 
+/// Re-aim an effect authored for the default top-left light (120°) at `light`: light angles
+/// turn by the difference, cast shadow offsets swing around to stay opposite the light, and
+/// rendered bevels take the light's elevation.
+pub fn relight(fx: &Effect, light: &crate::model::Light) -> Effect {
+    let delta = light.angle - 120.0;
+    let mut e = fx.clone();
+    let turn = |a: &mut f32| *a = (*a + delta).rem_euclid(360.0);
+    let swing = |dx: &mut f32, dy: &mut f32| {
+        let (sn, cs) = delta.to_radians().sin_cos();
+        let (x, ym) = (*dx, -*dy);
+        *dx = x * cs - ym * sn;
+        *dy = -(x * sn + ym * cs);
+    };
+    match &mut e {
+        Effect::Bevel { angle, .. } | Effect::Gemstone { angle, .. } | Effect::Metal { angle, .. } | Effect::CelShade { angle, .. } | Effect::Hatch { angle, .. } | Effect::RimLight { angle, .. } => turn(angle),
+        Effect::Emboss { angle, elevation, .. } | Effect::FormLight { angle, elevation, .. } => {
+            turn(angle);
+            if let Some(el) = light.elevation {
+                *elevation = el;
+            }
+        }
+        Effect::DropShadow { dx, dy, .. } | Effect::InnerShadow { dx, dy, .. } => swing(dx, dy),
+        _ => {}
+    }
+    e
+}
+
 /// Apply one effect. `scale` converts sprite pixels to buffer pixels.
 /// `overlay` must be provided for ColorOverlay (the paint rendered to a buffer).
 pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
@@ -637,6 +664,27 @@ pub fn apply(buf: &mut Buf, fx: &Effect, scale: f32, overlay: Option<&Buf>) {
                 let k = t.powf(0.8);
                 let c = [0, 1, 2, 3].map(|i| near[i] + (farc[i] - near[i]) * k);
                 buf.behind(Color::from_f32(c), &cov);
+            }
+        }
+        Effect::Fresnel { center, width } => {
+            let a = buf.alpha();
+            let outside: Vec<bool> = a.iter().map(|&v| v < 0.5).collect();
+            if outside.iter().all(|o| *o) {
+                return;
+            }
+            let d = distance_to(&outside, w, h);
+            let wpx = (width * scale).max(1.0);
+            let c = center.clamp(0.0, 1.0);
+            for (q, d) in buf.px.iter_mut().zip(&d) {
+                if q[3] <= 0.0 {
+                    continue;
+                }
+                // smooth falloff from the rim into the clear middle
+                let t = smoothstep(0.0, wpx, *d);
+                let k = 1.0 - (1.0 - c) * t;
+                for v in q.iter_mut() {
+                    *v *= k;
+                }
             }
         }
         Effect::Sparkle { count, size, color, threshold, seed } => {

@@ -226,8 +226,30 @@ fn sk_blend(b: BlendMode) -> sk::BlendMode {
     }
 }
 
+/// Feature size (px) for an item's material: about 7% of its smaller side, clamped.
+pub fn material_size(item: &Item) -> f32 {
+    let b = geom::bounds(&geom::build(&item.shape, item.style.seed)).unwrap_or([0.0, 0.0, 64.0, 64.0]);
+    let k = item.transform.scale_x.abs().min(item.transform.scale_y.abs()).max(0.01);
+    (((b[2] - b[0]).min(b[3] - b[1]) * k) * 0.07).clamp(2.0, 10.0)
+}
+
+/// The effect stack an item renders with: its material's (if any), then its own.
+pub fn item_effect_stack(item: &Item) -> Vec<Effect> {
+    let mut out = match &item.material {
+        Some(m) => crate::materials::effects(m, material_size(item)).unwrap_or_default(),
+        None => vec![],
+    };
+    out.extend(item.effects.iter().cloned());
+    out
+}
+
 /// Render one layer (items + effects) to its own pixmap.
 pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
+    render_layer_lit(layer, w, h, scale, None)
+}
+
+/// Render one layer with every effect re-aimed at the sprite's key light.
+pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option<&Light>) -> sk::Pixmap {
     let mut pm = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
     let base = sk::Transform::from_scale(scale, scale);
     for item in layer.items.iter().filter(|i| i.visible) {
@@ -246,15 +268,27 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
             buf.write_to(&mut pm);
             continue;
         }
+        // a material owns the fill color
+        let owned;
+        let item = match &item.material {
+            Some(m) => {
+                let mut it = item.clone();
+                it.style.fill = Some(Paint::Solid(crate::materials::base_color(m)));
+                owned = it;
+                &owned
+            }
+            None => item,
+        };
         let st = &item.style;
-        if st.opacity < 0.999 || st.erase || !st.texture.is_empty() || !item.effects.is_empty() {
+        if st.opacity < 0.999 || st.erase || !st.texture.is_empty() || !item.effects.is_empty() || item.material.is_some() {
             let mut tmp = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
             draw_item(&mut tmp, item, base);
             if !st.texture.is_empty() {
                 apply_texture(&mut tmp, item, scale);
             }
-            if !item.effects.is_empty() {
-                apply_effects(&mut tmp, &item.effects, w, h, scale);
+            let stack = item_effect_stack(item);
+            if !stack.is_empty() {
+                apply_effects(&mut tmp, &stack, w, h, scale, light);
             }
             let paint = sk::PixmapPaint {
                 opacity: st.opacity.clamp(0.0, 1.0),
@@ -267,16 +301,24 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
         }
     }
     if !layer.effects.is_empty() {
-        apply_effects(&mut pm, &layer.effects, w, h, scale);
+        apply_effects(&mut pm, &layer.effects, w, h, scale, light);
     }
     pm
 }
 
 /// Run an effect stack over a pixmap (a layer's, or a single item's).
-fn apply_effects(pm: &mut sk::Pixmap, fxs: &[Effect], w: u32, h: u32, scale: f32) {
+fn apply_effects(pm: &mut sk::Pixmap, fxs: &[Effect], w: u32, h: u32, scale: f32, light: Option<&Light>) {
     let base = sk::Transform::from_scale(scale, scale);
     let mut buf = Buf::from_pixmap(pm);
     for fx in fxs {
+        let lit;
+        let fx = match light {
+            Some(l) => {
+                lit = effects::relight(fx, l);
+                &lit
+            }
+            None => fx,
+        };
         let overlay = if let Effect::ColorOverlay { paint, fit, .. } = fx {
             let mut o = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
             let p = sk::Paint { shader: shader(paint, 1.0), anti_alias: false, ..Default::default() };
@@ -341,7 +383,7 @@ pub fn render_sprite(s: &Sprite, scale: f32) -> sk::Pixmap {
         if !layer.visible || (layer.clip && base.is_none()) {
             continue;
         }
-        let mut lp = render_layer(layer, w, h, scale);
+        let mut lp = render_layer_lit(layer, w, h, scale, s.light.as_ref());
         if layer.clip {
             let b = base.as_ref().unwrap();
             let paint = sk::PixmapPaint { blend_mode: sk::BlendMode::DestinationIn, ..Default::default() };
@@ -354,7 +396,10 @@ pub fn render_sprite(s: &Sprite, scale: f32) -> sk::Pixmap {
     if !s.post.is_empty() {
         let mut buf = Buf::from_pixmap(&pm);
         for fx in &s.post {
-            effects::apply(&mut buf, fx, scale, None);
+            match &s.light {
+                Some(l) => effects::apply(&mut buf, &effects::relight(fx, l), scale, None),
+                None => effects::apply(&mut buf, fx, scale, None),
+            }
         }
         buf.write_to(&mut pm);
     }
