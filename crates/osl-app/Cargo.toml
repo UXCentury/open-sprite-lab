@@ -19,3 +19,5 @@ rfd = "0.17"
 egui_dock = "0.22"
 vello = "0.12"
 pollster = "1.0.3"
+egui-lucide = "0.2"
+egui_extras = { version = "0.37", default-features = false, features = ["svg"] }

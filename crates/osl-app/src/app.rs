@@ -1,6 +1,7 @@
 use crate::inspector;
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
+use egui_lucide::Lucide;
 use osl_core::ops::{History, NodeRef};
 use osl_core::*;
 use serde_json::{json, Value};
@@ -59,30 +60,30 @@ enum DragMode {
 }
 
 impl Tool {
-    const ALL: [(Tool, &'static str, &'static str, Option<Key>); 23] = [
-        (Tool::Select, "⬉", "Select / move (V)", Some(Key::V)),
-        (Tool::Brush, "✎", "Brush: pressure ink (B)", Some(Key::B)),
-        (Tool::Eraser, "⌫", "Eraser (X)", Some(Key::X)),
-        (Tool::Eyedropper, "💧", "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
-        (Tool::Pen, "✒", "Pen: click points, Enter = closed shape, Shift+Enter = open line (P)", Some(Key::P)),
-        (Tool::Rect, "▭", "Rectangle (R)", Some(Key::R)),
-        (Tool::Ellipse, "◯", "Ellipse (E)", Some(Key::E)),
-        (Tool::Polygon, "★", "Star / polygon", None),
-        (Tool::Bone, "🦴", "Bone", None),
-        (Tool::Chain, "⛓", "Chain (drag from start to end)", None),
-        (Tool::Slash, "≋", "Claw slash VFX", None),
-        (Tool::Frame, "▣", "Card frame", None),
-        (Tool::Gem, "◆", "Gem / crystal", None),
-        (Tool::Cloud, "☁", "Cloud / smoke", None),
-        (Tool::Sparks, "✦", "Sparks / particles", None),
-        (Tool::Text, "A", "Carved text / digits (T)", Some(Key::T)),
-        (Tool::Flame, "🔥", "Flame (drag up from the base)", None),
-        (Tool::Lightning, "⚡", "Lightning bolt", None),
-        (Tool::Burst, "💥", "Impact burst", None),
-        (Tool::Ring, "◎", "Ring / shockwave / halo", None),
-        (Tool::Swirl, "🌀", "Swirl / vortex", None),
-        (Tool::Leaf, "🍃", "Leaf / feather / petal", None),
-        (Tool::Stamp, "✚", "Stamp: icons, faceted gems, symbol frames, diamonds, cushions, glints (S)", Some(Key::S)),
+    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 23] = [
+        (Tool::Select, Lucide::MousePointer2, "Select / move (V)", Some(Key::V)),
+        (Tool::Brush, Lucide::Brush, "Brush: pressure ink (B)", Some(Key::B)),
+        (Tool::Eraser, Lucide::Eraser, "Eraser (X)", Some(Key::X)),
+        (Tool::Eyedropper, Lucide::Pipette, "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
+        (Tool::Pen, Lucide::PenTool, "Pen: click points, Enter = closed shape, Shift+Enter = open line (P)", Some(Key::P)),
+        (Tool::Rect, Lucide::Square, "Rectangle (R)", Some(Key::R)),
+        (Tool::Ellipse, Lucide::Circle, "Ellipse (E)", Some(Key::E)),
+        (Tool::Polygon, Lucide::Star, "Star / polygon", None),
+        (Tool::Bone, Lucide::Bone, "Bone", None),
+        (Tool::Chain, Lucide::Link, "Chain (drag from start to end)", None),
+        (Tool::Slash, Lucide::Swords, "Claw slash VFX", None),
+        (Tool::Frame, Lucide::Frame, "Card frame", None),
+        (Tool::Gem, Lucide::Gem, "Gem / crystal", None),
+        (Tool::Cloud, Lucide::Cloud, "Cloud / smoke", None),
+        (Tool::Sparks, Lucide::Sparkles, "Sparks / particles", None),
+        (Tool::Text, Lucide::Type, "Carved text / digits (T)", Some(Key::T)),
+        (Tool::Flame, Lucide::Flame, "Flame (drag up from the base)", None),
+        (Tool::Lightning, Lucide::Zap, "Lightning bolt", None),
+        (Tool::Burst, Lucide::Sun, "Impact burst", None),
+        (Tool::Ring, Lucide::CircleDot, "Ring / shockwave / halo", None),
+        (Tool::Swirl, Lucide::Tornado, "Swirl / vortex", None),
+        (Tool::Leaf, Lucide::Leaf, "Leaf / feather / petal", None),
+        (Tool::Stamp, Lucide::Stamp, "Stamp: icons, faceted gems, symbol frames, diamonds, cushions, glints (S)", Some(Key::S)),
     ];
 }
 
@@ -250,8 +251,8 @@ fn copy_block(ui: &mut Ui, id: &str, text: &str) {
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                     let recent = copied_at.is_some_and(|t| now - t < 1.8);
-                    let label = if recent { "✔ Copied" } else { "📋 Copy" };
-                    if ui.add(egui::Button::new(label).min_size(Vec2::new(copy_w - 8.0, 0.0))).clicked() {
+                    let b = if recent { icon_text_button(Lucide::Check, "Copied") } else { icon_text_button(Lucide::Copy, "Copy") };
+                    if ui.add(b.min_size(Vec2::new(copy_w - 8.0, 0.0))).clicked() {
                         ui.ctx().copy_text(text.to_string());
                         ui.data_mut(|d| d.insert_temp(copied_key, now));
                     }
@@ -468,6 +469,25 @@ fn dock_style(egui_style: &egui::Style) -> egui_dock::Style {
     st
 }
 
+/// Lucide line icon, sized and tinted for buttons (inherits the text colour when `color` is None).
+fn ico(icon: Lucide, size: f32, color: Option<Color32>) -> egui::Image<'static> {
+    let i = icon.size(size).stroke_width(1.75);
+    match color {
+        Some(c) => i.color(c).image(),
+        None => i.color(Color32::from_gray(205)).image(),
+    }
+}
+
+/// Icon + label button.
+fn icon_text_button(icon: Lucide, text: &str) -> egui::Button<'static> {
+    egui::Button::image_and_text(ico(icon, 14.0, None), text.to_string())
+}
+
+/// Small icon-only button (layer rows, effect rows).
+fn small_icon_button(ui: &mut Ui, icon: Lucide, tip: &str) -> egui::Response {
+    ui.add(egui::Button::image(ico(icon, 14.0, None)).min_size(Vec2::new(22.0, 20.0))).on_hover_text(tip)
+}
+
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
     Pos2::new(origin.x + p[0] * zoom, origin.y + p[1] * zoom)
 }
@@ -478,6 +498,8 @@ impl EditorApp {
         visuals.selection.bg_fill = ACCENT.linear_multiply(0.6);
         visuals.hyperlink_color = ACCENT;
         cc.egui_ctx.set_visuals(visuals);
+        // SVG loader for the Lucide icons
+        egui_extras::install_image_loaders(&cc.egui_ctx);
 
         let (project, last_mtime) = match &path {
             Some(p) if p.exists() => match osl_core::load(p) {
@@ -643,7 +665,7 @@ impl EditorApp {
                     }
                     self.fix_selection();
                     self.rev += 1;
-                    self.status = "⟳ updated by agent".into();
+                    self.status = "updated by agent".into();
                     self.last_agent_edit = Some(Instant::now());
                 }
                 self.last_mtime = m;
@@ -848,7 +870,10 @@ impl EditorApp {
             }
             let config = serde_json::to_string_pretty(&json!({"mcpServers": {"openspritelab": {"command": exe, "args": args}}})).unwrap_or_default();
 
-            ui.label(egui::RichText::new("🤖  Let an AI agent draw").strong().size(15.0));
+            ui.horizontal(|ui| {
+                ui.add(ico(Lucide::Bot, 18.0, Some(ACCENT)));
+                ui.label(egui::RichText::new("Let an AI agent draw").strong().size(15.0));
+            });
             ui.weak("Connect Claude Code, Cursor or any MCP client. Whatever the agent draws appears here live, and it sees your edits too.");
 
             // connection status
@@ -883,7 +908,8 @@ impl EditorApp {
                     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                     let dir = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(format!("📄 {name}")).monospace());
+                        ui.add(ico(Lucide::File, 14.0, None));
+                        ui.label(egui::RichText::new(name).monospace());
                         if ui.small_button("Copy path").clicked() {
                             ui.ctx().copy_text(p.display().to_string());
                         }
@@ -984,7 +1010,7 @@ impl EditorApp {
                     pressure_curve_preview(ui, self.brush.pressure_gamma);
                 });
                 ui.add(egui::Slider::new(&mut self.brush.speed, -1.0..=1.0).text("speed")).on_hover_text("< 0: fast strokes get thinner (ink) · > 0: thicker · 0: off");
-                ui.checkbox(&mut self.brush.mirror, "mirror ⇔ (symmetry)");
+                ui.checkbox(&mut self.brush.mirror, "mirror (symmetry)");
             });
 
             if self.brush.engine == "vector" {
@@ -1039,7 +1065,7 @@ impl EditorApp {
                 ui.checkbox(&mut b.smooth, "smooth path");
             });
             ui.add_space(4.0);
-            if ui.button("↺ Reset to preset").clicked() {
+            if ui.add(icon_text_button(Lucide::RotateCcw, "Reset to preset")).clicked() {
                 let e = self.brush.engine.clone();
                 self.set_brush_engine(&e);
             }
@@ -1071,7 +1097,9 @@ impl EditorApp {
     fn toolbar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             for (t, icon, tip, _) in Tool::ALL {
-                let b = egui::Button::selectable(self.tool == t, egui::RichText::new(icon).size(18.0)).min_size(Vec2::splat(30.0));
+                let on = self.tool == t;
+                let img = icon.size(18.0).stroke_width(1.75).color(if on { Color32::WHITE } else { Color32::from_gray(185) }).image();
+                let b = egui::Button::selectable(on, img).min_size(Vec2::splat(30.0));
                 if ui.add(b).on_hover_text(tip).clicked() {
                     self.tool = t;
                     self.show_tool_panel();
@@ -1106,7 +1134,7 @@ impl EditorApp {
                     });
                     }
                     ui.add(egui::DragValue::new(&mut self.brush.opacity).range(0.05..=1.0).speed(0.01).prefix("opacity "));
-                    ui.checkbox(&mut self.brush.mirror, "mirror ⇔");
+                    ui.checkbox(&mut self.brush.mirror, "mirror");
                     ui.checkbox(&mut self.brush.outline, "ink");
                     if self.brush.outline {
                         inspector::color_button(ui, &mut self.brush.outline_color);
@@ -1162,7 +1190,7 @@ impl EditorApp {
     fn sprites_panel(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             // the tab title already says "Sprites"
-            if ui.small_button("＋ New sprite").clicked() {
+            if ui.add(icon_text_button(Lucide::Plus, "New sprite")).clicked() {
                 self.show_new_sprite = true;
             }
         });
@@ -1205,7 +1233,7 @@ impl EditorApp {
         if let Some(b) = base {
             ui.horizontal(|ui| {
                 let playing = self.playing.is_some();
-                if ui.button(if playing { "⏸ stop" } else { "▶ play" }).on_hover_text(format!("preview the {b}_NN frames")).clicked() {
+                if ui.add(if playing { icon_text_button(Lucide::Pause, "stop") } else { icon_text_button(Lucide::Play, "play") }).on_hover_text(format!("preview the {b}_NN frames")).clicked() {
                     self.playing = if playing { None } else { Some((b.clone(), 0.0)) };
                 }
                 ui.add(egui::DragValue::new(&mut self.fps).range(1.0..=60.0).suffix(" fps"));
@@ -1235,7 +1263,7 @@ impl EditorApp {
             return;
         };
         ui.horizontal(|ui| {
-            if ui.small_button("＋ New layer").clicked() {
+            if ui.add(icon_text_button(Lucide::Plus, "New layer")).clicked() {
                 self.begin_edit();
                 self.layer = self.project.add_layer(&sid, "").ok();
                 self.editing = false;
@@ -1257,20 +1285,20 @@ impl EditorApp {
             for (lid, name, visible, items) in &layers {
                 let sel = self.layer.as_deref() == Some(lid);
                 ui.horizontal(|ui| {
-                    if ui.small_button(if *visible { "👁" } else { "–" }).on_hover_text("visibility").clicked() {
+                    if small_icon_button(ui, if *visible { Lucide::Eye } else { Lucide::EyeOff }, "visibility").clicked() {
                         action = Some(("toggle", lid.clone()));
                     }
                     if ui.selectable_label(sel, egui::RichText::new(name).strong()).clicked() {
                         action = Some(("layer", lid.clone()));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("🗑").on_hover_text("delete layer").clicked() {
+                        if small_icon_button(ui, Lucide::Trash, "delete layer").clicked() {
                             action = Some(("del", lid.clone()));
                         }
-                        if ui.small_button("⬇").on_hover_text("move down").clicked() {
+                        if small_icon_button(ui, Lucide::ChevronDown, "move down").clicked() {
                             action = Some(("down", lid.clone()));
                         }
-                        if ui.small_button("⬆").on_hover_text("move up").clicked() {
+                        if small_icon_button(ui, Lucide::ChevronUp, "move up").clicked() {
                             action = Some(("up", lid.clone()));
                         }
                     });
@@ -1350,7 +1378,7 @@ impl EditorApp {
             if let Some(lid) = self.layer.clone() {
                 ui.heading("Layer");
                 self.edit_node(ui, &lid, &["id", "items", "effects"]);
-                if ui.button("🖌 Paint form").on_hover_text("Paint this layer's shape with shadow / light / highlight brush strokes on a clipping layer above (uses the fill and brush colors)").clicked() {
+                if ui.add(icon_text_button(Lucide::Paintbrush, "Paint form")).on_hover_text("Paint this layer's shape with shadow / light / highlight brush strokes on a clipping layer above (uses the fill and brush colors)").clicked() {
                     let base = Color::parse(&self.fill_color).unwrap_or(Color::WHITE);
                     let fp = osl_core::paint::FormParams {
                         shadow: base.deepen(0.65),
@@ -1501,7 +1529,7 @@ impl EditorApp {
         let mut swap = None;
         ui.horizontal(|ui| {
             ui.strong("Effects");
-            ui.menu_button("＋ add", |ui| {
+            egui::containers::menu::MenuButton::from_button(icon_text_button(Lucide::Plus, "add")).ui(ui, |ui| {
                 let (w, h) = self.current_sprite().map(|s| (s.width as f32, s.height as f32)).unwrap_or((256.0, 256.0));
                 let presets = [
                     ("outline", json!({"type":"outline","color":"#1b1b22","width":3})),
@@ -1537,7 +1565,7 @@ impl EditorApp {
                     }
                 }
             });
-            ui.menu_button("✨ style", |ui| {
+            egui::containers::menu::MenuButton::from_button(icon_text_button(Lucide::WandSparkles, "style")).ui(ui, |ui| {
                 // premium presets replace the stack; tinted with the current fill color
                 let tint = Color::parse(&self.fill_color);
                 let size = self.current_sprite().map(|s| (s.width.min(s.height) as f32 * 0.024).max(2.0)).unwrap_or(6.0);
@@ -1564,10 +1592,10 @@ impl EditorApp {
                         }
                     }
                     ui.horizontal(|ui| {
-                        if ui.small_button("⬆").clicked() && i > 0 {
+                        if small_icon_button(ui, Lucide::ChevronUp, "move up").clicked() && i > 0 {
                             swap = Some((i, i - 1));
                         }
-                        if ui.small_button("⬇").clicked() && i + 1 < n {
+                        if small_icon_button(ui, Lucide::ChevronDown, "move down").clicked() && i + 1 < n {
                             swap = Some((i, i + 1));
                         }
                         if ui.small_button("remove").clicked() {
