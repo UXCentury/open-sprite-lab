@@ -9,6 +9,15 @@ use std::time::{Duration, Instant, SystemTime};
 /// Layers panel row: id, name, visible, items (id, name, type).
 type LayerRow = (String, String, bool, Vec<(String, String, String)>);
 
+/// While an item is moved, scaled or rotated: the sprite without that item (rendered once when
+/// the drag starts) plus the item alone (cheap, re-rendered as it moves), drawn on top.
+struct DragPreview {
+    item: String,
+    base: egui::TextureHandle,
+    solo: egui::TextureHandle,
+    solo_rev: u64,
+}
+
 /// A background sprite render: result channel + the (revision, scale) it was started for.
 type RenderJob = (std::sync::mpsc::Receiver<(tiny_skia::Pixmap, f32)>, (u64, u32));
 
@@ -135,6 +144,7 @@ pub struct EditorApp {
     drag_transform: Option<Transform>,
     last_render: Option<(tiny_skia::Pixmap, f32)>,
     render_job: Option<RenderJob>,
+    drag_preview: Option<DragPreview>,
     tablet_force: Option<f32>,
     playing: Option<(String, f64)>,
     fps: f32,
@@ -236,6 +246,24 @@ fn copy_block(ui: &mut Ui, id: &str, text: &str) {
         });
 }
 
+/// The sprite reduced to one item (with its layer's effects), for drag previews.
+fn solo_sprite(sprite: &Sprite, item: &str) -> Sprite {
+    let mut s = sprite.clone();
+    s.post.clear();
+    s.background = None;
+    s.layers.retain(|l| l.items.iter().any(|i| i.id == item));
+    for l in &mut s.layers {
+        l.items.retain(|i| i.id == item);
+        l.clip = false;
+    }
+    s
+}
+
+fn to_texture(ui: &Ui, name: &str, pm: &tiny_skia::Pixmap) -> egui::TextureHandle {
+    let img = egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data());
+    ui.ctx().load_texture(name, img, egui::TextureOptions::LINEAR)
+}
+
 fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
     Pos2::new(origin.x + p[0] * zoom, origin.y + p[1] * zoom)
 }
@@ -304,6 +332,7 @@ impl EditorApp {
             drag_transform: None,
             last_render: None,
             render_job: None,
+            drag_preview: None,
             tablet_force: None,
             playing: None,
             fps: 12.0,
@@ -1375,7 +1404,34 @@ impl EditorApp {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => self.render_job = None,
             }
         }
-        if self.rendered_key != Some(key) {
+        // Moving a single item: re-rendering the whole sprite (every layer, effect and post pass)
+        // per mouse move made the art trail behind the cursor. Render everything else once and
+        // only the dragged item per move. The preview stays up after release until the full
+        // render of the final state lands, so nothing jumps back.
+        let drag_item = (self.tool == Tool::Select && self.drag_mode.is_some() && ui.input(|i| i.pointer.primary_down()))
+            .then(|| self.selected.clone())
+            .flatten()
+            .filter(|id| sprite.layers.iter().any(|l| l.items.iter().any(|i| &i.id == id)));
+        if drag_item.is_none() && self.rendered_key == Some(key) {
+            self.drag_preview = None;
+        }
+        if let Some(id) = drag_item.clone().or_else(|| self.drag_preview.as_ref().map(|p| p.item.clone())) {
+            let pscale = scale.min(3.0);
+            if self.drag_preview.as_ref().is_none_or(|p| p.item != id) {
+                let mut base = sprite.clone();
+                for l in &mut base.layers {
+                    l.items.retain(|i| i.id != id);
+                }
+                let base_tex = to_texture(ui, "drag_base", &render::render_sprite(&base, pscale));
+                let solo_tex = to_texture(ui, "drag_solo", &render::render_sprite(&solo_sprite(&sprite, &id), pscale));
+                self.drag_preview = Some(DragPreview { item: id.clone(), base: base_tex, solo: solo_tex, solo_rev: self.rev });
+            } else if let Some(p) = self.drag_preview.as_mut().filter(|p| p.solo_rev != self.rev) {
+                let pm = render::render_sprite(&solo_sprite(&sprite, &id), pscale);
+                p.solo.set(egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data()), egui::TextureOptions::LINEAR);
+                p.solo_rev = self.rev;
+            }
+        }
+        if self.rendered_key != Some(key) && drag_item.is_none() {
             if interactive {
                 let pm = render::render_sprite(&sprite, scale);
                 self.upload_render(ui, pm, scale, key);
@@ -1391,8 +1447,12 @@ impl EditorApp {
                 self.render_job = Some((rx, key));
             }
         }
-        if let Some(t) = &self.texture {
-            painter.image(t.id(), canvas_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        if let Some(p) = &self.drag_preview {
+            painter.image(p.base.id(), canvas_rect, uv, Color32::WHITE);
+            painter.image(p.solo.id(), canvas_rect, uv, Color32::WHITE);
+        } else if let Some(t) = &self.texture {
+            painter.image(t.id(), canvas_rect, uv, Color32::WHITE);
         }
         painter.rect_stroke(canvas_rect, 0.0, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
 
