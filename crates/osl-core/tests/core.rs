@@ -1049,3 +1049,29 @@ fn clip_path_keeps_paint_inside() {
     assert!(alpha_at(&pm, 8, 8) > 200, "stroke inside its clip");
     assert_eq!(alpha_at(&pm, 40, 8), 0, "stroke clipped away");
 }
+
+#[test]
+fn layer_cache_matches_and_rerenders_only_changed_layers() {
+    let mut p = Project::new("cache");
+    let id = recipes::run(&mut p, "slot_symbol", None, &json!({})).unwrap();
+    let mut cache = render::LayerCache::default();
+    let s = p.sprite(&id).unwrap().clone();
+    let plain = render::render_sprite(&s, 1.0);
+    let first = render::render_sprite_cached(&s, 1.0, &mut cache);
+    assert_eq!(plain.data(), first.data(), "cached render matches");
+    let visible = s.layers.iter().filter(|l| l.visible).count();
+    assert_eq!(cache.last_misses, visible);
+    render::render_sprite_cached(&s, 1.0, &mut cache);
+    assert_eq!(cache.last_misses, 0, "nothing changed");
+    // change one layer: only it re-renders, and the result still matches a plain render
+    let mut s2 = s.clone();
+    let li = s2.layers.iter().position(|l| l.visible && !l.items.is_empty()).unwrap();
+    s2.layers[li].opacity = 0.5;
+    s2.layers[li].items[0].transform.x += 3.0;
+    let cached = render::render_sprite_cached(&s2, 1.0, &mut cache);
+    assert_eq!(cache.last_misses, 1);
+    assert_eq!(render::render_sprite(&s2, 1.0).data(), cached.data());
+    // a new scale re-renders everything
+    render::render_sprite_cached(&s2, 2.0, &mut cache);
+    assert_eq!(cache.last_misses, visible);
+}

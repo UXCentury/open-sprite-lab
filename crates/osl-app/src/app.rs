@@ -198,6 +198,8 @@ pub struct EditorApp {
     drag_transform: Option<Transform>,
     last_render: Option<(tiny_skia::Pixmap, f32)>,
     render_job: Option<RenderJob>,
+    /// rendered layers reused between canvas renders: an edit only re-renders its own layer
+    layer_cache: std::sync::Arc<std::sync::Mutex<render::LayerCache>>,
     drag_preview: Option<DragPreview>,
     stabilizer: Option<osl_core::paint::Stabilizer>,
     /// Last raw (pre-stabilizer) pen sample of the stroke being drawn.
@@ -649,6 +651,7 @@ impl EditorApp {
             drag_transform: None,
             last_render: None,
             render_job: None,
+            layer_cache: Default::default(),
             drag_preview: None,
             stabilizer: None,
             last_raw: None,
@@ -1949,9 +1952,6 @@ impl EditorApp {
         let mut scale = 2f32.powf(((self.zoom * ppp).log2() * 4.0).ceil() / 4.0);
         scale = scale.min(2048.0 / max_dim).max(0.05);
         let interactive = self.editing && ui.input(|i| i.pointer.any_down());
-        if interactive {
-            scale = scale.min(1.5); // stay responsive while dragging
-        }
         let key = (self.rev, (scale * 100.0) as u32);
         // GPU canvas: re-rendered for every change and zoom; the CPU path below is the fallback
         let gpu_drawn = self.gpu_on
@@ -1971,8 +1971,9 @@ impl EditorApp {
                 Ok((pm, sc)) => {
                     let job_key = *job_key;
                     self.render_job = None;
-                    // a render of an older revision would undo newer edits on screen
-                    if job_key.0 == self.rev {
+                    // never replace what's on screen with an older revision; one newer than
+                    // the shown one (but behind the latest edit) still helps during a drag
+                    if self.rendered_key.is_none_or(|k| job_key.0 >= k.0) {
                         self.upload_render(ui, pm, sc, job_key);
                     }
                 }
@@ -1998,7 +1999,12 @@ impl EditorApp {
                 for l in &mut base.layers {
                     l.items.retain(|i| i.id != id);
                 }
-                let base_tex = to_texture(ui, "drag_base", &render::render_sprite(&base, pscale));
+                // reuse cached layers when the worker isn't using the cache right now
+                let base_pm = match self.layer_cache.try_lock() {
+                    Ok(mut c) => render::render_sprite_cached(&base, pscale, &mut c),
+                    Err(_) => render::render_sprite(&base, pscale),
+                };
+                let base_tex = to_texture(ui, "drag_base", &base_pm);
                 let solo_tex = to_texture(ui, "drag_solo", &render::render_sprite(&solo_sprite(&sprite, &id), pscale));
                 self.drag_preview = Some(DragPreview { item: id.clone(), base: base_tex, solo: solo_tex, solo_rev: self.rev });
             } else if let Some(p) = self.drag_preview.as_mut().filter(|p| p.solo_rev != self.rev) {
@@ -2007,21 +2013,23 @@ impl EditorApp {
                 p.solo_rev = self.rev;
             }
         }
-        if self.rendered_key != Some(key) && drag_item.is_none() && !gpu_drawn {
-            if interactive {
-                let pm = render::render_sprite(&sprite, scale);
-                self.upload_render(ui, pm, scale, key);
-            } else if self.render_job.is_none() {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let s = sprite.clone();
-                let ctx = ui.ctx().clone();
-                std::thread::spawn(move || {
-                    let pm = render::render_sprite(&s, scale);
-                    let _ = tx.send((pm, scale));
-                    ctx.request_repaint();
-                });
-                self.render_job = Some((rx, key));
-            }
+        // Always rendered on a worker (also mid-drag: a synchronous render froze the UI for the
+        // whole render); the layer cache makes a one-layer change cheap. When a job is already
+        // running, the next one starts as soon as it lands.
+        if self.rendered_key != Some(key) && drag_item.is_none() && !gpu_drawn && self.render_job.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let s = sprite.clone();
+            let ctx = ui.ctx().clone();
+            let cache = self.layer_cache.clone();
+            std::thread::spawn(move || {
+                let pm = match cache.lock() {
+                    Ok(mut c) => render::render_sprite_cached(&s, scale, &mut c),
+                    Err(_) => render::render_sprite(&s, scale),
+                };
+                let _ = tx.send((pm, scale));
+                ctx.request_repaint();
+            });
+            self.render_job = Some((rx, key));
         }
         if gpu_drawn {
             // already painted

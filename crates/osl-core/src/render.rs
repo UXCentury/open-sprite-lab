@@ -6,6 +6,7 @@ use crate::model::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use tiny_skia as sk;
 
 thread_local! {
@@ -252,10 +253,18 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
 pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option<&Light>) -> sk::Pixmap {
     let mut pm = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
     let base = sk::Transform::from_scale(scale, scale);
+    // Consecutive brush items share one float copy of the layer: converting the whole canvas
+    // per item used to dominate painted layers. Flushed back before any non-brush item.
+    let mut wet: Option<Buf> = None;
     for item in layer.items.iter().filter(|i| i.visible) {
         if let Shape::Brush { strokes, brush } = &item.shape {
             // painted directly onto the layer so wet paint / smudge see what's underneath
-            let mut buf = Buf::from_pixmap(&pm);
+            if item.clip.is_some() {
+                if let Some(b) = wet.take() {
+                    b.write_to(&mut pm);
+                }
+            }
+            let buf = wet.get_or_insert_with(|| Buf::from_pixmap(&pm));
             let pts: Vec<Vec<[f32; 3]>> = strokes
                 .iter()
                 .map(|s| s.iter().map(|p| { let q = item.transform.apply([p[0], p[1]]); [q[0] * scale, q[1] * scale, p[2]] }).collect())
@@ -264,14 +273,21 @@ pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option
             b.opacity *= item.style.opacity;
             b.size *= item.transform.scale_x.abs().max(0.01);
             let color = item.style.fill.as_ref().map(|f| f.base_color()).unwrap_or(Color::BLACK);
-            let before = item.clip.as_ref().map(|_| pm.clone());
-            crate::paint::paint_strokes(&mut buf, &pts, &b, color, scale, item_seed(item));
-            buf.write_to(&mut pm);
-            // clipped: keep the new paint only inside the clip region
-            if let (Some(before), Some(mask)) = (before, item.clip.as_ref().and_then(|c| region_mask(c, w, h, scale))) {
-                restore_outside(&mut pm, &before, &mask);
+            crate::paint::paint_strokes(buf, &pts, &b, color, scale, item_seed(item));
+            if let Some(clip) = &item.clip {
+                // clipped: keep the new paint only inside the clip region
+                let before = pm.clone();
+                if let Some(b) = wet.take() {
+                    b.write_to(&mut pm);
+                }
+                if let Some(mask) = region_mask(clip, w, h, scale) {
+                    restore_outside(&mut pm, &before, &mask);
+                }
             }
             continue;
+        }
+        if let Some(b) = wet.take() {
+            b.write_to(&mut pm);
         }
         // a material owns the fill color
         let owned;
@@ -305,6 +321,9 @@ pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option
         } else {
             draw_item(&mut pm, item, base);
         }
+    }
+    if let Some(b) = wet.take() {
+        b.write_to(&mut pm);
     }
     if let Some(m) = layer.mask.as_ref().filter(|m| m.enabled) {
         let mask = render_mask(m, w, h, scale);
@@ -446,13 +465,93 @@ pub fn canvas_size(s: &Sprite, scale: f32) -> (u32, u32) {
 
 /// Render a whole sprite at `scale` (1.0 = native pixel size).
 pub fn render_sprite(s: &Sprite, scale: f32) -> sk::Pixmap {
+    render_sprite_with(s, scale, &mut |layer, w, h, scale, light| Arc::new(render_layer_lit(layer, w, h, scale, light)))
+}
+
+/// Rendered layers kept between renders, so an edit only re-renders the layers it touched.
+/// Keyed by sprite + layer id; an entry is reused only while a hash of the layer's content,
+/// the scale and the sprite light still match. Bounded by `budget` bytes of pixels.
+pub struct LayerCache {
+    entries: HashMap<(String, String), (u64, Arc<sk::Pixmap>)>,
+    budget: usize,
+    /// layers re-rendered by the last `render_sprite_cached` call (for tests and stats)
+    pub last_misses: usize,
+}
+
+impl Default for LayerCache {
+    fn default() -> Self {
+        LayerCache { entries: HashMap::new(), budget: 384 << 20, last_misses: 0 }
+    }
+}
+
+impl LayerCache {
+    pub fn with_budget(bytes: usize) -> Self {
+        LayerCache { budget: bytes, ..Default::default() }
+    }
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+    pub fn bytes(&self) -> usize {
+        self.entries.values().map(|(_, p)| p.data().len()).sum()
+    }
+}
+
+fn layer_key(layer: &Layer, w: u32, h: u32, scale: f32, light: Option<&Light>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hs = std::collections::hash_map::DefaultHasher::new();
+    // serde JSON is the one complete, stable view of a layer's content (a few µs per KB)
+    if let Ok(j) = serde_json::to_vec(layer) {
+        j.hash(&mut hs);
+    }
+    if let Some(l) = light {
+        if let Ok(j) = serde_json::to_vec(l) {
+            j.hash(&mut hs);
+        }
+    }
+    (w, h, scale.to_bits()).hash(&mut hs);
+    hs.finish()
+}
+
+/// `render_sprite`, reusing layers that haven't changed since the last call.
+pub fn render_sprite_cached(s: &Sprite, scale: f32, cache: &mut LayerCache) -> sk::Pixmap {
+    let mut seen: Vec<(String, String)> = vec![];
+    let mut misses = 0;
+    let out = render_sprite_with(s, scale, &mut |layer, w, h, scale, light| {
+        let id = (s.id.clone(), layer.id.clone());
+        let key = layer_key(layer, w, h, scale, light);
+        seen.push(id.clone());
+        if cache.entries.get(&id).is_none_or(|(k, _)| *k != key) {
+            misses += 1;
+            let pm = render_layer_lit(layer, w, h, scale, light);
+            let size = pm.data().len();
+            cache.entries.remove(&id);
+            if cache.bytes() + size > cache.budget {
+                // over budget: drop other sprites' layers first, then give up caching this one
+                cache.entries.retain(|k, _| k.0 == s.id);
+                if cache.bytes() + size > cache.budget {
+                    return Arc::new(pm);
+                }
+            }
+            cache.entries.insert(id.clone(), (key, Arc::new(pm)));
+        }
+        cache.entries[&id].1.clone()
+    });
+    // forget deleted layers of this sprite
+    cache.entries.retain(|k, _| k.0 != s.id || seen.contains(k));
+    cache.last_misses = misses;
+    out
+}
+
+type LayerFn<'a> = dyn FnMut(&Layer, u32, u32, f32, Option<&Light>) -> Arc<sk::Pixmap> + 'a;
+
+fn render_sprite_with(s: &Sprite, scale: f32, layer_px: &mut LayerFn) -> sk::Pixmap {
     let (w, h) = canvas_size(s, scale);
     let mut pm = sk::Pixmap::new(w, h).expect("pixmap");
     if let Some(bg) = s.background {
         pm.fill(sk_color(bg));
     }
     // clipping masks clip to the nearest non-clipped layer below
-    let mut base: Option<sk::Pixmap> = None;
+    let mut base: Option<Arc<sk::Pixmap>> = None;
     for layer in &s.layers {
         if !layer.clip {
             base = None;
@@ -460,15 +559,17 @@ pub fn render_sprite(s: &Sprite, scale: f32) -> sk::Pixmap {
         if !layer.visible || (layer.clip && base.is_none()) {
             continue;
         }
-        let mut lp = render_layer_lit(layer, w, h, scale, s.light.as_ref());
+        let lp = layer_px(layer, w, h, scale, s.light.as_ref());
         if layer.clip {
+            let mut lp = (*lp).clone();
             let b = base.as_ref().unwrap();
             let paint = sk::PixmapPaint { blend_mode: sk::BlendMode::DestinationIn, ..Default::default() };
-            lp.draw_pixmap(0, 0, b.as_ref(), &paint, sk::Transform::identity(), None);
+            lp.draw_pixmap(0, 0, b.as_ref().as_ref(), &paint, sk::Transform::identity(), None);
+            composite(&mut pm, &lp, layer);
         } else {
-            base = Some(lp.clone());
+            composite(&mut pm, &lp, layer);
+            base = Some(lp);
         }
-        composite(&mut pm, &lp, layer);
     }
     if !s.post.is_empty() {
         let mut buf = Buf::from_pixmap(&pm);
