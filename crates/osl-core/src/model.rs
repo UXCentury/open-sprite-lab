@@ -1836,6 +1836,9 @@ pub struct Sprite {
     /// Global key light every effect follows (see [`Light`]). None = authored angles as-is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub light: Option<Light>,
+    /// Drawing aids: symmetry and snapping rulers (editor + `paint {symmetry}`); never rendered.
+    #[serde(default, skip_serializing_if = "crate::guides::Guides::is_empty")]
+    pub guides: crate::guides::Guides,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
