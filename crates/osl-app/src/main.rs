@@ -2,6 +2,7 @@ mod app;
 mod gpu_canvas;
 mod gpu_fx;
 mod gpu_scene;
+mod colour;
 mod inspector;
 
 use std::path::PathBuf;
