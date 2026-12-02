@@ -91,6 +91,8 @@ impl Server {
             {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"texture":{"type":"string","enum":["","pencil","chalk","charcoal","soft","marker","watercolor"]},"erase":{"type":"boolean","description":"eraser stroke"},"opacity":{"type":"number"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
             {"name":"paint","description":format!("Paint like a human with a raster brush: strokes are [[x,y,pressure?],...] in sprite px. Dabs have pressure, texture and WET paint that mixes with what's already on the layer; modes smudge, blend, glaze (multiply), light, glow, erase. brush = preset name ({}) or {{preset, size, hardness, opacity, flow, spacing, texture, wet, mode, color_jitter, taper, roundness, follow, ...}}. humanize (default 1) adds a natural pressure curve, taper and slight wobble; stabilize (0..1) smooths shaky points like a paint app's stabilizer. For many colors/brushes in one call pass batch: [{{color, brush, strokes, humanize?, name?}}, ...] (top-level color/brush/humanize are defaults). Typical: block in with gouache/oil, model with oil strokes following the form, blend with 'blender', accent with small hard highlights. Paint on a clip layer above a base shape to stay inside it.", osl_core::paint::PRESETS),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite → top layer)"},"color":{"type":"string"},"brush":{},"strokes":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"humanize":{"type":"number","description":"0 = exact, 1 = natural (default), 2 = loose"},"stabilize":{"type":"number","description":"0 (off, default) .. 1: smooths shaky or noisy points like a paint app's stabilizer (lazy rope ~ brush size); the stroke still ends at its last point"},"name":{"type":"string"},"batch":{"type":"array","items":{"type":"object"}}},"required":["target"]}},
             {"name":"paint_form","description":"Paint a form like an artist: reads the silhouette of `mask` (a layer or item), works out its volume and the light, then paints strokes that follow the form in passes — shadow mass, core shadow, reflected light, light planes, blending, highlights. First lays a smooth rendered value base (form_light) on the mask layer, then strokes on `target` (default: a new clipping layer above the mask, so paint stays inside). Use it on any base shape (svg, path, ellipse...) filled with the midtone, then refine with `paint`. Params: shadow, light, highlight, reflect (colors), angle (120 = light from top-left), elevation, brush (oil|gouache|watercolor|chalk|soft), size (px, 0 = auto), density, length, direction (contour|cross|loose), blend (0..1), shadow_amount (0..1), seed.","inputSchema":{"type":"object","properties":{"mask":{"type":"string"},"target":{"type":"string"},"shadow":{"type":"string"},"light":{"type":"string"},"highlight":{"type":"string"},"reflect":{"type":"string"},"angle":{"type":"number"},"elevation":{"type":"number"},"brush":{"type":"string"},"size":{"type":"number"},"density":{"type":"number"},"length":{"type":"number"},"direction":{"type":"string","enum":["contour","cross","loose"]},"blend":{"type":"number"},"shadow_amount":{"type":"number"},"seed":{"type":"integer"},"base":{"type":"boolean","description":"smooth rendered value base under the strokes (default true)"},"stroke_opacity":{"type":"number","description":"0..1, default 0.55"}},"required":["mask"]}},
+            {"name":"fill","description":"Paint-bucket fill, like Clip Studio's: floods the region around (x, y) and adds it as an editable vector item (an even-odd svg path traced from the region) on `target`. The fill goes under line art on the same layer (directly above whatever filled shape is under the point). refer: \"layer\" (default: the target layer's own pixels), \"all\" (everything visible) or a layer id (line art on its own layer, colour on another). tolerance 0..1 (0.1): colour difference that still counts as inside. gap px (0): close gaps in the lines up to this wide. expand px (1): grow (or, negative, shrink) the fill so it tucks under the lines' soft edge. leftovers px² (12): also fill small specks the flood skipped. color: hex, or `paint` = any fill paint (gradient object). Returns {id, area, contours, bounds}.","inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id to add the fill to (or sprite id → top layer)"},"x":{"type":"number"},"y":{"type":"number"},"color":{"type":"string"},"paint":{"description":"fill paint: hex or {linear|radial} gradient (overrides color)"},"tolerance":{"type":"number"},"gap":{"type":"number"},"refer":{"type":"string","description":"layer | all | <layer id>"},"expand":{"type":"number"},"leftovers":{"type":"number"},"scale":{"type":"number","description":"trace resolution (default auto, ~512 px)"},"name":{"type":"string"}},"required":["target","x","y"]}},
+            {"name":"gradient","description":"Gradient tool: drag from `from` to `to` (sprite px). kind linear (default) or radial (centred on `from`, radius to `to`). colors: 2+ hex colours spread evenly (one colour = colour → transparent), or stops [[offset 0..1, hex], ...]. target = item: becomes that item's fill. target = layer: a new clipping layer right above it with a full-canvas gradient rect (only shows where the layer has pixels: shading over a fill). target = sprite: a new top layer. Returns {id} of the item carrying the gradient; edit it later with update_node style.fill.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"kind":{"type":"string","enum":["linear","radial"]},"from":{"type":"array","items":{"type":"number"}},"to":{"type":"array","items":{"type":"number"}},"colors":{"type":"array","items":{"type":"string"}},"stops":{"type":"array","items":{"type":"array"}},"opacity":{"type":"number","description":"item opacity (default 1)"},"blend":{"type":"string","description":"blend mode of the new layer (layer/sprite targets)"}},"required":["target","from","to"]}},
             {"name":"update_node","description":"Change any parameter of a sprite, layer or item with a JSON merge patch, e.g. {\"transform\":{\"rotation\":30}}, {\"shape\":{\"count\":4}}, {\"style\":{\"fill\":\"#ff0\",\"wobble\":2}}, {\"opacity\":0.5,\"blend\":\"add\"}. null clears an optional value (\"stroke\": null). Arrays replace.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"patch":{"type":"object"}},"required":["id","patch"]}},
             {"name":"set_effects","description":format!("Replace a layer's effect stack. {effect_desc}"),"inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"effects":{"type":"array","items":{"type":"object"}}},"required":["layer","effects"]}},
             {"name":"apply_style","description":format!("Premium one-call look: set an art-directed effect stack on a layer or item (`target`), tuned for polished slot / casual-game art. Styles: {}. `color` tints it, `size` is the feature size in px (bevel, outline weight; default 6, ~2.5% of the sprite). mode: replace (default) or append. On a sprite target, `finish` sets the post stack instead: {}. Everything stays editable afterwards.", osl_core::styles::STYLES.iter().map(|s| format!("{} ({})", s.name, s.about)).collect::<Vec<_>>().join("; "), osl_core::styles::FINISHES.iter().map(|s| format!("{} ({})", s.name, s.about)).collect::<Vec<_>>().join("; ")),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer or item id (or sprite id with `finish`)"},"style":{"type":"string","enum": osl_core::styles::STYLES.iter().map(|s| s.name).collect::<Vec<_>>()},"color":{"type":"string"},"size":{"type":"number"},"mode":{"type":"string","enum":["replace","append"]},"finish":{"type":"string","enum": osl_core::styles::FINISHES.iter().map(|s| s.name).collect::<Vec<_>>()}},"required":["target"]}},
@@ -504,6 +506,68 @@ impl Server {
                 p.resize_sprite(id, num("width").unwrap_or(256.0) as u32, num("height").unwrap_or(256.0) as u32, a.get("scale_content").and_then(|v| v.as_bool()).unwrap_or(true))?;
                 Ok(Out::Text("resized".into()))
             }
+            "fill" => {
+                let target = req("target")?;
+                let (x, y) = (num("x").ok_or("missing 'x'")?, num("y").ok_or("missing 'y'")?);
+                let paint: Paint = match a.get("paint") {
+                    Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map_err(|e| format!("paint: {e}"))?,
+                    _ => Paint::Solid(Color::parse(st("color").unwrap_or("#ffffff")).ok_or("color: bad hex")?),
+                };
+                let d = osl_core::fill::FillParams::default();
+                let fp = osl_core::fill::FillParams {
+                    tolerance: num("tolerance").unwrap_or(d.tolerance),
+                    gap: num("gap").unwrap_or(d.gap),
+                    expand: num("expand").unwrap_or(d.expand),
+                    leftovers: num("leftovers").unwrap_or(d.leftovers),
+                    refer: osl_core::fill::Refer::parse(st("refer").unwrap_or("layer")),
+                    scale: num("scale"),
+                };
+                let r = p.fill(target, [x, y], paint, &fp)?;
+                if let Some(n) = st("name") {
+                    p.item_mut(&r.item)?.name = n.to_string();
+                }
+                Ok(Out::Json(json!({"id": r.item, "area": r.area.round(), "contours": r.contours, "bounds": r.bounds.map(|v| v.round())})))
+            }
+            "gradient" => {
+                use osl_core::fill::{even_stops, GradientKind};
+                let pt = |k: &str| -> R<[f32; 2]> {
+                    let v = a.get(k).and_then(|v| v.as_array()).ok_or_else(|| format!("missing '{k}' [x, y]"))?;
+                    match (v.first().and_then(|x| x.as_f64()), v.get(1).and_then(|x| x.as_f64())) {
+                        (Some(x), Some(y)) => Ok([x as f32, y as f32]),
+                        _ => Err(format!("'{k}' must be [x, y]")),
+                    }
+                };
+                let kind = match st("kind") {
+                    None => GradientKind::Linear,
+                    Some(k) => GradientKind::parse(k).ok_or_else(|| format!("kind '{k}': linear | radial"))?,
+                };
+                let stops: Vec<(f32, Color)> = if let Some(v) = a.get("stops").filter(|v| !v.is_null()) {
+                    serde_json::from_value(v.clone()).map_err(|e| format!("stops: {e}"))?
+                } else {
+                    let cols: Vec<Color> = match a.get("colors").and_then(|v| v.as_array()) {
+                        Some(cs) => cs.iter().map(|c| c.as_str().and_then(Color::parse).ok_or_else(|| format!("bad colour {c}"))).collect::<R<_>>()?,
+                        None => vec![Color::BLACK, Color::WHITE],
+                    };
+                    even_stops(&cols)
+                };
+                let target = req("target")?;
+                let new_layer = !matches!(p.locate(target), Some(osl_core::ops::NodeRef::Item(..)));
+                let id = p.gradient(target, kind, pt("from")?, pt("to")?, stops)?;
+                if let Some(o) = num("opacity") {
+                    p.item_mut(&id)?.style.opacity = o.clamp(0.0, 1.0);
+                }
+                let mut out = json!({"id": id});
+                if new_layer {
+                    if let Some(osl_core::ops::NodeRef::Item(si, li, _)) = p.locate(&id) {
+                        let lid = p.sprites[si].layers[li].id.clone();
+                        if let Some(b) = st("blend") {
+                            p.patch(&lid, &json!({"blend": b}))?;
+                        }
+                        out["layer"] = json!(lid);
+                    }
+                }
+                Ok(Out::Json(out))
+            }
             "undo" => Ok(Out::Text(if self.history.undo(&mut self.project) { "undone" } else { "nothing to undo" }.into())),
             "redo" => Ok(Out::Text(if self.history.redo(&mut self.project) { "redone" } else { "nothing to redo" }.into())),
             other => Err(format!("unknown tool '{other}'")),
@@ -798,5 +862,32 @@ mod tests {
         assert!(c["score"].as_u64().is_some() && c["metrics"]["value_range"].is_number(), "{c}");
         call(&mut s, "set_material", json!({"target":it,"material":"none"}));
         assert!(s.project.item(&it).unwrap().material.is_none());
+    }
+
+    #[test]
+    fn fill_and_gradient_tools() {
+        let mut s = Server::new(None);
+        let sid: Value = serde_json::from_str(call(&mut s, "add_sprite", json!({"name":"f","width":100,"height":100})).as_str().unwrap()).unwrap();
+        let sid = sid["id"].as_str().unwrap().to_string();
+        let lines: Value = serde_json::from_str(call(&mut s, "add_layer", json!({"sprite":sid,"name":"lines"})).as_str().unwrap()).unwrap();
+        let lines = lines["id"].as_str().unwrap().to_string();
+        call(&mut s, "add_shape", json!({"target":lines,"shape":{"type":"ellipse","rx":30,"ry":30},"style":{"fill":null,"stroke":{"color":"#000000","width":3}},"x":50,"y":50}));
+        let color: Value = serde_json::from_str(call(&mut s, "add_layer", json!({"sprite":sid,"name":"color","below":lines})).as_str().unwrap()).unwrap();
+        let color = color["id"].as_str().unwrap().to_string();
+        let r: Value = serde_json::from_str(call(&mut s, "fill", json!({"target":color,"x":50,"y":50,"color":"#ff0000","refer":lines,"gap":2})).as_str().unwrap()).unwrap();
+        let area = r["area"].as_f64().unwrap();
+        assert!((2600.0..3300.0).contains(&area), "{r}");
+        let fid = r["id"].as_str().unwrap().to_string();
+        assert_eq!(s.project.item(&fid).unwrap().shape.type_name(), "svg");
+        // a missed point reports an error instead of adding an item
+        let r = s.handle(&json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"fill","arguments":{"target":color,"x":500,"y":5}}})).unwrap();
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        // gradient as the fill's paint, then as a clipped shading layer
+        let g: Value = serde_json::from_str(call(&mut s, "gradient", json!({"target":fid,"from":[50,20],"to":[50,80],"colors":["#ffee88","#cc2200"]})).as_str().unwrap()).unwrap();
+        assert_eq!(g["id"], fid.as_str());
+        assert!(matches!(s.project.item(&fid).unwrap().style.fill, Some(Paint::Linear { .. })));
+        let g: Value = serde_json::from_str(call(&mut s, "gradient", json!({"target":color,"kind":"radial","from":[40,40],"to":[80,80],"colors":["#000000"],"blend":"multiply"})).as_str().unwrap()).unwrap();
+        let layer = s.project.sprite(&sid).unwrap().layers.iter().find(|l| l.id == g["layer"].as_str().unwrap()).unwrap();
+        assert!(layer.clip && layer.blend == BlendMode::Multiply);
     }
 }

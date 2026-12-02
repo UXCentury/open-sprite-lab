@@ -1,4 +1,6 @@
 use crate::inspector;
+#[path = "fill_tool.rs"]
+mod fill_tool;
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
@@ -50,6 +52,8 @@ pub enum Tool {
     Eraser,
     Eyedropper,
     Stamp,
+    Fill,
+    Gradient,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,10 +64,12 @@ enum DragMode {
 }
 
 impl Tool {
-    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 23] = [
+    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 25] = [
         (Tool::Select, Lucide::MousePointer2, "Select / move (V)", Some(Key::V)),
         (Tool::Brush, Lucide::Brush, "Brush: pressure ink (B)", Some(Key::B)),
         (Tool::Eraser, Lucide::Eraser, "Eraser (X)", Some(Key::X)),
+        (Tool::Fill, Lucide::PaintBucket, "Fill: paint bucket with gap closing (G)", Some(Key::G)),
+        (Tool::Gradient, Lucide::Blend, "Gradient: drag for a linear / radial gradient", None),
         (Tool::Eyedropper, Lucide::Pipette, "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
         (Tool::Pen, Lucide::PenTool, "Pen: click points, Enter = closed shape, Shift+Enter = open line (P)", Some(Key::P)),
         (Tool::Rect, Lucide::Square, "Rectangle (R)", Some(Key::R)),
@@ -169,6 +175,7 @@ pub struct EditorApp {
     /// Vello-on-wgpu canvas (View › GPU canvas). Err: why it isn't available (CPU canvas is used).
     gpu: Result<crate::gpu_canvas::GpuCanvas, String>,
     gpu_on: bool,
+    fill_tool: fill_tool::FillTool,
 }
 
 /// A top menu-bar entry. egui's own menu button opens a menu when the pointer slides onto it
@@ -574,6 +581,7 @@ impl EditorApp {
             stamp_sides: 6,
             gpu: crate::gpu_canvas::GpuCanvas::new(cc.wgpu_render_state.as_ref()),
             gpu_on: std::env::var_os("OSL_GPU_CANVAS").is_some(),
+            fill_tool: Default::default(),
         };
         if app.project.sprites.is_empty() {
             let id = app.project.add_sprite("sprite", 256, 256);
@@ -1144,6 +1152,8 @@ impl EditorApp {
                 Tool::Select => {
                     ui.weak("click to select · drag to move · corner handles scale · top knob rotates (Shift snaps 15°) · arrows nudge · Ctrl+D · Del");
                 }
+                Tool::Fill => fill_tool::fill_toolbar(self, ui),
+                Tool::Gradient => fill_tool::gradient_toolbar(self, ui),
                 Tool::Eyedropper => {
                     ui.weak("click the canvas to pick a color for fills and the brush");
                 }
@@ -2135,6 +2145,7 @@ impl EditorApp {
                     }
                 }
             }
+            Tool::Fill | Tool::Gradient => fill_tool::canvas(self, &resp, &painter, origin, pointer, space),
             Tool::Pen => {
                 if resp.clicked() && !space {
                     if let Some(p) = pointer {

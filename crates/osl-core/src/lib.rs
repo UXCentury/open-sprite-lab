@@ -12,6 +12,7 @@
 
 pub mod atlas;
 pub mod effects;
+pub mod fill;
 pub mod font;
 pub mod geom;
 pub mod model;
