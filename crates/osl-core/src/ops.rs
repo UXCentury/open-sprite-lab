@@ -103,6 +103,7 @@ impl Project {
             tags: vec![],
             post: vec![],
             light: None,
+            guides: Default::default(),
         });
         id
     }

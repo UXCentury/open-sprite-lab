@@ -1,6 +1,8 @@
 use crate::inspector;
 
 mod select;
+#[path = "rulers.rs"]
+mod rulers;
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
@@ -56,6 +58,7 @@ pub enum Tool {
     SelEllipse,
     Lasso,
     Wand,
+    Ruler,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,7 +69,7 @@ enum DragMode {
 }
 
 impl Tool {
-    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 27] = [
+    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 28] = [
         (Tool::Select, Lucide::MousePointer2, "Select / move (V)", Some(Key::V)),
         (Tool::SelRect, Lucide::SquareDashed, "Rectangle selection (M) · Shift add · Alt subtract", Some(Key::M)),
         (Tool::SelEllipse, Lucide::CircleDashed, "Ellipse selection · Shift add · Alt subtract", None),
@@ -75,6 +78,7 @@ impl Tool {
         (Tool::Brush, Lucide::Brush, "Brush: pressure ink (B)", Some(Key::B)),
         (Tool::Eraser, Lucide::Eraser, "Eraser (X)", Some(Key::X)),
         (Tool::Eyedropper, Lucide::Pipette, "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
+        (Tool::Ruler, Lucide::Ruler, "Rulers & symmetry: line, curve, concentric and perspective rulers strokes snap to (U)", Some(Key::U)),
         (Tool::Pen, Lucide::PenTool, "Pen: click points, Enter = closed shape, Shift+Enter = open line (P)", Some(Key::P)),
         (Tool::Rect, Lucide::Square, "Rectangle (R)", Some(Key::R)),
         (Tool::Ellipse, Lucide::Circle, "Ellipse (E)", Some(Key::E)),
@@ -114,7 +118,6 @@ pub struct BrushSettings {
     speed: f32,
     texture: String,
     opacity: f32,
-    mirror: bool,
     /// "vector" (ink ribbon) or a paint preset (oil, gouache, watercolor, ...)
     engine: String,
     /// Full settings of the raster brush (loaded from the preset named by `engine`).
@@ -138,6 +141,7 @@ pub struct EditorApp {
 
     tool: Tool,
     brush: BrushSettings,
+    rulers: rulers::RulerUi,
     fill_color: String,
     ink_color: String,
     ink_width: f32,
@@ -302,10 +306,11 @@ pub enum Panel {
     Layers,
     Inspector,
     Brush,
+    Rulers,
 }
 
 impl Panel {
-    const TOOLS: [Panel; 4] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush];
+    const TOOLS: [Panel; 5] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush, Panel::Rulers];
 
     fn title(self) -> &'static str {
         match self {
@@ -314,6 +319,7 @@ impl Panel {
             Panel::Layers => "Layers",
             Panel::Inspector => "Inspector",
             Panel::Brush => "Brush",
+            Panel::Rulers => "Rulers",
         }
     }
 }
@@ -324,7 +330,7 @@ fn default_dock() -> DockState<Panel> {
     let tree = dock.main_surface_mut();
     let [center, left] = tree.split_left(NodeIndex::root(), 0.17, vec![Panel::Sprites]);
     tree.split_below(left, 0.3, vec![Panel::Layers]);
-    tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush]);
+    tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush, Panel::Rulers]);
     dock
 }
 
@@ -348,6 +354,7 @@ impl TabViewer for PanelViewer<'_> {
             Panel::Layers => self.0.layers_panel(ui),
             Panel::Inspector => self.0.inspector_panel(ui),
             Panel::Brush => self.0.brush_panel(ui),
+            Panel::Rulers => self.0.rulers_panel(ui),
         }
     }
 
@@ -533,6 +540,7 @@ impl EditorApp {
             layer: None,
             selected: None,
             tool: Tool::Select,
+            rulers: Default::default(),
             brush: BrushSettings {
                 color: "#1b1b22".into(),
                 width: 8.0,
@@ -547,7 +555,6 @@ impl EditorApp {
                 speed: -0.6,
                 texture: String::new(),
                 opacity: 1.0,
-                mirror: false,
                 engine: "oil".into(),
                 spec: osl_core::paint::BrushSpec::preset("oil"),
             },
@@ -948,8 +955,13 @@ impl EditorApp {
 
     /// Bring the panel for the active tool's settings forward (Brush panel for brush tools).
     fn show_tool_panel(&mut self) {
-        if matches!(self.tool, Tool::Brush | Tool::Eraser) {
-            if let Some(path) = self.dock.find_tab(&Panel::Brush) {
+        let panel = match self.tool {
+            Tool::Brush | Tool::Eraser => Some(Panel::Brush),
+            Tool::Ruler => Some(Panel::Rulers),
+            _ => None,
+        };
+        if let Some(p) = panel {
+            if let Some(path) = self.dock.find_tab(&p) {
                 let _ = self.dock.set_active_tab(path);
             }
         }
@@ -1024,7 +1036,7 @@ impl EditorApp {
                     pressure_curve_preview(ui, self.brush.pressure_gamma);
                 });
                 ui.add(egui::Slider::new(&mut self.brush.speed, -1.0..=1.0).text("speed")).on_hover_text("< 0: fast strokes get thinner (ink) · > 0: thicker · 0: off");
-                ui.checkbox(&mut self.brush.mirror, "mirror (symmetry)");
+                ui.horizontal(|ui| self.symmetry_quick(ui));
             });
 
             if self.brush.engine == "vector" {
@@ -1148,7 +1160,7 @@ impl EditorApp {
                     });
                     }
                     ui.add(egui::DragValue::new(&mut self.brush.opacity).range(0.05..=1.0).speed(0.01).prefix("opacity "));
-                    ui.checkbox(&mut self.brush.mirror, "mirror");
+                    self.symmetry_quick(ui);
                     ui.checkbox(&mut self.brush.outline, "ink");
                     if self.brush.outline {
                         inspector::color_button(ui, &mut self.brush.outline_color);
@@ -1156,6 +1168,7 @@ impl EditorApp {
                     }
                 }
                 Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand => self.selection_options(ui),
+                Tool::Ruler => self.rulers_toolbar(ui),
                 Tool::Select => {
                     ui.weak("click to select · drag to move · corner handles scale · top knob rotates (Shift snaps 15°) · arrows nudge · Ctrl+D · Del");
                 }
@@ -1934,7 +1947,10 @@ impl EditorApp {
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
         let primary_pressed = resp.drag_started_by(egui::PointerButton::Primary) || (resp.clicked() && self.tool != Tool::Pen && self.tool != Tool::Select);
         let space = ui.input(|i| i.key_down(Key::Space));
+        let ruler_busy = matches!(self.tool, Tool::Select | Tool::Ruler) && !space && self.rulers_input(ui, &resp, origin, zoom);
         match self.tool {
+            Tool::Select | Tool::Ruler if ruler_busy => {}
+            Tool::Ruler => {}
             Tool::Select => {
                 // transform handles grab first
                 let handle_hit = |p: Pos2| -> Option<DragMode> {
@@ -2049,6 +2065,9 @@ impl EditorApp {
                     self.last_pt_time = ui.input(|i| i.time);
                     // rope up to ~28 screen px at full strength, whatever the zoom
                     self.stabilizer = Some(osl_core::paint::Stabilizer::new(self.brush.stabilizer, 28.0 / self.zoom.max(0.05)));
+                    if let Some(p) = pointer {
+                        self.rulers.begin_stroke(&sprite.guides, to_sprite(p), self.zoom);
+                    }
                 }
                 if resp.dragged_by(egui::PointerButton::Primary) && !space {
                     if let Some(p) = pointer {
@@ -2077,7 +2096,7 @@ impl EditorApp {
                                 None => Some(raw),
                             };
                             if let Some(q) = out {
-                                self.stroke_pts.push(q);
+                                self.stroke_pts.push(self.rulers.snap(q));
                             }
                         }
                     }
@@ -2085,8 +2104,9 @@ impl EditorApp {
                 if resp.drag_stopped() {
                     if let Some(mut st) = self.stabilizer.take() {
                         let tail = st.finish();
-                        self.stroke_pts.extend(tail);
+                        self.stroke_pts.extend(tail.into_iter().map(|q| self.rulers.snap(q)));
                     }
+                    self.rulers.end_stroke();
                     self.last_raw = None;
                 }
                 if resp.drag_stopped() && !self.stroke_pts.is_empty() {
@@ -2104,10 +2124,7 @@ impl EditorApp {
                             ..Default::default()
                         };
                         let name = if erase { "eraser" } else { "stroke" };
-                        let mut all = vec![pts.clone()];
-                        if self.brush.mirror {
-                            all.push(pts.iter().map(|q| [sprite.width as f32 - q[0], q[1], q[2]]).collect());
-                        }
+                        let all = sprite.guides.stroke_copies(&pts, sprite.width as f32, sprite.height as f32);
                         if self.stroke_into_mask(&l, &all, erase) {
                             // painted into the layer mask instead of adding items
                         } else if !erase && self.brush.engine != "vector" {
@@ -2144,10 +2161,6 @@ impl EditorApp {
                         painter.line_segment([seg[0], seg[1]], Stroke::new(width.max(1.0), col));
                     }
                     let _ = pts;
-                }
-                if self.brush.mirror {
-                    let x = origin.x + sprite.width as f32 * zoom / 2.0;
-                    painter.line_segment([Pos2::new(x, canvas_rect.min.y), Pos2::new(x, canvas_rect.max.y)], Stroke::new(1.0, ACCENT.linear_multiply(0.5)));
                 }
                 // brush cursor
                 if let Some(hp) = resp.hover_pos() {
@@ -2207,6 +2220,8 @@ impl EditorApp {
                 }
             }
         }
+
+        self.rulers_overlay(&painter, &resp, origin, zoom, canvas_rect);
 
         // selection box
         self.draw_selection(ui, &painter, origin);

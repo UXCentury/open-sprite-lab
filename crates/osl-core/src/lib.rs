@@ -3,6 +3,7 @@
 //! Parametric, non-destructive 2D game-art engine:
 //! - [`model`]: project → sprites → layers → items (shapes) + effects, serialized as `.osl` JSON
 //! - [`geom`]: shapes, hand-drawn wobble, pressure brush ribbons, game-art generators
+//! - [`guides`]: symmetry and snapping rulers (line, curve, concentric, perspective)
 //! - [`effects`]: outline, glow, bevel, shadows, hatching, noise, pixelate…
 //! - [`render`]: tiny-skia renderer
 //! - [`atlas`]: sprite sheet packer with TexturePacker-compatible JSON
@@ -14,6 +15,7 @@ pub mod atlas;
 pub mod effects;
 pub mod font;
 pub mod geom;
+pub mod guides;
 pub mod model;
 pub mod ops;
 pub mod paint;

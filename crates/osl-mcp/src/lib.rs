@@ -21,6 +21,17 @@ pub struct Server {
     last_mtime: Option<SystemTime>,
 }
 
+/// Optional `symmetry` argument (paint): a [`guides::Symmetry`] object, or None when absent / off.
+fn symmetry_arg(a: &Value) -> R<Option<guides::Symmetry>> {
+    match a.get("symmetry") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let s: guides::Symmetry = serde_json::from_value(v.clone()).map_err(|e| format!("symmetry: {e}"))?;
+            Ok(s.is_on().then_some(s))
+        }
+    }
+}
+
 fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).ok()?.modified().ok()
 }
@@ -89,7 +100,7 @@ impl Server {
             {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc} Optional `effects`: an effect stack for this item alone. Optional `material`: \"gold\" or {{name, color?, size?, outline?, shadow?, sparkle?}} ({}) — owns the fill and lights the item.", osl_core::materials::names()),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"effects":{"type":"array","items":{"type":"object"}},"material":{},"clip":{"description":"only show inside this region: {rect:[x,y,w,h]} | {ellipse:[cx,cy,rx,ry]} | {polygon:[[x,y],...]} | {polygons:[...]}"},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
             {"name":"add_shapes","description":"Batch version of add_shape: `items` is an array of {name?, shape, style?, effects?, material?, transform? | x,y,rotation,scale}. Returns the new ids in order.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}},"required":["target","items"]}},
             {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"texture":{"type":"string","enum":["","pencil","chalk","charcoal","soft","marker","watercolor"]},"erase":{"type":"boolean","description":"eraser stroke"},"opacity":{"type":"number"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
-            {"name":"paint","description":format!("Paint like a human with a raster brush: strokes are [[x,y,pressure?],...] in sprite px. Dabs have pressure, texture and WET paint that mixes with what's already on the layer; modes smudge, blend, glaze (multiply), light, glow, erase. brush = preset name ({}) or {{preset, size, hardness, opacity, flow, spacing, texture, wet, mode, color_jitter, taper, roundness, follow, ...}}. humanize (default 1) adds a natural pressure curve, taper and slight wobble; stabilize (0..1) smooths shaky points like a paint app's stabilizer. For many colors/brushes in one call pass batch: [{{color, brush, strokes, humanize?, name?}}, ...] (top-level color/brush/humanize are defaults). Typical: block in with gouache/oil, model with oil strokes following the form, blend with 'blender', accent with small hard highlights. Paint on a clip layer above a base shape to stay inside it.", osl_core::paint::PRESETS),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite → top layer)"},"color":{"type":"string"},"brush":{},"strokes":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"humanize":{"type":"number","description":"0 = exact, 1 = natural (default), 2 = loose"},"stabilize":{"type":"number","description":"0 (off, default) .. 1: smooths shaky or noisy points like a paint app's stabilizer (lazy rope ~ brush size); the stroke still ends at its last point"},"clip":{"description":"keep the paint inside this region (same format as mask regions)"},"name":{"type":"string"},"batch":{"type":"array","items":{"type":"object"}}},"required":["target"]}},
+            {"name":"paint","description":format!("Paint like a human with a raster brush: strokes are [[x,y,pressure?],...] in sprite px. Dabs have pressure, texture and WET paint that mixes with what's already on the layer; modes smudge, blend, glaze (multiply), light, glow, erase. brush = preset name ({}) or {{preset, size, hardness, opacity, flow, spacing, texture, wet, mode, color_jitter, taper, roundness, follow, ...}}. humanize (default 1) adds a natural pressure curve, taper and slight wobble; stabilize (0..1) smooths shaky points like a paint app's stabilizer. symmetry {{mode: mirror|mirror_both|radial, segments, center}} repeats every stroke like a symmetry ruler. For many colors/brushes in one call pass batch: [{{color, brush, strokes, humanize?, name?}}, ...] (top-level color/brush/humanize are defaults). Typical: block in with gouache/oil, model with oil strokes following the form, blend with 'blender', accent with small hard highlights. Paint on a clip layer above a base shape to stay inside it.", osl_core::paint::PRESETS),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite → top layer)"},"color":{"type":"string"},"brush":{},"strokes":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"humanize":{"type":"number","description":"0 = exact, 1 = natural (default), 2 = loose"},"stabilize":{"type":"number","description":"0 (off, default) .. 1: smooths shaky or noisy points like a paint app's stabilizer (lazy rope ~ brush size); the stroke still ends at its last point"},"clip":{"description":"keep the paint inside this region (same format as mask regions)"},"name":{"type":"string"},"symmetry":{"type":"object","description":"symmetry ruler: every stroke is repeated mirrored / rotated around center. {mode: off|mirror|mirror_both|radial, segments?: 2..32 (radial, default 6), mirror?: bool (radial: also mirror inside each segment = kaleidoscope), center?: [x,y] (default = sprite middle), angle?: axis rotation in degrees (0 = vertical mirror axis)}","properties":{"mode":{"type":"string","enum":["off","mirror","mirror_both","radial"]},"segments":{"type":"integer"},"mirror":{"type":"boolean"},"center":{"type":"array","items":{"type":"number"}},"angle":{"type":"number"}}},"batch":{"type":"array","items":{"type":"object"}}},"required":["target"]}},
             {"name":"paint_form","description":"Paint a form like an artist: reads the silhouette of `mask` (a layer or item), works out its volume and the light, then paints strokes that follow the form in passes — shadow mass, core shadow, reflected light, light planes, blending, highlights. First lays a smooth rendered value base (form_light) on the mask layer, then strokes on `target` (default: a new clipping layer above the mask, so paint stays inside). Use it on any base shape (svg, path, ellipse...) filled with the midtone, then refine with `paint`. Params: shadow, light, highlight, reflect (colors), angle (120 = light from top-left), elevation, brush (oil|gouache|watercolor|chalk|soft), size (px, 0 = auto), density, length, direction (contour|cross|loose), blend (0..1), shadow_amount (0..1), seed.","inputSchema":{"type":"object","properties":{"mask":{"type":"string"},"target":{"type":"string"},"shadow":{"type":"string"},"light":{"type":"string"},"highlight":{"type":"string"},"reflect":{"type":"string"},"angle":{"type":"number"},"elevation":{"type":"number"},"brush":{"type":"string"},"size":{"type":"number"},"density":{"type":"number"},"length":{"type":"number"},"direction":{"type":"string","enum":["contour","cross","loose"]},"blend":{"type":"number"},"shadow_amount":{"type":"number"},"seed":{"type":"integer"},"base":{"type":"boolean","description":"smooth rendered value base under the strokes (default true)"},"stroke_opacity":{"type":"number","description":"0..1, default 0.55"}},"required":["mask"]}},
             {"name":"update_node","description":"Change any parameter of a sprite, layer or item with a JSON merge patch, e.g. {\"transform\":{\"rotation\":30}}, {\"shape\":{\"count\":4}}, {\"style\":{\"fill\":\"#ff0\",\"wobble\":2}}, {\"opacity\":0.5,\"blend\":\"add\"}. null clears an optional value (\"stroke\": null). Arrays replace.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"patch":{"type":"object"}},"required":["id","patch"]}},
             {"name":"mask","description":"Non-destructive layer mask: hide or reveal parts of a layer without touching its items (applied before the layer's effects, so outlines follow the cut). action: hide | reveal (need `region`), new (start: visible|hidden), invert, enable, disable, clear, remove. region: {rect: [x,y,w,h]} | {ellipse: [cx,cy,rx,ry]} | {polygon: [[x,y],...]} | {polygons: [...]} (even-odd, sprite px). feather: soft edge px. To keep paint inside an area instead, give `clip` (same region format) to add_shape or paint.","inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"action":{"type":"string","enum":["hide","reveal","new","invert","enable","disable","clear","remove"]},"region":{},"feather":{"type":"number"},"start":{"type":"string","enum":["visible","hidden"]}},"required":["layer"]}},
@@ -260,7 +271,7 @@ impl Server {
                 for (i, g) in a["batch"].as_array().ok_or("'batch' must be an array")?.iter().enumerate() {
                     let mut g = g.clone();
                     g["target"] = json!(target);
-                    for k in ["brush", "humanize", "stabilize", "color", "clip"] {
+                    for k in ["brush", "humanize", "stabilize", "color", "clip", "symmetry"] {
                         if g.get(k).is_none() {
                             if let Some(v) = a.get(k) {
                                 g[k] = v.clone();
@@ -300,6 +311,11 @@ impl Server {
                 let hz = num("humanize").unwrap_or(1.0);
                 if hz > 0.0 {
                     osl_core::paint::humanize(&mut strokes, hz, p.next_id as u32);
+                }
+                // symmetry after humanize, so the copies are exact mirror images
+                if let Some(sym) = symmetry_arg(a)? {
+                    let (w, h) = p.sprite_of(req("target")?).map(|s| (s.width as f32, s.height as f32)).ok_or("unknown target")?;
+                    strokes = strokes.iter().flat_map(|s| sym.apply(s, w, h)).collect();
                 }
                 let style = Style::filled(st("color").unwrap_or("#1b1b22"));
                 let id = p.add_item(req("target")?, st("name").unwrap_or("paint"), Shape::Brush { strokes, brush }, Some(style), Transform::default())?;
@@ -861,6 +877,31 @@ mod tests {
             ys.push(rough);
         }
         assert!(ys[1] < ys[0] * 0.2, "stabilize smooths: {ys:?}");
+    }
+
+    #[test]
+    fn paint_symmetry_repeats_strokes() {
+        let mut s = Server::new(None);
+        let sid: Value = serde_json::from_str(call(&mut s, "add_sprite", json!({"name":"p","width":100,"height":100})).as_str().unwrap()).unwrap();
+        let sid = sid["id"].as_str().unwrap().to_string();
+        let lid: Value = serde_json::from_str(call(&mut s, "add_layer", json!({"sprite":sid})).as_str().unwrap()).unwrap();
+        let lid = lid["id"].as_str().unwrap().to_string();
+        let stroke = json!([[[10, 20, 1.0], [30, 25, 1.0]]]);
+        let strokes_of = |s: &Server, r: &str| -> Vec<Vec<[f32; 3]>> {
+            let r: Value = serde_json::from_str(r).unwrap();
+            let Shape::Brush { strokes, .. } = &s.project.item(r["id"].as_str().unwrap()).unwrap().shape else { panic!("brush item") };
+            strokes.clone()
+        };
+        let r = call(&mut s, "paint", json!({"target":lid,"brush":"ink","humanize":0,"strokes":stroke,"symmetry":{"mode":"mirror"}}));
+        let st = strokes_of(&s, r.as_str().unwrap());
+        assert_eq!(st.len(), 2);
+        assert_eq!(st[1][0], [90.0, 20.0, 1.0]);
+        let r = call(&mut s, "paint", json!({"target":lid,"brush":"ink","strokes":stroke,"symmetry":{"mode":"radial","segments":8,"mirror":true,"center":[40,40]}}));
+        assert_eq!(strokes_of(&s, r.as_str().unwrap()).len(), 16);
+        let r = call(&mut s, "paint", json!({"target":lid,"brush":"ink","strokes":stroke,"symmetry":{"mode":"off"}}));
+        assert_eq!(strokes_of(&s, r.as_str().unwrap()).len(), 1);
+        let bad = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"paint","arguments":{"target":lid,"strokes":stroke,"symmetry":{"mode":"spiral"}}}})).unwrap();
+        assert_eq!(bad["result"]["isError"], json!(true), "{bad}");
     }
 
     #[test]

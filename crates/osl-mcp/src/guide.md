@@ -111,6 +111,18 @@ and *wet paint* that picks up and mixes with what is already on the layer.
   light planes → blending → one confident highlight cluster. Strokes land on a new clipping
   layer above the mask, so nothing spills.
 
+- **Symmetry**: `paint {..., symmetry: {mode, segments?, mirror?, center?, angle?}}` repeats
+  every stroke like the editor's symmetry ruler, so you draw one side and get the rest exact:
+  `mirror` (across a vertical axis; `angle` turns the axis, 90 = top/bottom), `mirror_both`
+  (4 quadrants), `radial` with `segments` 2..32 (`mirror: true` also mirrors inside each segment:
+  kaleidoscope, mandalas, snowflakes, rosettes). `center` defaults to the sprite middle.
+  The copies are made after `humanize`, so both halves wobble the same way. Example: a
+  symmetric shield crest — `{mode: "mirror"}` and only paint the left half; an 8-petal
+  rosette — `{mode: "radial", segments: 8, mirror: true, center: [64, 64]}` and paint one
+  half-petal. Batch groups inherit a top-level `symmetry`.
+- The editor also has rulers (line, curve, concentric, perspective) that strokes snap to; they
+  live in the sprite's `guides` field and never render. Agents usually just pass exact points.
+
 Tips: `paint` takes `batch: [{color, brush, strokes}, ...]` for many colors in one call.
 `add_layer {above: layer_id}` inserts a layer (e.g. a clip paint layer) right above another.
 `light`-mode strokes on an empty clip layer lay down translucent light; for strong light on a
