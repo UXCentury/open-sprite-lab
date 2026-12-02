@@ -63,7 +63,7 @@ impl Tool {
     const ALL: [(Tool, Lucide, &'static str, Option<Key>); 23] = [
         (Tool::Select, Lucide::MousePointer2, "Select / move (V)", Some(Key::V)),
         (Tool::Brush, Lucide::Brush, "Brush: pressure ink (B)", Some(Key::B)),
-        (Tool::Eraser, Lucide::Eraser, "Eraser (X)", Some(Key::X)),
+        (Tool::Eraser, Lucide::Eraser, "Eraser (Shift+X; X swaps main / sub colour)", None),
         (Tool::Eyedropper, Lucide::Pipette, "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
         (Tool::Pen, Lucide::PenTool, "Pen: click points, Enter = closed shape, Shift+Enter = open line (P)", Some(Key::P)),
         (Tool::Rect, Lucide::Square, "Rectangle (R)", Some(Key::R)),
@@ -169,6 +169,8 @@ pub struct EditorApp {
     /// Vello-on-wgpu canvas (View › GPU canvas). Err: why it isn't available (CPU canvas is used).
     gpu: Result<crate::gpu_canvas::GpuCanvas, String>,
     gpu_on: bool,
+    /// Colour panel: main (brush) / sub (fill) colours, swatches, recent colours.
+    colour: crate::colour::ColourState,
 }
 
 /// A top menu-bar entry. egui's own menu button opens a menu when the pointer slides onto it
@@ -290,10 +292,11 @@ pub enum Panel {
     Layers,
     Inspector,
     Brush,
+    Colour,
 }
 
 impl Panel {
-    const TOOLS: [Panel; 4] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush];
+    const TOOLS: [Panel; 5] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush, Panel::Colour];
 
     fn title(self) -> &'static str {
         match self {
@@ -302,6 +305,7 @@ impl Panel {
             Panel::Layers => "Layers",
             Panel::Inspector => "Inspector",
             Panel::Brush => "Brush",
+            Panel::Colour => "Colour",
         }
     }
 }
@@ -312,7 +316,8 @@ fn default_dock() -> DockState<Panel> {
     let tree = dock.main_surface_mut();
     let [center, left] = tree.split_left(NodeIndex::root(), 0.17, vec![Panel::Sprites]);
     tree.split_below(left, 0.3, vec![Panel::Layers]);
-    tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush]);
+    let [_, right] = tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush]);
+    tree.split_below(right, 0.5, vec![Panel::Colour]);
     dock
 }
 
@@ -336,6 +341,7 @@ impl TabViewer for PanelViewer<'_> {
             Panel::Layers => self.0.layers_panel(ui),
             Panel::Inspector => self.0.inspector_panel(ui),
             Panel::Brush => self.0.brush_panel(ui),
+            Panel::Colour => self.0.colour.panel(ui, &mut self.0.brush.color, &mut self.0.fill_color),
         }
     }
 
@@ -574,6 +580,7 @@ impl EditorApp {
             stamp_sides: 6,
             gpu: crate::gpu_canvas::GpuCanvas::new(cc.wgpu_render_state.as_ref()),
             gpu_on: std::env::var_os("OSL_GPU_CANVAS").is_some(),
+            colour: crate::colour::ColourState::new("#1b1b22", "#e9dcbd"),
         };
         if app.project.sprites.is_empty() {
             let id = app.project.add_sprite("sprite", 256, 256);
@@ -1736,6 +1743,7 @@ impl EditorApp {
                     Style { fill: None, stroke: Some(StrokeStyle { color: Color::parse(&self.ink_color).unwrap_or(Color::BLACK), width: self.ink_width.max(1.0) }), wobble: self.wobble, ..Default::default() }
                 };
                 self.selected = self.project.add_item(&l, "path", Shape::Path { points: self.pen_pts.clone(), closed, smooth: true }, Some(style), Transform::default()).ok();
+                self.colour.used(if closed { &self.fill_color } else { &self.ink_color });
             }
             self.editing = false;
             self.changed();
@@ -1917,6 +1925,7 @@ impl EditorApp {
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
         let primary_pressed = resp.drag_started_by(egui::PointerButton::Primary) || (resp.clicked() && self.tool != Tool::Pen && self.tool != Tool::Select);
         let space = ui.input(|i| i.key_down(Key::Space));
+        let alt_pick = ui.input(|i| i.modifiers.alt) && !matches!(self.tool, Tool::Select | Tool::Eraser | Tool::Eyedropper) && self.stroke_pts.is_empty() && self.drag_start.is_none();
         match self.tool {
             Tool::Select => {
                 // transform handles grab first
@@ -2010,20 +2019,26 @@ impl EditorApp {
             Tool::Eyedropper => {
                 if resp.clicked() {
                     if let (Some(p), Some((pm, sc))) = (pointer, &self.last_render) {
-                        let sp = to_sprite(p);
-                        let (x, y) = ((sp[0] * sc) as i64, (sp[1] * sc) as i64);
-                        if x >= 0 && y >= 0 && (x as u32) < pm.width() && (y as u32) < pm.height() {
-                            let i = ((y as u32 * pm.width() + x as u32) * 4) as usize;
-                            let d = &pm.data()[i..i + 4];
-                            if d[3] > 0 {
-                                let un = |v: u8| ((v as f32 * 255.0 / d[3] as f32).round().min(255.0)) as u8;
-                                let hex = Color([un(d[0]), un(d[1]), un(d[2]), 255]).to_hex();
-                                self.fill_color = hex.clone();
-                                self.brush.color = hex.clone();
-                                self.status = format!("picked {hex}");
-                            }
+                        if let Some(hex) = crate::colour::sample(pm, *sc, to_sprite(p)) {
+                            self.fill_color = hex.clone();
+                            self.brush.color = hex.clone();
+                            self.status = format!("picked {hex}");
                         }
                     }
+                }
+            }
+            // Alt held with the brush, pen or a shape tool: sample the canvas (brush → main, shapes → sub)
+            t if alt_pick => {
+                let under = pointer.zip(self.last_render.as_ref()).and_then(|(p, (pm, sc))| crate::colour::sample(pm, *sc, to_sprite(p)));
+                if resp.is_pointer_button_down_on() {
+                    if let Some(hex) = &under {
+                        let slot = if t == Tool::Brush { crate::colour::Slot::Main } else { crate::colour::Slot::Sub };
+                        self.colour.set(slot, hex);
+                        self.status = format!("picked {hex}");
+                    }
+                }
+                if let Some(hp) = resp.hover_pos() {
+                    crate::colour::draw_pick_cursor(&painter, hp, under.as_deref());
                 }
             }
             Tool::Brush | Tool::Eraser => {
@@ -2075,6 +2090,9 @@ impl EditorApp {
                 if resp.drag_stopped() && !self.stroke_pts.is_empty() {
                     let pts = std::mem::take(&mut self.stroke_pts);
                     let erase = self.tool == Tool::Eraser;
+                    if !erase {
+                        self.colour.used(&self.brush.color);
+                    }
                     self.begin_edit();
                     if let Some(l) = self.target_layer() {
                         let style = Style {
@@ -2171,6 +2189,7 @@ impl EditorApp {
                         self.begin_edit();
                         if self.target_layer().is_some() {
                             self.create_from_drag(a, b);
+                            self.colour.used(&self.fill_color);
                         }
                         self.editing = false;
                         self.drag_start = None;
@@ -2242,6 +2261,11 @@ impl EditorApp {
                     self.selected = None;
                 }
                 Key::Enter if self.tool == Tool::Pen => self.finish_pen(!shift),
+                Key::X if shift => {
+                    self.tool = Tool::Eraser;
+                    self.show_tool_panel();
+                }
+                Key::X => self.colour.swap(),
                 Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
                     if let Some(id) = self.selected.clone() {
                         let step = if shift { 10.0 } else { 1.0 };
@@ -2295,6 +2319,7 @@ impl eframe::App for EditorApp {
             ui.ctx().request_repaint();
         }
         self.shortcuts(ui);
+        self.colour.sync(&mut self.brush.color, &mut self.fill_color);
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("tools").show(ui, |ui| self.toolbar(ui));
