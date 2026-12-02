@@ -125,27 +125,65 @@ impl Buf {
 
 // ---------------------------------------------------------------- blur
 
+/// Rows per parallel band of the vertical blur pass.
+const BAND: usize = 64;
+
 fn box_blur_1d(src: &[f32], dst: &mut [f32], w: usize, h: usize, r: usize, horizontal: bool) {
-    let (n, lines) = if horizontal { (w, h) } else { (h, w) };
-    let idx = |line: usize, i: usize| if horizontal { line * w + i } else { i * w + line };
+    use rayon::prelude::*;
     let norm = 1.0 / (2 * r + 1) as f32;
-    for line in 0..lines {
-        let mut acc = 0.0;
-        for k in 0..=r.min(n.saturating_sub(1)) {
-            acc += src[idx(line, k)];
-        }
-        // left padding is zero
-        for i in 0..n {
-            dst[idx(line, i)] = acc * norm;
-            let add = i + r + 1;
-            if add < n {
-                acc += src[idx(line, add)];
+    if horizontal {
+        // rows are independent: one running sum per row
+        dst.par_chunks_mut(w.max(1)).zip(src.par_chunks(w.max(1))).for_each(|(d, s)| {
+            let n = s.len();
+            let mut acc = 0.0;
+            for v in &s[..=r.min(n.saturating_sub(1))] {
+                acc += v;
             }
-            if i >= r {
-                acc -= src[idx(line, i - r)];
+            // left padding is zero
+            for i in 0..n {
+                d[i] = acc * norm;
+                let add = i + r + 1;
+                if add < n {
+                    acc += s[add];
+                }
+                if i >= r {
+                    acc -= s[i - r];
+                }
             }
-        }
+        });
+        return;
     }
+    // vertical: walk rows with one running sum per column (contiguous memory), in bands of
+    // rows that each start their sums from scratch so they can run in parallel
+    dst.par_chunks_mut((w * BAND).max(1)).enumerate().for_each(|(band, d)| {
+        let y0 = band * BAND;
+        let rows = d.len() / w.max(1);
+        let mut acc = vec![0.0f32; w];
+        // window for row y0 is rows y0-r ..= y0+r (rows outside the image are zero)
+        for y in y0.saturating_sub(r)..=(y0 + r).min(h.saturating_sub(1)) {
+            for (a, v) in acc.iter_mut().zip(&src[y * w..y * w + w]) {
+                *a += v;
+            }
+        }
+        for j in 0..rows {
+            let y = y0 + j;
+            for (o, a) in d[j * w..j * w + w].iter_mut().zip(&acc) {
+                *o = a * norm;
+            }
+            let add = y + r + 1;
+            if add < h {
+                for (a, v) in acc.iter_mut().zip(&src[add * w..add * w + w]) {
+                    *a += v;
+                }
+            }
+            if y >= r {
+                let sub = y - r;
+                for (a, v) in acc.iter_mut().zip(&src[sub * w..sub * w + w]) {
+                    *a -= v;
+                }
+            }
+        }
+    });
 }
 
 pub fn blur(ch: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
@@ -211,27 +249,28 @@ fn edt_1d(f: &[f64], d: &mut [f64], v: &mut [usize], z: &mut [f64]) {
 
 /// Euclidean distance from each pixel to the nearest pixel where `inside` is true.
 pub fn distance_to(inside: &[bool], w: usize, h: usize) -> Vec<f32> {
+    use rayon::prelude::*;
     const INF: f64 = 1e20;
-    let mut g: Vec<f64> = inside.iter().map(|&b| if b { 0.0 } else { INF }).collect();
-    let m = w.max(h);
-    let (mut f, mut d, mut v, mut z) = (vec![0.0f64; m], vec![0.0f64; m], vec![0usize; m], vec![0.0f64; m + 1]);
-    for x in 0..w {
-        for y in 0..h {
-            f[y] = g[y * w + x];
-        }
-        edt_1d(&f[..h], &mut d[..h], &mut v[..h], &mut z[..h + 1]);
-        for y in 0..h {
-            g[y * w + x] = d[y];
-        }
-    }
+    // columns first (each column independent), kept column-major
+    let cols: Vec<Vec<f64>> = (0..w)
+        .into_par_iter()
+        .map(|x| {
+            let f: Vec<f64> = (0..h).map(|y| if inside[y * w + x] { 0.0 } else { INF }).collect();
+            let (mut d, mut v, mut z) = (vec![0.0f64; h], vec![0usize; h], vec![0.0f64; h + 1]);
+            edt_1d(&f, &mut d, &mut v, &mut z);
+            d
+        })
+        .collect();
+    // then rows
     let mut out = vec![0.0f32; w * h];
-    for y in 0..h {
-        f[..w].copy_from_slice(&g[y * w..y * w + w]);
-        edt_1d(&f[..w], &mut d[..w], &mut v[..w], &mut z[..w + 1]);
-        for x in 0..w {
-            out[y * w + x] = d[x].sqrt() as f32;
+    out.par_chunks_mut(w.max(1)).enumerate().for_each(|(y, row)| {
+        let f: Vec<f64> = cols.iter().map(|c| c[y]).collect();
+        let (mut d, mut v, mut z) = (vec![0.0f64; w], vec![0usize; w], vec![0.0f64; w + 1]);
+        edt_1d(&f, &mut d, &mut v, &mut z);
+        for (o, d) in row.iter_mut().zip(&d) {
+            *o = d.sqrt() as f32;
         }
-    }
+    });
     out
 }
 
@@ -289,8 +328,9 @@ pub fn height_normals_smooth(alpha: &[f32], w: usize, h: usize, size: f32, profi
     // keep the silhouette edge: smoothing must not raise the outside
     let k = depth * if inset { -1.0 } else { 1.0 };
     let mut n = vec![[0.0f32, 0.0, 1.0]; alpha.len()];
-    for y in 0..h {
-        for x in 0..w {
+    use rayon::prelude::*;
+    n.par_chunks_mut(w.max(1)).enumerate().for_each(|(y, row)| {
+        for (x, o) in row.iter_mut().enumerate() {
             let at = |xx: isize, yy: isize| -> f32 {
                 let xx = xx.clamp(0, w as isize - 1) as usize;
                 let yy = yy.clamp(0, h as isize - 1) as usize;
@@ -300,9 +340,9 @@ pub fn height_normals_smooth(alpha: &[f32], w: usize, h: usize, size: f32, profi
             let gx = (at(xi + 1, yi) - at(xi - 1, yi)) * 0.5 * k;
             let gy = (at(xi, yi + 1) - at(xi, yi - 1)) * 0.5 * k;
             let l = (gx * gx + gy * gy + 1.0).sqrt();
-            n[y * w + x] = [-gx / l, -gy / l, 1.0 / l];
+            *o = [-gx / l, -gy / l, 1.0 / l];
         }
-    }
+    });
     n
 }
 

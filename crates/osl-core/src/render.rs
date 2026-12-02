@@ -465,7 +465,40 @@ pub fn canvas_size(s: &Sprite, scale: f32) -> (u32, u32) {
 
 /// Render a whole sprite at `scale` (1.0 = native pixel size).
 pub fn render_sprite(s: &Sprite, scale: f32) -> sk::Pixmap {
+    let (w, h) = canvas_size(s, scale);
+    let layers = drawn_layers(s);
+    // independent layers render in parallel while they fit in memory, else one at a time
+    if layers.len() > 1 && layers.len() * (w * h * 4) as usize <= PARALLEL_BYTES {
+        use rayon::prelude::*;
+        let mut px: HashMap<&str, Arc<sk::Pixmap>> =
+            layers.par_iter().map(|l| (l.id.as_str(), Arc::new(render_layer_lit(l, w, h, scale, s.light.as_ref())))).collect();
+        return render_sprite_with(s, scale, &mut |layer, w, h, scale, light| {
+            px.remove(layer.id.as_str()).unwrap_or_else(|| Arc::new(render_layer_lit(layer, w, h, scale, light)))
+        });
+    }
     render_sprite_with(s, scale, &mut |layer, w, h, scale, light| Arc::new(render_layer_lit(layer, w, h, scale, light)))
+}
+
+/// Pixel memory allowed for rendering layers side by side.
+const PARALLEL_BYTES: usize = 512 << 20;
+
+/// The layers `render_sprite_with` will ask for, in order (same visibility / clip rules).
+fn drawn_layers(s: &Sprite) -> Vec<&Layer> {
+    let mut out = vec![];
+    let mut has_base = false;
+    for layer in &s.layers {
+        if !layer.clip {
+            has_base = false;
+        }
+        if !layer.visible || (layer.clip && !has_base) {
+            continue;
+        }
+        if !layer.clip {
+            has_base = true;
+        }
+        out.push(layer);
+    }
+    out
 }
 
 /// Rendered layers kept between renders, so an edit only re-renders the layers it touched.
@@ -516,6 +549,24 @@ fn layer_key(layer: &Layer, w: u32, h: u32, scale: f32, light: Option<&Light>) -
 pub fn render_sprite_cached(s: &Sprite, scale: f32, cache: &mut LayerCache) -> sk::Pixmap {
     let mut seen: Vec<(String, String)> = vec![];
     let mut misses = 0;
+    // render every changed layer up front, in parallel; the pass below then finds them cached
+    {
+        use rayon::prelude::*;
+        let (w, h) = canvas_size(s, scale);
+        let stale: Vec<(&Layer, u64)> = drawn_layers(s)
+            .into_iter()
+            .map(|l| (l, layer_key(l, w, h, scale, s.light.as_ref())))
+            .filter(|(l, k)| cache.entries.get(&(s.id.clone(), l.id.clone())).is_none_or(|(ck, _)| ck != k))
+            .collect();
+        let fits = cache.bytes() + stale.len() * (w * h * 4) as usize <= cache.budget && stale.len() * (w * h * 4) as usize <= PARALLEL_BYTES;
+        if stale.len() > 1 && fits {
+            let fresh: Vec<_> = stale.par_iter().map(|(l, k)| (l.id.clone(), *k, render_layer_lit(l, w, h, scale, s.light.as_ref()))).collect();
+            misses += fresh.len();
+            for (id, k, pm) in fresh {
+                cache.entries.insert((s.id.clone(), id), (k, Arc::new(pm)));
+            }
+        }
+    }
     let out = render_sprite_with(s, scale, &mut |layer, w, h, scale, light| {
         let id = (s.id.clone(), layer.id.clone());
         let key = layer_key(layer, w, h, scale, light);
