@@ -314,7 +314,7 @@ pub struct GpuCanvas {
     render_state: egui_wgpu::RenderState,
     cache: RasterCache,
     target: Option<Target>,
-    key: Option<(u64, [i32; 6], u32, bool)>,
+    key: Option<(u64, [i32; 6], [u32; 6], bool)>,
     pub stats: Stats,
     /// Last full re-render (scene build + GPU), ms.
     pub frame_ms: f32,
@@ -366,7 +366,9 @@ impl GpuCanvas {
 
     /// Draw `sprite` into `canvas_rect` (points), clipped to `clip`. `rev` changes on every edit.
     /// False on a GPU error (the caller falls back to the CPU canvas).
-    pub fn paint(&mut self, painter: &egui::Painter, sprite: &Sprite, rev: u64, canvas_rect: Rect, clip: Rect, interactive: bool) -> bool {
+    /// `view` maps sprite to screen (zoom, pan, rotation, flip); `clip` is the canvas viewport.
+    pub fn paint(&mut self, painter: &egui::Painter, sprite: &Sprite, rev: u64, view: &crate::view::View, clip: Rect, interactive: bool) -> bool {
+        let canvas_rect = view.bounds();
         if self.error.is_some() {
             return false;
         }
@@ -378,10 +380,16 @@ impl GpuCanvas {
         let px0 = [(vis.min.x * ppp).floor() as i32, (vis.min.y * ppp).floor() as i32];
         let px1 = [(vis.max.x * ppp).ceil() as i32, (vis.max.y * ppp).ceil() as i32];
         let (w, h) = ((px1[0] - px0[0]).max(1) as u32, (px1[1] - px0[1]).max(1) as u32);
-        let scale = canvas_rect.width() / sprite.width.max(1) as f32 * ppp;
+        let scale = view.zoom * ppp;
         // whole device pixels, so rasters drawn 1:1 stay sharp
         let origin = [(canvas_rect.min.x * ppp).round() as i32 - px0[0], (canvas_rect.min.y * ppp).round() as i32 - px0[1]];
-        let view_scale_bits = scale.to_bits();
+        // sprite → target pixels: snapped when upright, the exact rotated/flipped view otherwise
+        let transform = if view.is_upright() {
+            Affine::translate((origin[0] as f64, origin[1] as f64)) * Affine::scale(scale as f64)
+        } else {
+            Affine::translate((-px0[0] as f64, -px0[1] as f64)) * Affine::scale(ppp as f64) * Affine::new(view.affine())
+        };
+        let view_scale_bits = transform.as_coeffs().map(|c| (c as f32).to_bits());
 
         let landed = self.cache.begin();
         self.gpu.fx_cache.begin();
@@ -391,7 +399,7 @@ impl GpuCanvas {
         if landed || refining || self.key != Some(key) || self.target.is_none() {
             let t = Instant::now();
             let view = View {
-                transform: Affine::translate((origin[0] as f64, origin[1] as f64)) * Affine::scale(scale as f64),
+                transform,
                 raster_scale: raster_scale(sprite, scale),
                 sync_scale: if interactive { 1.5 } else { 2.0 },
                 // full-resolution re-renders of what is being dragged would be stale on arrival

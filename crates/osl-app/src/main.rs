@@ -3,6 +3,9 @@ mod gpu_canvas;
 mod gpu_fx;
 mod gpu_scene;
 mod inspector;
+mod navigator;
+mod shortcuts;
+mod view;
 
 use std::path::PathBuf;
 
