@@ -5,14 +5,21 @@
 //! using the same primitives (`render::item_prims`) and the same draw order as `render.rs`, so
 //! the shapes match the CPU renderer.
 //!
+//! Items and layers with effects (materials are effect stacks) run them on the GPU too
+//! (`gpu_fx`): the item / layer is rasterized by Vello into a tile, the effects run as compute
+//! passes, and the result is drawn as an image. Those tiles are cached by content (+ light,
+//! + scale).
+//!
 //! Anything with no GPU equivalent yet is rendered by tiny-skia and composited in as an image:
-//! - per item: item effects, materials, media textures, imported images;
-//! - per layer: layer effects, paint-engine brush items (they paint onto the layer below them);
-//! - per sprite: post effects (done by the caller, see `gpu_canvas`).
+//! - per item: effects without a GPU port, media textures, imported images;
+//! - per layer: such effects, paint-engine brush items (they paint onto the layer below them);
+//! - per sprite: such post effects (done by the caller, see `gpu_canvas`).
 //!
 //! Those rasters are cached by content (+ light, + scale), so editing one layer only re-renders
 //! that layer, and panning/zooming re-uses what is already rendered.
 
+use crate::gpu_canvas::Gpu;
+use crate::gpu_fx::{self, FxImage};
 use osl_core::model::*;
 use osl_core::render;
 use std::collections::hash_map::DefaultHasher;
@@ -112,6 +119,16 @@ pub struct Stats {
     pub inexact: usize,
     /// Background re-renders still running (to the wanted scale).
     pub pending: usize,
+    /// Items / layers whose effects run on the GPU.
+    pub fx_items: usize,
+    pub fx_layers: usize,
+    /// Post effects run on the GPU.
+    pub fx_post: bool,
+    /// Effect tiles (re)computed during the build, and their CPU-side cost (encode + Vello).
+    pub fx_renders: usize,
+    pub fx_ms: f32,
+    /// Effect tiles still to be remade at the wanted scale (on the next builds).
+    pub fx_pending: usize,
 }
 
 /// Content-addressed cache of CPU fallback rasters.
@@ -123,11 +140,18 @@ pub struct RasterCache {
     /// at the wanted scale (tests, benchmarks).
     pub background: bool,
     pub stats: Stats,
+    /// GPU effect tiles remade at the wanted scale during this build, and the pixels left for
+    /// more (the first one always goes ahead).
+    pub fx_upgrades: usize,
+    pub fx_budget: f32,
 }
+
+/// Effect-tile pixels to remake at full resolution per build (see `fx_tile`).
+const FX_BUDGET: f32 = 1.5e6;
 
 impl Default for RasterCache {
     fn default() -> Self {
-        RasterCache { entries: HashMap::new(), pending: HashMap::new(), frame: 0, background: true, stats: Stats::default() }
+        RasterCache { entries: HashMap::new(), pending: HashMap::new(), frame: 0, background: true, stats: Stats::default(), fx_upgrades: 0, fx_budget: FX_BUDGET }
     }
 }
 
@@ -146,6 +170,8 @@ impl RasterCache {
     pub fn begin(&mut self) -> bool {
         self.frame += 1;
         self.stats = Stats::default();
+        self.fx_upgrades = 0;
+        self.fx_budget = FX_BUDGET;
         let mut landed = false;
         let done: Vec<(u64, u32)> = self.pending.iter().filter_map(|(k, rx)| match rx.try_recv() {
             Ok(pm) => {
@@ -305,10 +331,27 @@ pub fn item_is_vector(item: &Item) -> bool {
         && item.style.texture.is_empty()
 }
 
+/// Can this item's effect stack (its material's, then its own) run on the GPU?
+pub fn item_gpu_fx(item: &Item) -> bool {
+    !matches!(item.shape, Shape::Brush { .. } | Shape::Image { .. })
+        && item.style.texture.is_empty()
+        && (item.material.is_some() || !item.effects.is_empty())
+        && render::item_effect_stack(item).iter().all(gpu_fx::supported)
+}
+
+fn has_brush(layer: &Layer) -> bool {
+    // brush items paint onto (smudge, wet-mix with) what is already on the layer
+    layer.items.iter().any(|i| i.visible && matches!(i.shape, Shape::Brush { .. }))
+}
+
+/// Do the layer's effects run on the GPU (over its composited items)?
+pub fn layer_gpu_fx(layer: &Layer) -> bool {
+    !layer.effects.is_empty() && layer.effects.iter().all(gpu_fx::supported) && !has_brush(layer)
+}
+
 /// Must the whole layer be rendered by tiny-skia?
 pub fn layer_needs_raster(layer: &Layer) -> bool {
-    // brush items paint onto (smudge, wet-mix with) what is already on the layer
-    !layer.effects.is_empty() || layer.items.iter().any(|i| i.visible && matches!(i.shape, Shape::Brush { .. }))
+    has_brush(layer) || (!layer.effects.is_empty() && !layer_gpu_fx(layer))
 }
 
 #[cfg(test)]
@@ -316,11 +359,11 @@ pub fn layer_needs_raster(layer: &Layer) -> bool {
 pub fn cpu_features(s: &Sprite) -> Vec<String> {
     let mut out = std::collections::BTreeSet::new();
     let name = |e: &Effect| serde_json::to_value(e).ok().and_then(|v| v.get("type").and_then(|t| t.as_str()).map(String::from)).unwrap_or_default();
-    for e in &s.post {
+    for e in s.post.iter().filter(|e| !gpu_fx::supported(e)) {
         out.insert(format!("post:{}", name(e)));
     }
     for l in &s.layers {
-        for e in &l.effects {
+        for e in l.effects.iter().filter(|e| !gpu_fx::supported(e)) {
             out.insert(format!("layer:{}", name(e)));
         }
         for i in &l.items {
@@ -333,11 +376,8 @@ pub fn cpu_features(s: &Sprite) -> Vec<String> {
                 }
                 _ => {}
             }
-            for e in &i.effects {
+            for e in render::item_effect_stack(i).iter().filter(|e| !gpu_fx::supported(e)) {
                 out.insert(format!("item:{}", name(e)));
-            }
-            if let Some(m) = &i.material {
-                out.insert(format!("material:{}", m.name));
             }
             if !i.style.texture.is_empty() {
                 out.insert(format!("texture:{}", i.style.texture));
@@ -515,8 +555,167 @@ fn solo_layer(item: &Item) -> Layer {
     Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items: vec![item.clone()], effects: vec![] }
 }
 
-/// A layer's own pixels (before its opacity / blend): vector items, or CPU rasters.
-fn layer_content(scene: &mut Scene, layer: &Layer, sprite: &Sprite, view: &View, cache: &mut RasterCache) {
+/// Sprite-space bounds an item can paint into, with its effects.
+fn item_reach_bounds(item: &Item) -> Option<[f32; 4]> {
+    let b = render::item_bounds(item)?;
+    let pad = gpu_fx::stack_reach(&render::item_effect_stack(item), b);
+    Some([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad])
+}
+
+fn union(a: Option<[f32; 4]>, b: [f32; 4]) -> [f32; 4] {
+    match a {
+        None => b,
+        Some(a) => [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])],
+    }
+}
+
+/// Draws tile content into a tile-local scene.
+pub type DrawTile<'a> = Box<dyn FnOnce(&mut Scene, &View, &mut Gpu, &mut RasterCache) + 'a>;
+
+/// What an effect tile runs over.
+pub enum TileContent<'a> {
+    /// Plain vector items, rasterized by tiny-skia like the CPU renderer does before its
+    /// effects. Effects threshold coverage at 0.5 (distance fields, bevels), so the input must
+    /// match tiny-skia's anti-aliasing exactly, which Vello's analytic coverage doesn't.
+    Cpu(Layer),
+    /// Anything else (nested effect tiles, CPU rasters…), drawn into a tile-local Vello scene.
+    Scene(DrawTile<'a>),
+}
+
+/// A layer that tiny-skia can rasterize cheaply as an effect input: plain items only.
+fn plain_layer(items: Vec<Item>) -> Layer {
+    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items, effects: vec![] }
+}
+
+/// `layer` moved so that canvas pixel (tile.x, tile.y) lands on (0, 0) at `scale`.
+fn shifted_layer(layer: &Layer, tile: &gpu_fx::Tile) -> Layer {
+    let (dx, dy) = (tile.x as f32 / tile.scale, tile.y as f32 / tile.scale);
+    let mut l = layer.clone();
+    for i in &mut l.items {
+        i.transform.x -= dx;
+        i.transform.y -= dy;
+    }
+    l
+}
+
+/// An effect tile: `content` rasterized at `scale` around `bounds` (+ `pad`), then `fxs` on
+/// the GPU. Cached under `key`.
+#[allow(clippy::too_many_arguments)]
+pub fn fx_tile(
+    gpu: &mut Gpu,
+    cache: &mut RasterCache,
+    key: u64,
+    view: &View,
+    sprite: &Sprite,
+    bounds: [f32; 4],
+    pad: f32,
+    fxs: &[Effect],
+    content: TileContent,
+) -> Option<Arc<FxImage>> {
+    let want = view.raster_scale;
+    if let Some(r) = gpu.fx_cache.get(key, want) {
+        return r;
+    }
+    // In the editor (background mode) tiles are progressive, like the CPU rasters: a new tile is
+    // first made at the sync scale (≤ 2×) so it shows right away, then remade at the wanted
+    // scale on later builds, a few per build (`fx_budget`) so no single frame stalls. While
+    // dragging, whatever exists is reused and only new content is made (at the sync scale).
+    let progressive = cache.background;
+    let interactive = progressive && !view.upgrade;
+    let best = if progressive { gpu.fx_cache.best(key) } else { None };
+    let mut scale = want;
+    if let Some(r) = &best {
+        if interactive || (cache.fx_upgrades > 0 && cache.fx_budget <= 0.0) {
+            cache.stats.inexact += 1;
+            if !interactive {
+                cache.stats.fx_pending += 1;
+            }
+            return r.clone();
+        }
+    } else if progressive {
+        scale = want.min(view.sync_scale);
+    }
+    let t0 = std::time::Instant::now();
+    let Some(tile) = gpu_fx::tile_for(bounds, pad, sprite.width, sprite.height, scale) else {
+        gpu.fx_cache.put(&mut gpu.renderer, key, want, None, true);
+        return None;
+    };
+    let inexact = cache.stats.inexact;
+    let before = cache.stats.fx_ms;
+    let premultiplied = matches!(content, TileContent::Cpu(_));
+    let input = match content {
+        TileContent::Cpu(layer) => {
+            let pm = render::render_layer(&shifted_layer(&layer, &tile), tile.w, tile.h, tile.scale);
+            let input = gpu.fx.input(&gpu.device, tile.w, tile.h);
+            gpu.queue.write_texture(
+                vello::wgpu::TexelCopyTextureInfo { texture: &input, mip_level: 0, origin: vello::wgpu::Origin3d::ZERO, aspect: vello::wgpu::TextureAspect::All },
+                pm.data(),
+                vello::wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(tile.w * 4), rows_per_image: None },
+                vello::wgpu::Extent3d { width: tile.w, height: tile.h, depth_or_array_layers: 1 },
+            );
+            input
+        }
+        TileContent::Scene(draw) => {
+            let mut sub = Scene::new();
+            let v = View {
+                transform: Affine::scale(tile.scale as f64).then_translate((-tile.x as f64, -tile.y as f64).into()),
+                raster_scale: tile.scale,
+                sync_scale: view.sync_scale.min(tile.scale),
+                upgrade: view.upgrade,
+            };
+            draw(&mut sub, &v, gpu, cache);
+            if let (Some(r), true) = (&best, cache.stats.inexact > inexact) {
+                // what this tile is made of is still refining: keep the old one until it's done
+                cache.stats.fx_pending += 1;
+                return r.clone();
+            }
+            let input = gpu.fx.input(&gpu.device, tile.w, tile.h);
+            let params = vello::RenderParams { base_color: peniko::Color::TRANSPARENT, width: tile.w, height: tile.h, antialiasing_method: vello::AaConfig::Area };
+            if let Err(e) = gpu.renderer.render_to_texture(&gpu.device, &gpu.queue, &sub, &input.create_view(&Default::default()), &params) {
+                gpu.error = Some(e.to_string());
+                return None;
+            }
+            input
+        }
+    };
+    // exact: everything in it was at its own scale
+    let exact = cache.stats.inexact == inexact;
+    if scale != want {
+        cache.stats.inexact += 1;
+        if !interactive {
+            cache.stats.fx_pending += 1;
+        }
+    } else if progressive {
+        cache.fx_upgrades += 1;
+        cache.fx_budget -= (tile.w * tile.h) as f32;
+    }
+    let out = gpu.fx.run(&gpu.device, &gpu.queue, &input, &tile, premultiplied, fxs, sprite.light.as_ref());
+    let img = Arc::new(FxImage::new(&mut gpu.renderer, out, tile));
+    gpu.fx_cache.put(&mut gpu.renderer, key, scale, Some(img.clone()), exact);
+    cache.stats.fx_renders += 1;
+    // nested tiles already counted themselves
+    cache.stats.fx_ms = before + t0.elapsed().as_secs_f32() * 1000.0;
+    Some(img)
+}
+
+pub fn draw_fx(scene: &mut Scene, img: &FxImage, view: Affine, blend_mode: BlendMode, alpha: f32) {
+    let t = img.tile;
+    let r = Raster { image: img.image.clone(), x: t.x, y: t.y, scale: t.scale };
+    draw_raster(scene, &r, view, blend_mode, alpha);
+}
+
+/// A material item paints with the material's base color (like `render_layer_lit`).
+fn material_filled(item: &Item) -> Item {
+    let mut it = item.clone();
+    if let Some(m) = &it.material {
+        it.style.fill = Some(Paint::Solid(osl_core::materials::base_color(m)));
+    }
+    it
+}
+
+/// A layer's own pixels (before its opacity / blend): vector items, GPU effect tiles, or CPU
+/// rasters.
+fn layer_content(scene: &mut Scene, layer: &Layer, sprite: &Sprite, view: &View, cache: &mut RasterCache, gpu: &mut Gpu) {
     let light = sprite.light.clone();
     let (w, h) = (sprite.width, sprite.height);
     if layer_needs_raster(layer) {
@@ -529,6 +728,26 @@ fn layer_content(scene: &mut Scene, layer: &Layer, sprite: &Sprite, view: &View,
         };
         if let Some(r) = cache.get(key, view.raster_scale, view.sync_scale, view.upgrade, make) {
             draw_raster(scene, &r, view.transform, BlendMode::default(), 1.0);
+        }
+        return;
+    }
+    if layer_gpu_fx(layer) {
+        cache.stats.fx_layers += 1;
+        let mut bare = layer.clone();
+        bare.effects.clear();
+        let Some(bounds) = layer.items.iter().filter(|i| i.visible).filter_map(item_reach_bounds).fold(None, |acc, b| Some(union(acc, b))) else { return };
+        let pad = gpu_fx::stack_reach(&layer.effects, bounds);
+        let key = content_key("fx-layer", &(layer, w, h), light.as_ref());
+        // plain items (and images) → tiny-skia, exactly like the CPU; nested effects → Vello
+        let plain = bare.items.iter().filter(|i| i.visible).all(|i| item_is_vector(i) || matches!(i.shape, Shape::Image { .. }));
+        let content = if plain {
+            TileContent::Cpu(plain_layer(bare.items.iter().filter(|i| i.visible).cloned().collect()))
+        } else {
+            TileContent::Scene(Box::new(|sc: &mut Scene, v: &View, gpu: &mut Gpu, cache: &mut RasterCache| layer_content(sc, &bare, sprite, v, cache, gpu)))
+        };
+        let img = fx_tile(gpu, cache, key, view, sprite, bounds, pad, &layer.effects, content);
+        if let Some(img) = img {
+            draw_fx(scene, &img, view.transform, BlendMode::default(), 1.0);
         }
         return;
     }
@@ -546,6 +765,23 @@ fn layer_content(scene: &mut Scene, layer: &Layer, sprite: &Sprite, view: &View,
             draw_item(scene, item, view.transform);
             if group {
                 scene.pop_layer();
+            }
+        } else if item_gpu_fx(item) {
+            cache.stats.fx_items += 1;
+            // rendered at full opacity, unerased; opacity and erase are applied here like on the CPU
+            let mut it = material_filled(item);
+            it.style.opacity = 1.0;
+            it.style.erase = false;
+            let Some(bounds) = render::item_bounds(&it) else { continue };
+            let stack = render::item_effect_stack(&it);
+            let pad = gpu_fx::stack_reach(&stack, bounds);
+            let key = content_key("fx-item", &(&it, w, h), light.as_ref());
+            let mut plain = it.clone();
+            plain.material = None;
+            plain.effects.clear();
+            let img = fx_tile(gpu, cache, key, view, sprite, bounds, pad, &stack, TileContent::Cpu(plain_layer(vec![plain])));
+            if let Some(img) = img {
+                draw_fx(scene, &img, view.transform, BlendMode::new(Mix::Normal, compose), alpha);
             }
         } else {
             cache.stats.raster_items += 1;
@@ -572,7 +808,7 @@ pub fn canvas_size(w: u32, h: u32, scale: f32) -> (u32, u32) {
 }
 
 /// Encode the sprite's background + layers (not its post effects) into `scene`.
-pub fn build_layers(scene: &mut Scene, sprite: &Sprite, view: &View, cache: &mut RasterCache) {
+pub fn build_layers(scene: &mut Scene, sprite: &Sprite, view: &View, cache: &mut RasterCache, gpu: &mut Gpu) {
     let area = Rect::new(0.0, 0.0, sprite.width as f64, sprite.height as f64);
     if let Some(bg) = sprite.background {
         scene.fill(Fill::NonZero, view.transform, color(bg), None, &area);
@@ -587,11 +823,11 @@ pub fn build_layers(scene: &mut Scene, sprite: &Sprite, view: &View, cache: &mut
             continue;
         }
         scene.push_layer(Fill::NonZero, blend(layer.blend), layer.opacity.clamp(0.0, 1.0), view.transform, &area);
-        layer_content(scene, layer, sprite, view, cache);
+        layer_content(scene, layer, sprite, view, cache, gpu);
         if layer.clip {
             // keep only where the base layer has pixels
             scene.push_layer(Fill::NonZero, BlendMode::new(Mix::Normal, Compose::DestIn), 1.0, view.transform, &area);
-            layer_content(scene, base.unwrap(), sprite, view, cache);
+            layer_content(scene, base.unwrap(), sprite, view, cache, gpu);
             scene.pop_layer();
         } else {
             base = Some(layer);
