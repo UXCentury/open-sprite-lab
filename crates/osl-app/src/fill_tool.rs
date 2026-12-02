@@ -1,7 +1,7 @@
 //! Fill (paint bucket) and Gradient tools: their settings, toolbar row and canvas interaction.
 //! A child module of `app` so it can reach the editor's state; `app.rs` only routes to it.
 
-use super::{sprite_to_screen, EditorApp, ACCENT};
+use super::{EditorApp, ACCENT};
 use eframe::egui::{self, Color32, Pos2, Stroke, Ui};
 use osl_core::fill::{even_stops, FillParams, GradientKind, Refer};
 use osl_core::ops::NodeRef;
@@ -85,9 +85,8 @@ pub(super) fn gradient_toolbar(app: &mut EditorApp, ui: &mut Ui) {
 }
 
 /// Canvas interaction for both tools.
-pub(super) fn canvas(app: &mut EditorApp, resp: &egui::Response, painter: &egui::Painter, origin: Pos2, pointer: Option<Pos2>, space: bool) {
-    let zoom = app.zoom;
-    let to_sprite = |p: Pos2| [(p.x - origin.x) / zoom, (p.y - origin.y) / zoom];
+pub(super) fn canvas(app: &mut EditorApp, resp: &egui::Response, painter: &egui::Painter, view: &crate::view::View, pointer: Option<Pos2>, space: bool) {
+    let to_sprite = |p: Pos2| view.to_sprite(p);
     match app.tool {
         super::Tool::Fill if resp.clicked() && !space => {
             if let Some(p) = pointer {
@@ -99,7 +98,7 @@ pub(super) fn canvas(app: &mut EditorApp, resp: &egui::Response, painter: &egui:
                 app.fill_tool.drag = pointer.map(to_sprite);
             }
             if let (Some(a), Some(p)) = (app.fill_tool.drag, pointer) {
-                let (sa, sb) = (sprite_to_screen(origin, zoom, a), p);
+                let (sa, sb) = (view.to_screen(a), p);
                 let st = Stroke::new(1.5, ACCENT);
                 painter.line_segment([sa, sb], st);
                 painter.circle_stroke(sa, 4.0, st);

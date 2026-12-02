@@ -91,17 +91,18 @@ fn sub(a: P, b: P) -> P {
     [a[0] - b[0], a[1] - b[1]]
 }
 
+/// The canvas view (rotation / flip aware), with short names for the two mappings.
 struct View {
-    origin: Pos2,
+    v: crate::view::View,
     zoom: f32,
 }
 
 impl View {
     fn s(&self, p: P) -> Pos2 {
-        Pos2::new(self.origin.x + p[0] * self.zoom, self.origin.y + p[1] * self.zoom)
+        self.v.to_screen(p)
     }
     fn p(&self, s: Pos2) -> P {
-        [(s.x - self.origin.x) / self.zoom, (s.y - self.origin.y) / self.zoom]
+        self.v.to_sprite(s)
     }
 }
 
@@ -243,7 +244,8 @@ impl EditorApp {
     /// Canvas input for rulers. Rulers tool: create rulers and edit them. Select tool: only
     /// grabs ruler / symmetry handles. Returns true when the pointer is busy with a ruler (the
     /// tool's own handling must be skipped).
-    pub(super) fn rulers_input(&mut self, ui: &Ui, resp: &Response, origin: Pos2, zoom: f32) -> bool {
+    pub(super) fn rulers_input(&mut self, ui: &Ui, resp: &Response, view: &crate::view::View) -> bool {
+        let zoom = view.zoom;
         let creating = self.tool == Tool::Ruler;
         let Some((w, h)) = self.current_sprite().map(|s| (s.width as f32, s.height as f32)) else { return false };
         let mut g = self.guides();
@@ -251,7 +253,7 @@ impl EditorApp {
             self.rulers.grab = None;
             return false;
         }
-        let v = View { origin, zoom };
+        let v = View { v: *view, zoom };
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
         let st = &mut self.rulers;
         let mut busy = st.grab.is_some();
@@ -361,11 +363,12 @@ impl EditorApp {
 
     /// Draw rulers, the symmetry axes, the ruler being created and the guide the current stroke
     /// snaps to.
-    pub(super) fn rulers_overlay(&self, painter: &egui::Painter, resp: &Response, origin: Pos2, zoom: f32, canvas: Rect) {
+    pub(super) fn rulers_overlay(&self, painter: &egui::Painter, resp: &Response, view: &crate::view::View, canvas: Rect) {
+        let zoom = view.zoom;
         let Some(sprite) = self.current_sprite() else { return };
         let (w, h) = (sprite.width as f32, sprite.height as f32);
         let g = &sprite.guides;
-        let v = View { origin, zoom };
+        let v = View { v: *view, zoom };
         let st = &self.rulers;
         let editing = matches!(self.tool, Tool::Ruler | Tool::Select);
         let hover = resp.hover_pos();

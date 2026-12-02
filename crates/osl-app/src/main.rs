@@ -4,6 +4,9 @@ mod gpu_fx;
 mod gpu_scene;
 mod colour;
 mod inspector;
+mod navigator;
+mod shortcuts;
+mod view;
 
 use std::path::PathBuf;
 

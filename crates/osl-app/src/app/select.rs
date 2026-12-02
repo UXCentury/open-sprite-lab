@@ -110,7 +110,7 @@ impl EditorApp {
     }
 
     /// Canvas interaction for the four selection tools.
-    pub(super) fn selection_tool(&mut self, ui: &Ui, resp: &egui::Response, painter: &egui::Painter, origin: Pos2, to_sprite: &dyn Fn(Pos2) -> [f32; 2]) {
+    pub(super) fn selection_tool(&mut self, ui: &Ui, resp: &egui::Response, painter: &egui::Painter, view: &crate::view::View, to_sprite: &dyn Fn(Pos2) -> [f32; 2]) {
         let zoom = self.zoom;
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
         let op = self.sel_op(ui);
@@ -125,13 +125,13 @@ impl EditorApp {
                 }
                 if let (Some(a), Some(p)) = (self.sel.drag_start, pointer) {
                     let b = to_sprite(p);
-                    let (sa, sb) = (sprite_to_screen(origin, zoom, a), sprite_to_screen(origin, zoom, b));
                     if self.tool == Tool::SelRect {
-                        let r = Rect::from_two_pos(sa, sb);
-                        painter.rect_stroke(r, 0.0, shadow, egui::StrokeKind::Middle);
-                        painter.rect_stroke(r, 0.0, preview, egui::StrokeKind::Middle);
+                        // a sprite-space box: a rotated quad on screen when the view is turned
+                        let q = view.quad([a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]);
+                        crate::view::outline(painter, &q, shadow);
+                        crate::view::outline(painter, &q, preview);
                     } else {
-                        let pts: Vec<Pos2> = osl_core::selection::ellipse_polygon(a, b).iter().map(|q| sprite_to_screen(origin, zoom, *q)).collect();
+                        let pts: Vec<Pos2> = osl_core::selection::ellipse_polygon(a, b).iter().map(|q| view.to_screen(*q)).collect();
                         painter.add(egui::Shape::closed_line(pts.clone(), shadow));
                         painter.add(egui::Shape::closed_line(pts, preview));
                     }
@@ -165,7 +165,7 @@ impl EditorApp {
                     }
                 }
                 if self.sel.lasso.len() >= 2 {
-                    let pts: Vec<Pos2> = self.sel.lasso.iter().map(|q| sprite_to_screen(origin, zoom, *q)).collect();
+                    let pts: Vec<Pos2> = self.sel.lasso.iter().map(|q| view.to_screen(*q)).collect();
                     painter.add(egui::Shape::line(pts.clone(), shadow));
                     painter.add(egui::Shape::line(pts, preview));
                 }
@@ -209,14 +209,14 @@ impl EditorApp {
     }
 
     /// Marching ants around the selection.
-    pub(super) fn draw_selection(&self, ui: &Ui, painter: &egui::Painter, origin: Pos2) {
+    pub(super) fn draw_selection(&self, ui: &Ui, painter: &egui::Painter, view: &crate::view::View) {
         if !self.has_selection() {
             return;
         }
         let phase = (ui.input(|i| i.time) * 14.0) as f32;
         let dash = 5.0;
         for c in &self.sel.contours {
-            let pts: Vec<Pos2> = c.iter().chain(c.first()).map(|q| sprite_to_screen(origin, self.zoom, *q)).collect();
+            let pts: Vec<Pos2> = c.iter().chain(c.first()).map(|q| view.to_screen(*q)).collect();
             painter.add(egui::Shape::line(pts.clone(), Stroke::new(1.0, Color32::BLACK)));
             // white dashes walking along the outline
             let mut along = phase % (dash * 2.0);
@@ -262,13 +262,17 @@ impl EditorApp {
     /// The Select menu.
     pub(super) fn select_menu(&mut self, ui: &mut Ui) {
         let has = self.has_selection();
-        if ui.button("Select all   Ctrl+A").clicked() {
+        use crate::shortcuts::Action;
+        let ctx = ui.ctx().clone();
+        let key = |a: Action| self.keymap.text(&ctx, a);
+        let (k_all, k_none, k_inv) = (key(Action::SelectAll), key(Action::Deselect), key(Action::InvertSelection));
+        if ui.add(egui::Button::new("Select all").shortcut_text(k_all)).clicked() {
             self.select_all();
         }
-        if ui.add_enabled(has, egui::Button::new("Deselect   Ctrl+Shift+A")).clicked() {
+        if ui.add_enabled(has, egui::Button::new("Deselect").shortcut_text(k_none)).clicked() {
             self.deselect();
         }
-        if ui.button("Invert   Ctrl+Shift+I").clicked() {
+        if ui.add(egui::Button::new("Invert").shortcut_text(k_inv)).clicked() {
             self.invert_selection();
         }
         ui.horizontal(|ui| {
@@ -286,7 +290,7 @@ impl EditorApp {
         if ui.add_enabled(has, icon_text_button(Lucide::PaintBucket, "Fill selection")).on_hover_text("New item on the layer, filled with the brush colour").clicked() {
             self.fill_selection();
         }
-        if ui.add_enabled(has, icon_text_button(Lucide::EyeOff, "Hide on layer mask   Del")).clicked() {
+        if ui.add_enabled(has, icon_text_button(Lucide::EyeOff, "Hide on layer mask").shortcut_text("Del")).clicked() {
             self.mask_selection(true);
         }
         if ui.add_enabled(has, icon_text_button(Lucide::Eye, "Mask layer to selection")).on_hover_text("Layer mask that shows only the selection").clicked() {

@@ -6,7 +6,7 @@ mod rulers;
 #[path = "fill_tool.rs"]
 mod fill_tool;
 mod timeline;
-use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
 use osl_core::ops::{History, NodeRef};
@@ -74,7 +74,7 @@ enum DragMode {
 }
 
 impl Tool {
-    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 30] = [
+    pub(crate) const ALL: [(Tool, Lucide, &'static str, Option<Key>); 30] = [
         (Tool::Select, Lucide::MousePointer2, "Select / move (V)", Some(Key::V)),
         (Tool::SelRect, Lucide::SquareDashed, "Rectangle selection (M) · Shift add · Alt subtract", Some(Key::M)),
         (Tool::SelEllipse, Lucide::CircleDashed, "Ellipse selection · Shift add · Alt subtract", None),
@@ -85,9 +85,9 @@ impl Tool {
         (Tool::Fill, Lucide::PaintBucket, "Fill: paint bucket with gap closing (G)", Some(Key::G)),
         (Tool::Gradient, Lucide::Blend, "Gradient: drag for a linear / radial gradient", None),
         (Tool::Eyedropper, Lucide::Pipette, "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
-        (Tool::Ruler, Lucide::Ruler, "Rulers & symmetry: line, curve, concentric and perspective rulers strokes snap to (U)", Some(Key::U)),
+        (Tool::Ruler, Lucide::Ruler, "Rulers & symmetry: line, curve, concentric and perspective rulers strokes snap to", None),
         (Tool::Pen, Lucide::PenTool, "Pen: click points, Enter = closed shape, Shift+Enter = open line (P)", Some(Key::P)),
-        (Tool::Rect, Lucide::Square, "Rectangle (R)", Some(Key::R)),
+        (Tool::Rect, Lucide::Square, "Rectangle (U)", Some(Key::U)),
         (Tool::Ellipse, Lucide::Circle, "Ellipse (E)", Some(Key::E)),
         (Tool::Polygon, Lucide::Star, "Star / polygon", None),
         (Tool::Bone, Lucide::Bone, "Bone", None),
@@ -108,6 +108,8 @@ impl Tool {
     ];
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct BrushSettings {
     color: String,
     width: f32,
@@ -129,6 +131,28 @@ pub struct BrushSettings {
     engine: String,
     /// Full settings of the raster brush (loaded from the preset named by `engine`).
     spec: osl_core::paint::BrushSpec,
+}
+
+impl Default for BrushSettings {
+    fn default() -> Self {
+        BrushSettings {
+            color: "#1b1b22".into(),
+            width: 8.0,
+            taper_start: 0.25,
+            taper_end: 0.4,
+            wobble: 0.0,
+            outline: false,
+            outline_color: "#1b1b22".into(),
+            outline_width: 2.0,
+            stabilizer: 0.35,
+            pressure_gamma: 1.0,
+            speed: -0.6,
+            texture: String::new(),
+            opacity: 1.0,
+            engine: "oil".into(),
+            spec: osl_core::paint::BrushSpec::preset("oil"),
+        }
+    }
 }
 
 pub struct EditorApp {
@@ -195,7 +219,48 @@ pub struct EditorApp {
     /// Colour panel: main (brush) / sub (fill) colours, swatches, recent colours.
     colour: crate::colour::ColourState,
     fill_tool: fill_tool::FillTool,
+    // canvas comfort: view rotation/flip, keymap, recent files, navigator
+    /// View rotation in degrees (the art is not rotated).
+    view_rot: f32,
+    view_flip: bool,
+    /// The canvas viewport on screen, last frame.
+    viewport: Rect,
+    /// R-drag rotation in progress: (rotation at start, pointer angle at start).
+    rot_drag: Option<(f32, f32)>,
+    keymap: crate::shortcuts::Keymap,
+    recent: Vec<PathBuf>,
+    nav_thumb: Option<(u64, egui::TextureHandle)>,
+    nav_job: Option<(std::sync::mpsc::Receiver<tiny_skia::Pixmap>, u64)>,
 }
+
+/// Editor settings kept between launches (eframe storage, ron). Read back as this; written
+/// through [`SavedSettingsRef`], which has the same shape.
+#[derive(serde::Deserialize)]
+#[serde(default)]
+struct SavedSettings {
+    brush: BrushSettings,
+    zoom: f32,
+    recent: Vec<PathBuf>,
+    shortcuts: crate::shortcuts::Saved,
+}
+
+impl Default for SavedSettings {
+    fn default() -> Self {
+        SavedSettings { brush: BrushSettings::default(), zoom: 1.5, recent: vec![], shortcuts: Default::default() }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct SavedSettingsRef<'a> {
+    brush: &'a BrushSettings,
+    zoom: f32,
+    recent: &'a [PathBuf],
+    shortcuts: crate::shortcuts::Saved,
+}
+
+const SETTINGS_KEY: &str = "osl_settings";
+const DOCK_KEY: &str = "osl_dock";
+const MAX_RECENT: usize = 10;
 
 /// A top menu-bar entry. egui's own menu button opens a menu when the pointer slides onto it
 /// from an open neighbour and then toggles it shut on the click that follows, so moving to
@@ -309,7 +374,7 @@ fn to_texture(ui: &Ui, name: &str, pm: &tiny_skia::Pixmap) -> egui::TextureHandl
 }
 
 /// Dockable panels: drag a tab to rearrange, split or float it; View › Panels reopens closed ones.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Panel {
     Canvas,
     Sprites,
@@ -319,10 +384,11 @@ pub enum Panel {
     Rulers,
     Colour,
     Timeline,
+    Navigator,
 }
 
 impl Panel {
-    const TOOLS: [Panel; 7] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush, Panel::Rulers, Panel::Colour, Panel::Timeline];
+    const TOOLS: [Panel; 8] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush, Panel::Rulers, Panel::Colour, Panel::Timeline, Panel::Navigator];
 
     fn title(self) -> &'static str {
         match self {
@@ -334,18 +400,20 @@ impl Panel {
             Panel::Rulers => "Rulers",
             Panel::Colour => "Colour",
             Panel::Timeline => "Timeline",
+            Panel::Navigator => "Navigator",
         }
     }
 }
 
-/// Sprites and Layers stacked on the left, canvas in the middle, inspector on the right.
+/// Sprites and Layers stacked on the left, canvas in the middle, navigator over the inspector on the right.
 fn default_dock() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Canvas]);
     let tree = dock.main_surface_mut();
     let [center, left] = tree.split_left(NodeIndex::root(), 0.17, vec![Panel::Sprites]);
     tree.split_below(left, 0.3, vec![Panel::Layers]);
     let [center, right] = tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush, Panel::Rulers]);
-    tree.split_below(right, 0.5, vec![Panel::Colour]);
+    let [right, _] = tree.split_above(right, 0.3, vec![Panel::Navigator]);
+    tree.split_below(right, 0.55, vec![Panel::Colour]);
     tree.split_below(center, 0.78, vec![Panel::Timeline]);
     dock
 }
@@ -373,6 +441,7 @@ impl TabViewer for PanelViewer<'_> {
             Panel::Rulers => self.0.rulers_panel(ui),
             Panel::Colour => self.0.colour.panel(ui, &mut self.0.brush.color, &mut self.0.fill_color),
             Panel::Timeline => self.0.timeline_panel(ui),
+            Panel::Navigator => self.0.navigator_panel(ui),
         }
     }
 
@@ -516,17 +585,13 @@ fn ico(icon: Lucide, size: f32, color: Option<Color32>) -> egui::Image<'static> 
 }
 
 /// Icon + label button.
-fn icon_text_button(icon: Lucide, text: &str) -> egui::Button<'static> {
+pub(crate) fn icon_text_button(icon: Lucide, text: &str) -> egui::Button<'static> {
     egui::Button::image_and_text(ico(icon, 14.0, None), text.to_string())
 }
 
 /// Small icon-only button (layer rows, effect rows).
-fn small_icon_button(ui: &mut Ui, icon: Lucide, tip: &str) -> egui::Response {
+pub(crate) fn small_icon_button(ui: &mut Ui, icon: Lucide, tip: &str) -> egui::Response {
     ui.add(egui::Button::image(ico(icon, 14.0, None)).min_size(Vec2::new(22.0, 20.0))).on_hover_text(tip)
-}
-
-fn sprite_to_screen(origin: Pos2, zoom: f32, p: [f32; 2]) -> Pos2 {
-    Pos2::new(origin.x + p[0] * zoom, origin.y + p[1] * zoom)
 }
 
 impl EditorApp {
@@ -537,6 +602,8 @@ impl EditorApp {
         cc.egui_ctx.set_visuals(visuals);
         // SVG loader for the Lucide icons
         egui_extras::install_image_loaders(&cc.egui_ctx);
+        // Ctrl +/−/0 zoom the canvas (see shortcuts.rs), not the whole UI
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
 
         let (project, last_mtime) = match &path {
             Some(p) if p.exists() => match osl_core::load(p) {
@@ -559,23 +626,7 @@ impl EditorApp {
             selected: None,
             tool: Tool::Select,
             rulers: Default::default(),
-            brush: BrushSettings {
-                color: "#1b1b22".into(),
-                width: 8.0,
-                taper_start: 0.25,
-                taper_end: 0.4,
-                wobble: 0.0,
-                outline: false,
-                outline_color: "#1b1b22".into(),
-                outline_width: 2.0,
-                stabilizer: 0.35,
-                pressure_gamma: 1.0,
-                speed: -0.6,
-                texture: String::new(),
-                opacity: 1.0,
-                engine: "oil".into(),
-                spec: osl_core::paint::BrushSpec::preset("oil"),
-            },
+            brush: BrushSettings::default(),
             fill_color: "#e9dcbd".into(),
             ink_color: "#1b1b22".into(),
             ink_width: 3.0,
@@ -613,7 +664,19 @@ impl EditorApp {
             gpu_on: std::env::var_os("OSL_GPU_CANVAS").is_some(),
             colour: crate::colour::ColourState::new("#1b1b22", "#e9dcbd"),
             fill_tool: Default::default(),
+            view_rot: 0.0,
+            view_flip: false,
+            viewport: Rect::NOTHING,
+            rot_drag: None,
+            keymap: Default::default(),
+            recent: vec![],
+            nav_thumb: None,
+            nav_job: None,
         };
+        app.load_settings(cc.storage);
+        if let Some(p) = app.path.clone().filter(|p| p.exists()) {
+            app.push_recent(p);
+        }
         if app.project.sprites.is_empty() {
             let id = app.project.add_sprite("sprite", 256, 256);
             let _ = app.project.add_layer(&id, "Layer 1");
@@ -729,26 +792,32 @@ impl EditorApp {
 
     fn open_dialog(&mut self) {
         if let Some(p) = rfd::FileDialog::new().add_filter("OpenSpriteLab", &["osl"]).pick_file() {
-            match osl_core::load(&p) {
-                Ok(pr) => {
-                    self.history.checkpoint(&self.project);
-                    self.project = pr;
-                    self.path = Some(p);
-                    self.last_mtime = None;
-                    self.sprite = None;
-                    self.fix_selection();
-                    self.changed();
-                    self.save_now();
-                }
-                Err(e) => self.status = e,
+            self.open_path(p);
+        }
+    }
+
+    fn open_path(&mut self, p: PathBuf) {
+        match osl_core::load(&p) {
+            Ok(pr) => {
+                self.history.checkpoint(&self.project);
+                self.project = pr;
+                self.path = Some(p.clone());
+                self.last_mtime = None;
+                self.sprite = None;
+                self.fix_selection();
+                self.changed();
+                self.save_now();
+                self.push_recent(p);
             }
+            Err(e) => self.status = e,
         }
     }
 
     fn save_as_dialog(&mut self) {
         if let Some(p) = rfd::FileDialog::new().add_filter("OpenSpriteLab", &["osl"]).set_file_name(format!("{}.osl", self.project.name)).save_file() {
-            self.path = Some(p);
+            self.path = Some(p.clone());
             self.save_now();
+            self.push_recent(p);
             self.status = "saved".into();
         }
     }
@@ -796,6 +865,20 @@ impl EditorApp {
                 if ui.button("Open…").clicked() {
                     self.open_dialog();
                 }
+                ui.add_enabled_ui(!self.recent.is_empty(), |ui| {
+                    ui.menu_button("Open recent", |ui| {
+                        for p in self.recent.clone() {
+                            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            if ui.button(name).on_hover_text(p.display().to_string()).clicked() {
+                                self.open_path(p);
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Clear list").clicked() {
+                            self.recent.clear();
+                        }
+                    });
+                });
                 if ui.button("Save as…").clicked() {
                     self.save_as_dialog();
                 }
@@ -811,18 +894,26 @@ impl EditorApp {
                 }
             });
             bar_menu(ui, "Edit", |ui| {
-                if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo  Ctrl+Z")).clicked() {
+                let ctx = ui.ctx().clone();
+                use crate::shortcuts::Action;
+                let keymap = &self.keymap;
+                let [k_undo, k_redo, k_dup] = [Action::Undo, Action::Redo, Action::Duplicate].map(|a| keymap.text(&ctx, a));
+                if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo").shortcut_text(k_undo)).clicked() {
                     self.undo();
                 }
-                if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo  Ctrl+Shift+Z")).clicked() {
+                if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo").shortcut_text(k_redo)).clicked() {
                     self.redo();
                 }
                 ui.separator();
-                if ui.add_enabled(self.selected.is_some(), egui::Button::new("Duplicate  Ctrl+D")).clicked() {
+                if ui.add_enabled(self.selected.is_some(), egui::Button::new("Duplicate").shortcut_text(k_dup)).clicked() {
                     self.duplicate_selected();
                 }
-                if ui.add_enabled(self.selected.is_some(), egui::Button::new("Delete  Del")).clicked() {
+                if ui.add_enabled(self.selected.is_some(), egui::Button::new("Delete").shortcut_text("Del")).clicked() {
                     self.delete_selected();
+                }
+                ui.separator();
+                if ui.add(icon_text_button(Lucide::Keyboard, "Keyboard shortcuts…")).clicked() {
+                    self.keymap.open = true;
                 }
             });
             bar_menu(ui, "Select", |ui| self.select_menu(ui));
@@ -844,6 +935,8 @@ impl EditorApp {
                 if ui.button("Reset layout").clicked() {
                     self.dock = default_dock();
                 }
+                ui.separator();
+                self.view_menu(ui);
                 ui.separator();
                 self.gpu_menu(ui);
             });
@@ -1834,28 +1927,18 @@ impl EditorApp {
         if resp.dragged_by(egui::PointerButton::Middle) || (resp.dragged() && ui.input(|i| i.key_down(Key::Space))) {
             self.pan += resp.drag_delta();
         }
-        let origin = rect.center() + self.pan - size * self.zoom / 2.0;
-        let canvas_rect = Rect::from_min_size(origin, size * self.zoom);
-        let zoom = self.zoom;
-        let to_sprite = move |p: Pos2| -> [f32; 2] { [(p.x - origin.x) / zoom, (p.y - origin.y) / zoom] };
+        // R + drag turns the view; then the sprite → screen transform for this frame
+        self.viewport = rect;
+        let rotating = self.rotate_view_drag(ui, &resp);
+        let view = crate::view::View::new(rect.center(), self.pan, size, self.zoom, self.view_rot, self.view_flip);
+        let to_sprite = move |p: Pos2| -> [f32; 2] { view.to_sprite(p) };
 
         // checkerboard
         let painter = painter.with_clip_rect(rect);
-        painter.rect_filled(canvas_rect, 0.0, Color32::from_gray(235));
         let cell = (16.0 * self.zoom.max(0.5)).clamp(8.0, 32.0);
-        let vis = canvas_rect.intersect(rect);
-        let (x0, y0) = (((vis.min.x - canvas_rect.min.x) / cell).floor() as i32, ((vis.min.y - canvas_rect.min.y) / cell).floor() as i32);
-        let (x1, y1) = (((vis.max.x - canvas_rect.min.x) / cell).ceil() as i32, ((vis.max.y - canvas_rect.min.y) / cell).ceil() as i32);
-        for gy in y0.max(0)..y1 {
-            for gx in x0.max(0)..x1 {
-                if (gx + gy) % 2 == 1 {
-                    let r = Rect::from_min_size(canvas_rect.min + Vec2::new(gx as f32 * cell, gy as f32 * cell), Vec2::splat(cell)).intersect(canvas_rect);
-                    painter.rect_filled(r, 0.0, Color32::from_gray(212));
-                }
-            }
-        }
+        view.checkerboard(&painter, rect, cell, Color32::from_gray(235), Color32::from_gray(212));
         // light table + onion skin, under the art
-        self.draw_underlays(ui, &painter, &sprite, canvas_rect);
+        self.draw_underlays(ui, &painter, &sprite, &view);
 
         // rendered art (cached by revision + display scale)
         // Rendering a heavy sprite at high zoom takes hundreds of ms, so it runs on a worker
@@ -1874,7 +1957,7 @@ impl EditorApp {
         let gpu_drawn = self.gpu_on
             && match &mut self.gpu {
                 Ok(g) => {
-                    let ok = g.paint(&painter, &sprite, self.rev, canvas_rect, rect, interactive);
+                    let ok = g.paint(&painter, &sprite, self.rev, &view, rect, interactive);
                     if !ok {
                         self.status = format!("GPU canvas off: {}", g.error.clone().unwrap_or_default());
                         self.gpu_on = false;
@@ -1940,16 +2023,15 @@ impl EditorApp {
                 self.render_job = Some((rx, key));
             }
         }
-        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         if gpu_drawn {
             // already painted
         } else if let Some(p) = &self.drag_preview {
-            painter.image(p.base.id(), canvas_rect, uv, Color32::WHITE);
-            painter.image(p.solo.id(), canvas_rect, uv, Color32::WHITE);
+            view.image(&painter, p.base.id());
+            view.image(&painter, p.solo.id());
         } else if let Some(t) = &self.texture {
-            painter.image(t.id(), canvas_rect, uv, Color32::WHITE);
+            view.image(&painter, t.id());
         }
-        painter.rect_stroke(canvas_rect, 0.0, Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+        crate::view::outline(&painter, &view.sprite_quad(), Stroke::new(1.0, Color32::from_gray(90)));
 
         // ---------------- interaction
         // pen tablets / touch screens that report force drive brush pressure directly
@@ -1964,21 +2046,27 @@ impl EditorApp {
         }
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
         let primary_pressed = resp.drag_started_by(egui::PointerButton::Primary) || (resp.clicked() && self.tool != Tool::Pen && self.tool != Tool::Select);
-        let space = ui.input(|i| i.key_down(Key::Space));
-        let ruler_busy = matches!(self.tool, Tool::Select | Tool::Ruler) && !space && self.rulers_input(ui, &resp, origin, zoom);
-        let alt_pick = ui.input(|i| i.modifiers.alt) && !matches!(self.tool, Tool::Select | Tool::Eraser | Tool::Eyedropper | Tool::Ruler | Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand) && self.stroke_pts.is_empty() && self.drag_start.is_none();
-        match self.tool {
+        let space = ui.input(|i| i.key_down(Key::Space)) || rotating;
+        let ruler_busy = matches!(self.tool, Tool::Select | Tool::Ruler) && !space && self.rulers_input(ui, &resp, &view);
+        // Alt held with the brush, pen or a shape tool: pick a colour with the loupe (selection
+        // tools and rulers use Alt as a modifier instead)
+        let alt_pick = mods.alt
+            && !matches!(self.tool, Tool::Select | Tool::Eraser | Tool::Eyedropper | Tool::Ruler | Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand)
+            && self.stroke_pts.is_empty()
+            && self.drag_start.is_none();
+        let tool = self.tool;
+        match tool {
             Tool::Select | Tool::Ruler if ruler_busy => {}
             Tool::Ruler => {}
             Tool::Select => {
                 // transform handles grab first
                 let handle_hit = |p: Pos2| -> Option<DragMode> {
                     let b = self.selected.as_ref().and_then(|s| self.project.item(s).ok()).and_then(render::item_bounds)?;
-                    let r = Rect::from_min_max(sprite_to_screen(origin, zoom, [b[0], b[1]]), sprite_to_screen(origin, zoom, [b[2], b[3]]));
-                    if p.distance(Pos2::new(r.center().x, r.min.y - 22.0)) < 9.0 {
+                    let q = view.quad(b);
+                    if p.distance(view.knob(&q, 22.0).1) < 9.0 {
                         return Some(DragMode::Rotate);
                     }
-                    [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()].iter().any(|c| c.distance(p) < 8.0).then_some(DragMode::Scale)
+                    q.iter().any(|c| c.distance(p) < 8.0).then_some(DragMode::Scale)
                 };
                 let mut grabbed = false;
                 if resp.drag_started_by(egui::PointerButton::Primary) && !space {
@@ -2179,11 +2267,11 @@ impl EditorApp {
                 // live preview of the stroke being drawn
                 if self.stroke_pts.len() >= 2 {
                     let ribbon = geom::stroke_ribbon(&self.stroke_pts, self.brush.width, self.brush.taper_start, self.brush.taper_end, true);
-                    let pts: Vec<Pos2> = ribbon.iter().map(|p| sprite_to_screen(origin, self.zoom, *p)).collect();
+                    let pts: Vec<Pos2> = ribbon.iter().map(|p| view.to_screen(*p)).collect();
                     let c = Color::parse(&self.brush.color).unwrap_or(Color::BLACK).0;
                     let col = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 200);
                     // ribbon may be concave: draw the center line thick instead of a filled polygon
-                    let center: Vec<Pos2> = self.stroke_pts.iter().map(|p| sprite_to_screen(origin, self.zoom, [p[0], p[1]])).collect();
+                    let center: Vec<Pos2> = self.stroke_pts.iter().map(|p| view.to_screen([p[0], p[1]])).collect();
                     for (w, seg) in self.stroke_pts.windows(2).zip(center.windows(2)) {
                         let width = self.brush.width * w[0][2] * self.zoom;
                         painter.line_segment([seg[0], seg[1]], Stroke::new(width.max(1.0), col));
@@ -2195,16 +2283,16 @@ impl EditorApp {
                     painter.circle_stroke(hp, self.brush.width * self.zoom / 2.0, Stroke::new(1.0, Color32::from_white_alpha(160)));
                     // stabilizer rope: from the pen to where the stroke is being drawn
                     if let Some(q) = self.stroke_pts.last().filter(|_| self.stabilizer.is_some()) {
-                        painter.line_segment([sprite_to_screen(origin, self.zoom, [q[0], q[1]]), hp], Stroke::new(1.0, ACCENT.linear_multiply(0.7)));
+                        painter.line_segment([view.to_screen([q[0], q[1]]), hp], Stroke::new(1.0, ACCENT.linear_multiply(0.7)));
                     }
                 }
             }
             Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand => {
                 if !space {
-                    self.selection_tool(ui, &resp, &painter, origin, &to_sprite);
+                    self.selection_tool(ui, &resp, &painter, &view, &to_sprite);
                 }
             }
-            Tool::Fill | Tool::Gradient => fill_tool::canvas(self, &resp, &painter, origin, pointer, space),
+            Tool::Fill | Tool::Gradient => fill_tool::canvas(self, &resp, &painter, &view, pointer, space),
             Tool::Pen => {
                 if resp.clicked() && !space {
                     if let Some(p) = pointer {
@@ -2215,10 +2303,10 @@ impl EditorApp {
                     self.pen_pts.pop();
                     self.finish_pen(true);
                 }
-                let pts: Vec<Pos2> = self.pen_pts.iter().map(|p| sprite_to_screen(origin, self.zoom, *p)).collect();
+                let pts: Vec<Pos2> = self.pen_pts.iter().map(|p| view.to_screen(*p)).collect();
                 if pts.len() >= 2 {
                     let curve = geom::catmull_rom(&self.pen_pts, false, 8);
-                    let cp: Vec<Pos2> = curve.iter().map(|p| sprite_to_screen(origin, self.zoom, *p)).collect();
+                    let cp: Vec<Pos2> = curve.iter().map(|p| view.to_screen(*p)).collect();
                     painter.add(egui::Shape::line(cp, Stroke::new(2.0, ACCENT)));
                 }
                 for p in &pts {
@@ -2236,7 +2324,7 @@ impl EditorApp {
                 }
                 if let (Some(a), Some(p)) = (self.drag_start, pointer) {
                     let b = to_sprite(p);
-                    painter.rect_stroke(Rect::from_two_pos(sprite_to_screen(origin, self.zoom, a), p), 0.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Middle);
+                    crate::view::outline(&painter, &view.quad([a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]), Stroke::new(1.0, ACCENT));
                     if resp.drag_stopped() || resp.clicked() {
                         self.begin_edit();
                         if self.target_layer().is_some() {
@@ -2251,20 +2339,20 @@ impl EditorApp {
             }
         }
 
-        self.rulers_overlay(&painter, &resp, origin, zoom, canvas_rect);
+        self.rulers_overlay(&painter, &resp, &view, rect);
 
         // selection box
-        self.draw_selection(ui, &painter, origin);
+        self.draw_selection(ui, &painter, &view);
         if let Some(b) = self.selected.as_ref().and_then(|s| self.project.item(s).ok()).and_then(render::item_bounds) {
-            let r = Rect::from_min_max(sprite_to_screen(origin, self.zoom, [b[0], b[1]]), sprite_to_screen(origin, self.zoom, [b[2], b[3]]));
-            painter.rect_stroke(r, 2.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Outside);
+            let q = view.quad(b);
+            crate::view::outline(&painter, &q, Stroke::new(1.5, ACCENT));
             if self.tool == Tool::Select {
-                for c in [r.left_top(), r.right_top(), r.left_bottom(), r.right_bottom()] {
+                for c in q {
                     painter.rect_filled(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Color32::WHITE);
                     painter.rect_stroke(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside);
                 }
-                let knob = Pos2::new(r.center().x, r.min.y - 22.0);
-                painter.line_segment([Pos2::new(r.center().x, r.min.y), knob], Stroke::new(1.0, ACCENT));
+                let (top, knob) = view.knob(&q, 22.0);
+                painter.line_segment([top, knob], Stroke::new(1.0, ACCENT));
                 painter.circle_filled(knob, 6.0, Color32::WHITE);
                 painter.circle_stroke(knob, 6.0, Stroke::new(1.5, ACCENT));
             }
@@ -2274,7 +2362,7 @@ impl EditorApp {
         if let Some(hp) = resp.hover_pos() {
             let sp = to_sprite(hp);
             painter.text(rect.left_bottom() + Vec2::new(8.0, -8.0), egui::Align2::LEFT_BOTTOM,
-                format!("{}  ·  x {:.0}  y {:.0}  ·  {:.0}%", sprite.name, sp[0], sp[1], self.zoom * 100.0),
+                format!("{}  ·  x {:.0}  y {:.0}  ·  {:.0}%{}", sprite.name, sp[0], sp[1], self.zoom * 100.0, self.view_label()),
                 egui::FontId::monospace(12.0), Color32::from_gray(170));
         }
     }
@@ -2283,38 +2371,8 @@ impl EditorApp {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        let z = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
-        let sz = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
-        let y = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
-        let d = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
-        let s = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
-        let (redo, undo, dup, save) = ui.input_mut(|i| (i.consume_shortcut(&sz) || i.consume_shortcut(&y), i.consume_shortcut(&z), i.consume_shortcut(&d), i.consume_shortcut(&s)));
-        let (sel_none, sel_inv, sel_all) = ui.input_mut(|i| {
-            (
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::A)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::I)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A)),
-            )
-        });
-        if sel_none {
-            self.deselect();
-        } else if sel_all {
-            self.select_all();
-        }
-        if sel_inv {
-            self.invert_selection();
-        }
-        if redo {
-            self.redo();
-        } else if undo {
-            self.undo();
-        }
-        if dup {
-            self.duplicate_selected();
-        }
-        if save {
-            self.save_now();
-            self.status = "saved".into();
+        for a in self.keymap.triggered(ui) {
+            self.run_action(a);
         }
         let (keys, shift) = ui.input(|i| {
             let ks: Vec<Key> = i.events.iter().filter_map(|e| match e {
@@ -2357,14 +2415,233 @@ impl EditorApp {
                         self.changed();
                     }
                 }
-                k => {
-                    if let Some((t, ..)) = Tool::ALL.iter().find(|(_, _, _, key)| *key == Some(k)) {
-                        self.tool = *t;
-                        self.show_tool_panel();
-                    }
-                }
+                _ => {}
             }
         }
+    }
+}
+
+// ------------------------------------------------------------ canvas comfort: view, keymap, navigator, settings
+
+impl EditorApp {
+    /// R held + drag on the canvas turns the view about the viewport centre (Shift snaps to 15°).
+    /// True while the rotate key is held or a turn is in progress (tools then ignore the drag).
+    fn rotate_view_drag(&mut self, ui: &Ui, resp: &egui::Response) -> bool {
+        use crate::shortcuts::Action;
+        let held = !ui.ctx().egui_wants_keyboard_input() && self.keymap.held(ui, Action::RotateHold);
+        if !held && self.rot_drag.is_none() {
+            return false;
+        }
+        let c = resp.rect.center();
+        let angle = |p: Pos2| (p.y - c.y).atan2(p.x - c.x).to_degrees();
+        if held && resp.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(p) = resp.interact_pointer_pos() {
+                self.rot_drag = Some((self.view_rot, angle(p)));
+            }
+        }
+        if let (Some((r0, a0)), Some(p)) = (self.rot_drag, resp.interact_pointer_pos()) {
+            let mut r = r0 + angle(p) - a0;
+            if ui.input(|i| i.modifiers.shift) {
+                r = crate::view::snap_deg(r, 15.0);
+            }
+            self.set_view_rotation(r);
+        }
+        if resp.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
+            self.rot_drag = None;
+        }
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(if self.rot_drag.is_some() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab });
+        }
+        true
+    }
+
+    /// Turn the view to `deg`, about the viewport centre.
+    fn set_view_rotation(&mut self, deg: f32) {
+        let deg = crate::view::normalize_deg(deg);
+        self.pan = crate::view::rotate_vec(self.pan, deg - self.view_rot);
+        self.view_rot = deg;
+    }
+
+    /// Mirror the view left ↔ right about the viewport centre.
+    fn flip_view(&mut self) {
+        self.view_flip = !self.view_flip;
+        self.view_rot = crate::view::normalize_deg(-self.view_rot);
+        self.pan.x = -self.pan.x;
+    }
+
+    /// Zoom about the viewport centre.
+    fn set_zoom_centered(&mut self, z: f32) {
+        let z = z.clamp(0.1, 32.0);
+        self.pan *= z / self.zoom;
+        self.zoom = z;
+    }
+
+    fn fit_view(&mut self) {
+        let Some(s) = self.current_sprite() else { return };
+        let size = Vec2::new(s.width as f32, s.height as f32);
+        if self.viewport.is_positive() {
+            self.zoom = crate::view::fit_zoom(size, self.view_rot, self.viewport.size());
+        }
+        self.pan = Vec2::ZERO;
+    }
+
+    fn reset_view(&mut self) {
+        self.view_rot = 0.0;
+        self.view_flip = false;
+        self.fit_view();
+    }
+
+    /// " · 30° · flipped" for the canvas info line.
+    fn view_label(&self) -> String {
+        let mut s = String::new();
+        if self.view_rot != 0.0 {
+            s += &format!("  ·  {:.0}°", self.view_rot);
+        }
+        if self.view_flip {
+            s += "  ·  flipped";
+        }
+        s
+    }
+
+    fn run_action(&mut self, a: crate::shortcuts::Action) {
+        use crate::shortcuts::Action;
+        match a {
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
+            Action::Duplicate => self.duplicate_selected(),
+            Action::Save => {
+                self.save_now();
+                self.status = "saved".into();
+            }
+            Action::ZoomIn => self.set_zoom_centered(self.zoom * 1.25),
+            Action::ZoomOut => self.set_zoom_centered(self.zoom / 1.25),
+            Action::ZoomFit => self.fit_view(),
+            Action::Zoom100 => self.set_zoom_centered(1.0),
+            Action::RotateLeft => self.set_view_rotation(crate::view::snap_deg(self.view_rot - 15.0, 15.0)),
+            Action::RotateRight => self.set_view_rotation(crate::view::snap_deg(self.view_rot + 15.0, 15.0)),
+            Action::RotateHold => {}
+            Action::ResetView => self.reset_view(),
+            Action::FlipView => self.flip_view(),
+            Action::BrushBigger | Action::BrushSmaller => {
+                let k = if a == Action::BrushBigger { 1.2 } else { 1.0 / 1.2 };
+                let w = self.brush.width * k;
+                let w = if w < 4.0 { (w * 2.0).round() / 2.0 } else { w.round() };
+                // always move at least half a pixel
+                let w = if a == Action::BrushBigger { w.max(self.brush.width + 0.5) } else { w.min(self.brush.width - 0.5) };
+                self.brush.width = w.clamp(0.5, 200.0);
+                self.status = format!("brush {}", self.brush.width);
+            }
+            Action::SelectAll => self.select_all(),
+            Action::Deselect => self.deselect(),
+            Action::InvertSelection => self.invert_selection(),
+            Action::Tool(t) => {
+                self.tool = t;
+                self.show_tool_panel();
+            }
+        }
+    }
+
+    /// View menu: zoom, rotation and flip of the canvas view.
+    fn view_menu(&mut self, ui: &mut Ui) {
+        use crate::shortcuts::Action;
+        let ctx = ui.ctx().clone();
+        let item = |ui: &mut Ui, icon: Lucide, text: &str, a: Action| {
+            let b = egui::Button::image_and_text(ico(icon, 14.0, None), text).shortcut_text(self.keymap.text(&ctx, a));
+            ui.add(b).clicked().then_some(a)
+        };
+        let mut picked = None;
+        picked = picked.or(item(ui, Lucide::ZoomIn, "Zoom in", Action::ZoomIn));
+        picked = picked.or(item(ui, Lucide::ZoomOut, "Zoom out", Action::ZoomOut));
+        picked = picked.or(item(ui, Lucide::Maximize, "Fit to window", Action::ZoomFit));
+        picked = picked.or(item(ui, Lucide::Scan, "Zoom 100%", Action::Zoom100));
+        ui.separator();
+        picked = picked.or(item(ui, Lucide::RotateCcw, "Rotate view left", Action::RotateLeft));
+        picked = picked.or(item(ui, Lucide::RotateCw, "Rotate view right", Action::RotateRight));
+        picked = picked.or(item(ui, Lucide::ArrowLeftRight, if self.view_flip { "Unflip view" } else { "Flip view horizontally" }, Action::FlipView));
+        picked = picked.or(item(ui, Lucide::LocateFixed, "Reset view", Action::ResetView));
+        if let Some(a) = picked {
+            self.run_action(a);
+        }
+        ui.weak(format!("Hold {} and drag to rotate", self.keymap.text(&ctx, Action::RotateHold)));
+    }
+
+    fn navigator_panel(&mut self, ui: &mut Ui) {
+        let Some(sprite) = self.current_sprite().cloned() else {
+            ui.weak("No sprite");
+            return;
+        };
+        // thumbnail: re-rendered off the UI thread when the sprite changes (not mid-drag)
+        if let Some((rx, rev)) = &self.nav_job {
+            match rx.try_recv() {
+                Ok(pm) => {
+                    let rev = *rev;
+                    self.nav_job = None;
+                    let tex = to_texture(ui, "navigator", &pm);
+                    self.nav_thumb = Some((rev, tex));
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(Duration::from_millis(50)),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.nav_job = None,
+            }
+        }
+        if self.nav_job.is_none() && !self.editing && self.nav_thumb.as_ref().is_none_or(|(r, _)| *r != self.rev) {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = ui.ctx().clone();
+            let scale = (320.0 / sprite.width.max(sprite.height).max(1) as f32).min(2.0);
+            let s = sprite.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(render::render_sprite(&s, scale));
+                ctx.request_repaint();
+            });
+            self.nav_job = Some((rx, self.rev));
+        }
+        let size = Vec2::new(sprite.width as f32, sprite.height as f32);
+        let vc = if self.viewport.is_positive() { self.viewport.center() } else { Pos2::ZERO };
+        let st = crate::navigator::NavState {
+            thumb: self.nav_thumb.as_ref().map(|(_, t)| t),
+            view: crate::view::View::new(vc, self.pan, size, self.zoom, self.view_rot, self.view_flip),
+            viewport: self.viewport,
+        };
+        let cmds = egui::ScrollArea::vertical().id_salt("navigator").show(ui, |ui| crate::navigator::show(ui, &st)).inner;
+        for cmd in cmds {
+            use crate::navigator::NavCmd;
+            match cmd {
+                NavCmd::CenterOn(p) => self.pan = crate::view::pan_centering(size, self.zoom, self.view_rot, self.view_flip, p),
+                NavCmd::Fit => self.fit_view(),
+                NavCmd::Zoom(z) => self.set_zoom_centered(z),
+                NavCmd::Rotation(r) => self.set_view_rotation(r),
+                NavCmd::Flip => self.flip_view(),
+                NavCmd::Reset => self.reset_view(),
+            }
+        }
+    }
+
+    fn push_recent(&mut self, p: PathBuf) {
+        let p = p.canonicalize().unwrap_or(p);
+        self.recent.retain(|q| q != &p);
+        self.recent.insert(0, p);
+        self.recent.truncate(MAX_RECENT);
+    }
+
+    /// Restore the dock layout, brush, zoom, recent files and shortcuts. The layout is stored
+    /// on its own, so a layout that no longer loads (a panel was renamed) loses nothing else.
+    fn load_settings(&mut self, storage: Option<&dyn eframe::Storage>) {
+        let Some(storage) = storage else { return };
+        if let Some(d) = eframe::get_value::<DockState<Panel>>(storage, DOCK_KEY) {
+            if d.find_tab(&Panel::Canvas).is_some() {
+                self.dock = d;
+            }
+        }
+        if let Some(s) = eframe::get_value::<SavedSettings>(storage, SETTINGS_KEY) {
+            self.brush = s.brush;
+            self.zoom = s.zoom.clamp(0.1, 32.0);
+            self.recent = s.recent.into_iter().filter(|p| p.exists()).collect();
+            self.keymap = crate::shortcuts::Keymap::from_saved(&s.shortcuts);
+        }
+    }
+
+    fn save_settings(&self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, DOCK_KEY, &self.dock);
+        eframe::set_value(storage, SETTINGS_KEY, &SavedSettingsRef { brush: &self.brush, zoom: self.zoom, recent: &self.recent, shortcuts: self.keymap.to_saved() });
     }
 }
 
@@ -2372,6 +2649,7 @@ impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.poll_file();
         self.anim_tick(ui);
+        self.keymap.window(ui.ctx());
         self.shortcuts(ui);
         self.colour.sync(&mut self.brush.color, &mut self.fill_color);
 
@@ -2407,5 +2685,51 @@ impl eframe::App for EditorApp {
         }
         // keep polling the live file for agent edits
         ui.ctx().request_repaint_after(Duration::from_millis(350));
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        self.save_settings(storage);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// eframe storage in memory (ron, like the real one).
+    #[derive(Default)]
+    struct Mem(std::collections::HashMap<String, String>);
+    impl eframe::Storage for Mem {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.into(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
+    #[test]
+    fn settings_and_layout_survive_a_restart() {
+        let mut st = Mem::default();
+        let brush = BrushSettings { width: 14.0, engine: "ink".into(), ..Default::default() };
+        let mut keymap = crate::shortcuts::Keymap::default();
+        keymap.binds[0].1[1] = Some(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::F));
+        let recent = vec![PathBuf::from("/tmp/a.osl")];
+        eframe::set_value(&mut st, SETTINGS_KEY, &SavedSettingsRef { brush: &brush, zoom: 1.875, recent: &recent, shortcuts: keymap.to_saved() });
+        let mut dock = default_dock();
+        dock.push_to_first_leaf(Panel::Brush);
+        eframe::set_value(&mut st, DOCK_KEY, &dock);
+
+        let s: SavedSettings = eframe::get_value(&st, SETTINGS_KEY).expect("settings load");
+        assert_eq!((s.brush.width, s.brush.engine.as_str(), s.zoom), (14.0, "ink", 1.875));
+        assert_eq!(s.recent, recent);
+        assert_eq!(crate::shortcuts::Keymap::from_saved(&s.shortcuts).binds[0].1, keymap.binds[0].1);
+        let d: DockState<Panel> = eframe::get_value(&st, DOCK_KEY).expect("layout load");
+        assert_eq!(d.iter_all_tabs().count(), dock.iter_all_tabs().count());
+        assert!(d.find_tab(&Panel::Navigator).is_some());
     }
 }

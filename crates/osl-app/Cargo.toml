@@ -14,9 +14,9 @@ osl-core.workspace = true
 osl-mcp.workspace = true
 serde_json.workspace = true
 serde.workspace = true
-eframe = "0.37"
+eframe = { version = "0.37", features = ["persistence"] }
 rfd = "0.17"
-egui_dock = "0.22"
+egui_dock = { version = "0.22", features = ["serde"] }
 vello = "0.12"
 pollster = "1.0.3"
 egui-lucide = "0.2"

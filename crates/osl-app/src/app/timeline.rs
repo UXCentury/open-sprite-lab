@@ -492,7 +492,7 @@ impl EditorApp {
 
     /// Draw the light table and onion skin under the sprite (CPU and GPU canvas alike: the
     /// ghosts are egui textures painted before the art).
-    pub(super) fn draw_underlays(&mut self, ui: &Ui, painter: &egui::Painter, sprite: &Sprite, canvas_rect: Rect) {
+    pub(super) fn draw_underlays(&mut self, ui: &Ui, painter: &egui::Painter, sprite: &Sprite, view: &crate::view::View) {
         let mut want: Vec<(String, Tint, f32)> = vec![];
         for id in &self.anim.light_table {
             if id != &sprite.id && self.project.sprite(id).is_ok() {
@@ -518,8 +518,7 @@ impl EditorApp {
             return;
         }
         let ppp = ui.ctx().pixels_per_point();
-        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-        let zoom = canvas_rect.width() / sprite.width.max(1) as f32;
+        let zoom = view.zoom;
         for (id, tint, opacity) in want {
             let Some(hash) = self.sprite_hash(&id, ui) else { continue };
             let Ok(s) = self.project.sprite(&id) else { continue };
@@ -553,9 +552,9 @@ impl EditorApp {
                 self.anim.jobs.insert(key.clone(), GhostJob { hash, scale: sbits, rx });
             }
             if let Some(g) = self.anim.ghosts.get(&key) {
-                // other sizes are centred on the canvas
-                let r = Rect::from_center_size(canvas_rect.center(), Vec2::new(s.width as f32, s.height as f32) * zoom);
-                painter.image(g.tex.id(), r, uv, Color32::from_white_alpha((opacity.clamp(0.0, 1.0) * 255.0) as u8));
+                // other sizes are centred on the canvas, turned and flipped with the view
+                let gv = crate::view::View { size: Vec2::new(s.width as f32, s.height as f32), ..*view };
+                gv.image_tinted(painter, g.tex.id(), Color32::from_white_alpha((opacity.clamp(0.0, 1.0) * 255.0) as u8));
             }
         }
     }
