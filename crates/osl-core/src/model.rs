@@ -1836,6 +1836,10 @@ pub struct Sprite {
     /// Global key light every effect follows (see [`Light`]). None = authored angles as-is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub light: Option<Light>,
+    /// Animation frames (`<base>_NN`): how many timeline frames this drawing is held for
+    /// (None = 1). See [`crate::anim`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1850,6 +1854,10 @@ pub struct Project {
     pub palette: Vec<Color>,
     #[serde(default)]
     pub next_id: u64,
+    /// Playback settings per animation base name (`walk` for `walk_01`, `walk_02`, …).
+    /// Animations without an entry play at [`crate::anim::AnimSettings::default`].
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub animations: std::collections::BTreeMap<String, crate::anim::AnimSettings>,
 }
 
 impl Default for Project {
@@ -1872,6 +1880,7 @@ impl Project {
             .map(|c| Color::parse(c).unwrap())
             .collect(),
             next_id: 1,
+            animations: Default::default(),
         }
     }
 

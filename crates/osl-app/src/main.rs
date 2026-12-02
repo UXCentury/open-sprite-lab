@@ -13,6 +13,10 @@ USAGE:
   openspritelab mcp [--file f.osl]         run the MCP server on stdio (for Claude, Cursor, …)
   openspritelab export <file.osl> <dir>    render every sprite to <dir>/<name>.png
   openspritelab atlas <file.osl> <out.png> pack all sprites into out.png + out.json
+  openspritelab anim <file.osl> <base> <out.gif|out.png> [--scale N] [--fps N]
+               [--loop loop|ping_pong|once] [--background #hex]
+                                           export the frames <base>_NN as an animated GIF or APNG
+                                           (no <base>: list the animations)
 ";
 
 fn main() -> eframe::Result {
@@ -26,7 +30,7 @@ fn main() -> eframe::Result {
             osl_mcp::run_stdio(osl_mcp::parse_args(&args[1..]));
             return Ok(());
         }
-        Some("export") | Some("atlas") => {
+        Some("export") | Some("atlas") | Some("anim") => {
             if let Err(e) = cli(&args) {
                 eprintln!("error: {e}");
                 std::process::exit(1);
@@ -44,6 +48,9 @@ fn main() -> eframe::Result {
 }
 
 fn cli(args: &[String]) -> Result<(), String> {
+    if args[0] == "anim" {
+        return anim_cli(&args[1..]);
+    }
     let file = args.get(1).ok_or("missing <file.osl>")?;
     let out = args.get(2).ok_or("missing output")?;
     let p = osl_core::load(std::path::Path::new(file))?;
@@ -62,5 +69,45 @@ fn cli(args: &[String]) -> Result<(), String> {
         std::fs::write(out.with_extension("json"), serde_json::to_string_pretty(&a.json).unwrap()).map_err(|e| e.to_string())?;
         println!("{} ({}x{})", out.display(), a.image.width(), a.image.height());
     }
+    Ok(())
+}
+
+/// `openspritelab anim <file.osl> [<base> <out.gif|.png>] [options]`
+fn anim_cli(args: &[String]) -> Result<(), String> {
+    use osl_core::anim;
+    let mut pos = vec![];
+    let mut o = anim::ExportOptions::default();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
+        match a.as_str() {
+            "--scale" => o.scale = val(a)?.parse().map_err(|_| "--scale: not a number")?,
+            "--fps" => o.fps = Some(val(a)?.parse().map_err(|_| "--fps: not a number")?),
+            "--loop" => {
+                let v = val(a)?;
+                o.mode = Some(anim::LoopMode::parse(&v).ok_or(format!("--loop: unknown mode '{v}'"))?);
+            }
+            "--background" | "--bg" => {
+                let v = val(a)?;
+                o.background = Some(osl_core::Color::parse(&v).ok_or(format!("--background: bad color '{v}'"))?);
+            }
+            _ => pos.push(a.clone()),
+        }
+    }
+    let file = pos.first().ok_or("missing <file.osl>")?;
+    let p = osl_core::load(std::path::Path::new(file))?;
+    let (Some(base), Some(out)) = (pos.get(1), pos.get(2)) else {
+        let all = anim::animations(&p);
+        if all.is_empty() {
+            return Err("no animations (sprites named <base>_01, <base>_02, …)".into());
+        }
+        for (b, ids) in all {
+            let st = anim::settings(&p, &b);
+            println!("{b}\t{} frames\t{} fps\t{}", ids.len(), st.fps, st.mode.label());
+        }
+        return Ok(());
+    };
+    let n = anim::export_file(&p, base, std::path::Path::new(out), &o)?;
+    println!("{out} ({n} frames)");
     Ok(())
 }

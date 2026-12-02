@@ -38,8 +38,7 @@ struct Entry {
 }
 
 fn frame_base(name: &str) -> Option<String> {
-    let (base, num) = name.rsplit_once('_')?;
-    (!num.is_empty() && num.chars().all(|c| c.is_ascii_digit())).then(|| base.to_string())
+    crate::anim::frame_base(name).map(str::to_string)
 }
 
 pub fn pack(project: &Project, sprite_ids: Option<&[String]>, image_name: &str, opts: &AtlasOptions) -> Result<Atlas, String> {

@@ -5,11 +5,13 @@
 //! - [`geom`]: shapes, hand-drawn wobble, pressure brush ribbons, game-art generators
 //! - [`effects`]: outline, glow, bevel, shadows, hatching, noise, pixelate…
 //! - [`render`]: tiny-skia renderer
+//! - [`anim`]: frame-by-frame animation (`<base>_NN` frames, holds, onion data, GIF / APNG export)
 //! - [`atlas`]: sprite sheet packer with TexturePacker-compatible JSON
 //! - [`ops`]: the editing API shared by the editor and the MCP server
 //! - [`styles`]: premium style presets (effect stacks) for gold, gems, letters, magic…
 //! - [`recipes`]: one-call complete sprites (slash VFX, icon tiles, rune stones…)
 
+pub mod anim;
 pub mod atlas;
 pub mod effects;
 pub mod font;
