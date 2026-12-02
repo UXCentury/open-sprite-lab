@@ -92,6 +92,39 @@ Generator shapes (bone, chain, slash, frame, gem, cloud, text) include shading
 **clipping mask**: the layer only paints inside the pixels of the nearest non-clipped layer
 below. This is how you shade, pattern or add stripes to a form without spilling outside it.
 
+## Fill and gradients (paint bucket, gradient tool)
+
+Ink the line art first (strokes, paths, `stroke` outlines), then colour it like a comic
+artist with `fill`: it floods the region around a point and adds the result as an ordinary
+vector item: an even-odd `svg` path traced from the region, named "Fill". It stays editable:
+recolour it with `update_node` `{"style":{"fill":…}}`, give it effects or a material, delete it.
+
+```json
+{"target":"layer_color","x":120,"y":96,"color":"#f2c14e","refer":"layer_lines","gap":3}
+```
+
+- `refer`: what the fill looks at to find edges. `"layer"` (default) = the target layer's own
+  pixels; `"all"` = everything visible on the sprite; a layer id = that layer only. The
+  Clip Studio setup: line art on a top layer, `fill` onto a colour layer below with
+  `refer: <line layer>`.
+- `tolerance` 0..1 (0.1): how different a pixel's colour may be and still count as inside.
+- `gap` px (0): close openings in the line art up to this wide. Sketchy lines usually need 2–4.
+- `expand` px (1): area scaling. It grows the fill under the lines' soft edge so no light halo shows
+  (negative shrinks it).
+- `leftovers` px² (12): also fill the small specks the flood skipped (stray AA pixels, dots).
+- On the same layer as the lines the fill is inserted *under* them (directly above whatever
+  filled shape is under the point, so re-filling a region covers the old fill).
+- `paint` instead of `color` fills with a gradient object (see Style).
+
+`gradient` is the drag-a-gradient tool: `from` → `to` in sprite px, `kind` `linear` (default)
+or `radial` (centred on `from`), `colors` spread evenly (one colour fades to transparent) or
+explicit `stops`.
+- `target` = an item: the gradient becomes its fill (mapped into the item's local space).
+- `target` = a layer: a new **clipping layer** right above it gets a full-canvas gradient rect,
+  so the gradient only shows on that layer's pixels. Add `"blend":"multiply"` for shading, or
+  `"blend":"screen"` / `"add"` for light, plus `opacity`.
+- `target` = a sprite: a new top layer (backgrounds, sky).
+
 ## Painting like a human (raster brushes)
 
 Vector shapes give clean silhouettes; **paint gives life**. The `brush` item holds real
