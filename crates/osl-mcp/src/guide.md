@@ -340,9 +340,37 @@ Use them as a starting point, then `get_node` / `update_node` to art-direct.
 3. Give volume with layer effects: `bevel` + `drop_shadow`, or `glow` for VFX.
 4. `render` after every few steps and look. Use `grid: true` to read exact coordinates and
    `highlight: [ids]` to see (and get) the bounds of specific items. Fix with `update_node`.
-5. Animate: `make_frames` with `boil: true` and/or `tracks`.
-6. `export_png` or `export_atlas` (PNG + JSON for Phaser/PixiJS/Godot/Unity).
+5. Animate: `make_frames` with `boil: true` and/or `tracks`, or draw frame by frame (below).
+6. `export_png`, `export_animation` (GIF / APNG) or `export_atlas` (PNG + JSON for Phaser/PixiJS/Godot/Unity).
    `resize_sprite` scales a whole design for @2x or smaller targets.
+
+## Frame-by-frame animation
+
+An animation is every sprite named `<base>_NN` (`walk_01`, `walk_02`, …): the editor's
+Timeline, `export_animation` and the atlas `animations` all group frames this way. Each frame
+has a `hold` (how many timeline frames it stays on screen, default 1); the animation has an
+`fps` (default 12) and a `loop` mode: `loop`, `ping_pong` (1 2 3 2 1 …) or `once`.
+
+- `get_animations` — every animation with its frames (id, name, hold), fps and loop.
+- `add_frame {animation, copy_of?, at?, count?, width?, height?}` — blank frame (one empty
+  layer, sized like frame 1) or a copy of `copy_of`. Draw frame by frame by copying the
+  previous frame and changing the pose (`update_node` on the copied items: their ids are new,
+  `get_node` the new sprite to find them). `count: 3` chains copies. Frames renumber to stay in
+  order. Start a new animation from an existing drawing: `add_frame {animation: "idle",
+  copy_of: "<sprite id>"}`.
+- `set_animation {animation, fps?, loop?, holds?: {id: n}, order?: [ids], move?: {from, to}}`
+  — timing and order. Holds are the key to good timing: anticipation and impact frames held
+  2–3, in-betweens 1 (animating "on twos" = every hold 2).
+- `delete_frame {sprite}` — removes a frame and renumbers the rest.
+- `export_animation {animation, path, scale?, background?, fps?, loop?}` — `.gif` (1-bit
+  transparency: pass `background` for soft glows) or `.png` (APNG, full alpha). Holds,
+  ping-pong and fps are respected.
+- Review: `render_sheet {sprites: [frame ids]}` shows the frames side by side.
+
+Good frame-by-frame practice: keep the canvas size equal across frames, the character's
+feet/pivot at the same spot, and change only what moves; loops look best when the last frame
+leads back into the first. In the editor the user sees an onion skin (previous frames red, next
+frames green) and can pin any sprite as a faint light-table reference.
 
 ## Recipes for a great look
 

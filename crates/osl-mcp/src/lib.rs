@@ -116,6 +116,11 @@ impl Server {
             {"name":"duplicate_node","description":"Duplicate a sprite, layer or item (items offset by dx, dy).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"dx":{"type":"number"},"dy":{"type":"number"}},"required":["id"]}},
             {"name":"apply_recipe","description":format!("Build a complete sprite in one call, from ordinary editable layers/shapes/effects. Recipes: {}. Creates a new sprite unless `sprite` is given.", osl_core::recipes::RECIPES.iter().map(|r| format!("{} ({}; params: {})", r.name, r.about, r.params)).collect::<Vec<_>>().join("; ")),"inputSchema":{"type":"object","properties":{"recipe":{"type":"string","enum": osl_core::recipes::RECIPES.iter().map(|r| r.name).collect::<Vec<_>>()},"sprite":{"type":"string"},"params":{"type":"object"}},"required":["recipe"]}},
             {"name":"make_frames","description":"Turn a sprite into an animation: `count` copies named <name>_01.. . boil=true redraws the hand-drawn lines each frame (lively line boil). tracks animate any numeric field of nodes inside the sprite: [{node:\"item_3\", field:\"transform.rotation\", from:0, to:90}, {node:\"layer_2\", field:\"opacity\", from:1, to:0}]. ease: linear|in|out|in_out|back_out. The atlas groups frames into animations.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"count":{"type":"integer"},"boil":{"type":"boolean"},"tracks":{"type":"array","items":{"type":"object"}},"ease":{"type":"string"}},"required":["sprite","count"]}},
+            {"name":"get_animations","description":"List the frame-by-frame animations: every set of sprites named <base>_NN, in playback order, with each frame's id, name and hold (timeline frames it stays on screen), plus fps and loop mode.","inputSchema":{"type":"object","properties":{}}},
+            {"name":"add_frame","description":"Add a frame to an animation (`animation` = base name, e.g. \"walk\" for walk_01, walk_02…). Blank by default (one empty layer, the size of the first frame or width/height); copy_of = a sprite id duplicates that drawing (the usual way: copy the previous frame, then change the pose). at = 0-based position (default: after copy_of if it is a frame of this animation, else at the end). Frames are renamed so numbers follow the order. To turn a single sprite into an animation, pass its id as copy_of with a new base name, or rename it <base>_01.","inputSchema":{"type":"object","properties":{"animation":{"type":"string"},"copy_of":{"type":"string"},"at":{"type":"integer"},"width":{"type":"integer"},"height":{"type":"integer"},"count":{"type":"integer","description":"add this many (default 1); copies chain, each from the previous new frame"}},"required":["animation"]}},
+            {"name":"set_animation","description":"Change an animation's timing and order: fps, loop (loop | ping_pong | once), holds ({sprite_id: n} = show that frame for n timeline frames, 1 = normal), order (all or some frame ids in the new order; frames are renamed <base>_01.. to match), move ({from, to} 0-based).","inputSchema":{"type":"object","properties":{"animation":{"type":"string"},"fps":{"type":"number"},"loop":{"type":"string","enum":["loop","ping_pong","once"]},"holds":{"type":"object"},"order":{"type":"array","items":{"type":"string"}},"move":{"type":"object","properties":{"from":{"type":"integer"},"to":{"type":"integer"}}}},"required":["animation"]}},
+            {"name":"delete_frame","description":"Delete an animation frame (sprite id) and renumber the remaining frames.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"}},"required":["sprite"]}},
+            {"name":"export_animation","description":"Export an animation as an animated GIF (.gif) or APNG (.png, full alpha), by the path's extension. Respects fps, loop mode and per-frame holds. GIF transparency is 1-bit: pass background (hex) for soft glows/edges. fps / loop override the stored settings for this export only.","inputSchema":{"type":"object","properties":{"animation":{"type":"string"},"path":{"type":"string"},"scale":{"type":"number"},"background":{"type":"string"},"fps":{"type":"number"},"loop":{"type":"string","enum":["loop","ping_pong","once"]}},"required":["animation","path"]}},
             {"name":"render","description":"Render a sprite and look at it (PNG, transparency shown as a checkerboard). Always check your work with this. grid=true overlays a labelled coordinate grid in sprite pixels; highlight=[item ids] draws their bounding boxes (and returns the bounds) so you can position precisely.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"scale":{"type":"number","description":"default fits ~512px"},"checker":{"type":"boolean"},"grid":{"type":"boolean"},"highlight":{"type":"array","items":{"type":"string"}}},"required":["sprite"]}},
             {"name":"render_sheet","description":"Render several sprites (default: all) side by side, to review a set or an animation.","inputSchema":{"type":"object","properties":{"sprites":{"type":"array","items":{"type":"string"}},"cell":{"type":"integer","description":"cell size px, default 160"}}}},
             {"name":"export_png","description":"Export a sprite as a transparent PNG.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"path":{"type":"string"},"scale":{"type":"number"}},"required":["sprite","path"]}},
@@ -128,7 +133,7 @@ impl Server {
     }
 
     fn mutating(name: &str) -> bool {
-        !matches!(name, "get_guide" | "get_project" | "get_node" | "render" | "render_sheet" | "critique_sprite" | "export_png" | "export_atlas" | "save_project" | "open_project" | "undo" | "redo")
+        !matches!(name, "get_guide" | "get_project" | "get_node" | "render" | "render_sheet" | "critique_sprite" | "export_png" | "export_atlas" | "get_animations" | "export_animation" | "save_project" | "open_project" | "undo" | "redo")
     }
 
     fn call(&mut self, name: &str, a: &Value) -> R<Out> {
@@ -502,6 +507,77 @@ impl Server {
                 let png = sheet(p, &ids, 128)?;
                 Ok(Out::Image { png, note: serde_json::to_string(&json!({"frames": ids})).unwrap() })
             }
+            "get_animations" => Ok(Out::Json(animations_json(p))),
+            "add_frame" => {
+                let base = req("animation")?;
+                let size = match (num("width"), num("height")) {
+                    (Some(w), Some(h)) => Some((w as u32, h as u32)),
+                    _ => None,
+                };
+                let mut src = st("copy_of").map(String::from);
+                let at = a.get("at").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or_else(|| {
+                    let ids = anim::frame_ids(p, base);
+                    src.as_ref().and_then(|s| ids.iter().position(|x| x == s)).map(|i| i + 1).unwrap_or(ids.len())
+                });
+                let mut made = vec![];
+                for k in 0..(num("count").unwrap_or(1.0) as usize).clamp(1, 120) {
+                    let id = anim::insert_frame(p, base, at + k, src.as_deref(), size)?;
+                    if src.is_some() {
+                        src = Some(id.clone());
+                    }
+                    made.push(id);
+                }
+                let ids = anim::frame_ids(p, base);
+                let png = sheet(p, &ids, 128)?;
+                Ok(Out::Image { png, note: serde_json::to_string(&json!({"added": made, "frames": frames_json(p, base)})).unwrap() })
+            }
+            "set_animation" => {
+                let base = req("animation")?.to_string();
+                if anim::frame_ids(p, &base).is_empty() {
+                    return Err(format!("no frames named {base}_NN (get_animations lists them)"));
+                }
+                if let Some(o) = a.get("order").and_then(|v| v.as_array()) {
+                    let ids: Vec<String> = o.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+                    anim::set_order(p, &base, &ids)?;
+                }
+                if let Some(m) = a.get("move") {
+                    let g = |k: &str| m.get(k).and_then(|v| v.as_u64()).map(|v| v as usize).ok_or_else(|| format!("move.{k} missing"));
+                    anim::move_frame(p, &base, g("from")?, g("to")?)?;
+                }
+                if let Some(h) = a.get("holds").and_then(|v| v.as_object()) {
+                    for (id, n) in h {
+                        anim::set_hold(p, id, n.as_u64().ok_or_else(|| format!("holds.{id}: expected a whole number"))? as u32)?;
+                    }
+                }
+                if num("fps").is_some() || st("loop").is_some() {
+                    let mut set = anim::settings(p, &base);
+                    if let Some(f) = num("fps") {
+                        set.fps = f.clamp(0.1, 240.0);
+                    }
+                    if let Some(l) = st("loop") {
+                        set.mode = anim::LoopMode::parse(l).ok_or_else(|| format!("loop: unknown mode '{l}'"))?;
+                    }
+                    p.animations.insert(base.clone(), set);
+                }
+                Ok(Out::Json(frames_json(p, &base)))
+            }
+            "delete_frame" => {
+                anim::delete_frame(p, req("sprite")?)?;
+                Ok(Out::Text("deleted".into()))
+            }
+            "export_animation" => {
+                let base = req("animation")?;
+                let path = PathBuf::from(req("path")?);
+                let mut o = anim::ExportOptions { scale: num("scale").unwrap_or(1.0), fps: num("fps"), ..Default::default() };
+                if let Some(bg) = st("background") {
+                    o.background = Some(Color::parse(bg).ok_or_else(|| format!("background: bad color '{bg}'"))?);
+                }
+                if let Some(l) = st("loop") {
+                    o.mode = Some(anim::LoopMode::parse(l).ok_or_else(|| format!("loop: unknown mode '{l}'"))?);
+                }
+                let n = anim::export_file(p, base, &path, &o)?;
+                Ok(Out::Text(format!("wrote {} ({n} frames)", path.display())))
+            }
             "render" => {
                 let s = p.sprite(req("sprite")?)?;
                 let scale = num("scale").unwrap_or_else(|| fit_scale(s, 512.0));
@@ -685,6 +761,21 @@ fn clean(v: Value) -> Value {
         Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, clean(v))).collect()),
         v => v,
     }
+}
+
+/// One animation's frames and timing, for agents.
+fn frames_json(p: &Project, base: &str) -> Value {
+    let st = anim::settings(p, base);
+    let frames: Vec<Value> = anim::frame_ids(p, base)
+        .iter()
+        .filter_map(|id| p.sprite(id).ok())
+        .map(|s| json!({"id": s.id, "name": s.name, "hold": anim::hold(s)}))
+        .collect();
+    json!({"animation": base, "fps": st.fps, "loop": st.mode, "frames": frames})
+}
+
+fn animations_json(p: &Project) -> Value {
+    json!(anim::animations(p).iter().map(|(b, _)| frames_json(p, b)).collect::<Vec<_>>())
 }
 
 fn write_file(path: &str, bytes: &[u8]) -> R<()> {
@@ -1034,5 +1125,47 @@ mod tests {
         let g: Value = serde_json::from_str(call(&mut s, "gradient", json!({"target":color,"kind":"radial","from":[40,40],"to":[80,80],"colors":["#000000"],"blend":"multiply"})).as_str().unwrap()).unwrap();
         let layer = s.project.sprite(&sid).unwrap().layers.iter().find(|l| l.id == g["layer"].as_str().unwrap()).unwrap();
         assert!(layer.clip && layer.blend == BlendMode::Multiply);
+    }
+
+    #[test]
+    fn animation_tools() {
+        let mut s = Server::new(None);
+        let text = |r: &Value| -> Value {
+            let c = r["result"]["content"].as_array().unwrap();
+            let t = c.iter().find(|c| c["type"] == "text").unwrap()["text"].as_str().unwrap();
+            serde_json::from_str(t).unwrap_or(json!(t))
+        };
+        let tool = |s: &mut Server, name: &str, args: Value| -> Value {
+            let r = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).unwrap();
+            assert!(r["result"]["isError"] != json!(true), "{name}: {r}");
+            r
+        };
+        let r = tool(&mut s, "add_frame", json!({"animation":"blink","width":32,"height":24}));
+        let first = text(&r)["added"][0].as_str().unwrap().to_string();
+        call(&mut s, "add_shape", json!({"target":first,"shape":{"type":"ellipse","rx":6,"ry":6},"x":16,"y":12}));
+        let r = tool(&mut s, "add_frame", json!({"animation":"blink","copy_of":first,"count":2}));
+        let v = text(&r);
+        assert_eq!(v["frames"]["frames"].as_array().unwrap().len(), 3);
+        assert_eq!(s.project.sprites.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["blink_01", "blink_02", "blink_03"]);
+        // copies have the drawing
+        assert_eq!(s.project.sprites[2].layers[0].items.len(), 1);
+        let ids = anim::frame_ids(&s.project, "blink");
+        let r = tool(&mut s, "set_animation", json!({"animation":"blink","fps":8,"loop":"ping_pong","holds":{ids[0].clone(): 3},"move":{"from":2,"to":0}}));
+        let v = text(&r);
+        assert_eq!(v["fps"], 8.0);
+        assert_eq!(v["loop"], "ping_pong");
+        assert_eq!(v["frames"][0]["id"], ids[2]);
+        assert_eq!(v["frames"][1]["hold"], 3);
+        let all = text(&tool(&mut s, "get_animations", json!({})));
+        assert_eq!(all[0]["animation"], "blink");
+        let dir = std::env::temp_dir().join(format!("osl_anim_{}", std::process::id()));
+        let gif = dir.join("blink.gif");
+        let r = tool(&mut s, "export_animation", json!({"animation":"blink","path":gif.to_string_lossy(),"background":"#202020"}));
+        assert!(text(&r).as_str().unwrap().contains("4 frames"), "{r}"); // ping-pong 1 2 3 2
+        assert!(std::fs::read(&gif).unwrap().starts_with(b"GIF89a"));
+        tool(&mut s, "delete_frame", json!({"sprite":ids[1]}));
+        assert_eq!(anim::frame_ids(&s.project, "blink").len(), 2);
+        assert_eq!(s.project.sprites.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["blink_01", "blink_02"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

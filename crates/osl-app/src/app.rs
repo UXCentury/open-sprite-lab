@@ -5,6 +5,7 @@ mod select;
 mod rulers;
 #[path = "fill_tool.rs"]
 mod fill_tool;
+mod timeline;
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
@@ -183,8 +184,8 @@ pub struct EditorApp {
     /// Pixel selection, selection tool options and mask painting.
     sel: select::SelectionState,
     tablet_force: Option<f32>,
-    playing: Option<(String, f64)>,
-    fps: f32,
+    /// Timeline, playback, onion skin and light table (see `app/timeline.rs`).
+    anim: timeline::AnimState,
     stamp: String,
     stamp_icon: String,
     stamp_sides: u32,
@@ -317,10 +318,11 @@ pub enum Panel {
     Brush,
     Rulers,
     Colour,
+    Timeline,
 }
 
 impl Panel {
-    const TOOLS: [Panel; 6] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush, Panel::Rulers, Panel::Colour];
+    const TOOLS: [Panel; 7] = [Panel::Sprites, Panel::Layers, Panel::Inspector, Panel::Brush, Panel::Rulers, Panel::Colour, Panel::Timeline];
 
     fn title(self) -> &'static str {
         match self {
@@ -331,6 +333,7 @@ impl Panel {
             Panel::Brush => "Brush",
             Panel::Rulers => "Rulers",
             Panel::Colour => "Colour",
+            Panel::Timeline => "Timeline",
         }
     }
 }
@@ -341,8 +344,9 @@ fn default_dock() -> DockState<Panel> {
     let tree = dock.main_surface_mut();
     let [center, left] = tree.split_left(NodeIndex::root(), 0.17, vec![Panel::Sprites]);
     tree.split_below(left, 0.3, vec![Panel::Layers]);
-    let [_, right] = tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush, Panel::Rulers]);
+    let [center, right] = tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush, Panel::Rulers]);
     tree.split_below(right, 0.5, vec![Panel::Colour]);
+    tree.split_below(center, 0.78, vec![Panel::Timeline]);
     dock
 }
 
@@ -368,6 +372,7 @@ impl TabViewer for PanelViewer<'_> {
             Panel::Brush => self.0.brush_panel(ui),
             Panel::Rulers => self.0.rulers_panel(ui),
             Panel::Colour => self.0.colour.panel(ui, &mut self.0.brush.color, &mut self.0.fill_color),
+            Panel::Timeline => self.0.timeline_panel(ui),
         }
     }
 
@@ -600,8 +605,7 @@ impl EditorApp {
             dock: default_dock(),
             sel: select::SelectionState::new(),
             tablet_force: None,
-            playing: None,
-            fps: 12.0,
+            anim: Default::default(),
             stamp: "icon".into(),
             stamp_icon: "bolt".into(),
             stamp_sides: 6,
@@ -801,6 +805,9 @@ impl EditorApp {
                 }
                 if ui.button("Export atlas (PNG + JSON)…").clicked() {
                     self.export_atlas_dialog();
+                }
+                if ui.button("Export animation (GIF / APNG)…").clicked() {
+                    self.export_animation_dialog();
                 }
             });
             bar_menu(ui, "Edit", |ui| {
@@ -1274,16 +1281,7 @@ impl EditorApp {
             });
         }
         // animation preview for frame sequences named <base>_NN
-        let base = self.current_sprite().and_then(|s| s.name.rsplit_once('_').filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())).map(|(b, _)| b.to_string()));
-        if let Some(b) = base {
-            ui.horizontal(|ui| {
-                let playing = self.playing.is_some();
-                if ui.add(if playing { icon_text_button(Lucide::Pause, "stop") } else { icon_text_button(Lucide::Play, "play") }).on_hover_text(format!("preview the {b}_NN frames")).clicked() {
-                    self.playing = if playing { None } else { Some((b.clone(), 0.0)) };
-                }
-                ui.add(egui::DragValue::new(&mut self.fps).range(1.0..=60.0).suffix(" fps"));
-            });
-        }
+        self.play_controls(ui);
         egui::ScrollArea::vertical().id_salt("sprites").show(ui, |ui| {
             let mut pick = None;
             for s in &self.project.sprites {
@@ -1856,6 +1854,8 @@ impl EditorApp {
                 }
             }
         }
+        // light table + onion skin, under the art
+        self.draw_underlays(ui, &painter, &sprite, canvas_rect);
 
         // rendered art (cached by revision + display scale)
         // Rendering a heavy sprite at high zoom takes hundreds of ms, so it runs on a worker
@@ -2371,26 +2371,7 @@ impl EditorApp {
 impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.poll_file();
-        if let Some((base, last)) = self.playing.clone() {
-            let now = ui.input(|i| i.time);
-            if now - last >= 1.0 / self.fps as f64 {
-                let mut frames: Vec<(String, String)> = self.project.sprites.iter()
-                    .filter(|s| s.name.rsplit_once('_').map(|(b, n)| b == base && n.chars().all(|c| c.is_ascii_digit())).unwrap_or(false))
-                    .map(|s| (s.name.clone(), s.id.clone())).collect();
-                frames.sort();
-                if frames.is_empty() {
-                    self.playing = None;
-                } else {
-                    let cur = frames.iter().position(|(_, id)| Some(id) == self.sprite.as_ref()).map(|i| (i + 1) % frames.len()).unwrap_or(0);
-                    self.sprite = Some(frames[cur].1.clone());
-                    self.layer = None;
-                    self.selected = None;
-                    self.fix_selection();
-                    self.playing = Some((base, now));
-                }
-            }
-            ui.ctx().request_repaint();
-        }
+        self.anim_tick(ui);
         self.shortcuts(ui);
         self.colour.sync(&mut self.brush.color, &mut self.fill_color);
 

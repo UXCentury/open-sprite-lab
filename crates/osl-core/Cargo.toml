@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+gif = "0.14.2"
+png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
 tiny-skia.workspace = true

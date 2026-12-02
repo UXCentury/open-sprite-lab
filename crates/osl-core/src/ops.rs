@@ -104,6 +104,7 @@ impl Project {
             post: vec![],
             light: None,
             guides: Default::default(),
+            hold: None,
         });
         id
     }
