@@ -128,6 +128,20 @@ strokes at `stroke_opacity` (0.55): the gradient carries the form, the strokes c
 
 `slot_symbol` and `jewel_cushion` use this painted pipeline by default (`style: "painted"`).
 
+## Masks and clipping
+
+- `mask {layer, action, region?, feather?, start?}` puts a **non-destructive layer mask** on a
+  layer: `hide` / `reveal` a `region`, or `new` (start `visible` | `hidden`), `invert`,
+  `enable`, `disable`, `clear`, `remove`. The mask is applied before the layer's effects, so
+  outlines and glows follow the cut. Use it to carve a notch, hide part of a shape behind
+  another, or fade a layer out (`feather`).
+- `clip` on `add_shape` / `paint` keeps that item **inside a region**: shading strokes that
+  must not spill out of a gem facet, a highlight that stays in its band.
+- Regions (sprite px, even-odd, so holes work): `{rect: [x,y,w,h]}`, `{ellipse: [cx,cy,rx,ry]}`,
+  `{polygon: [[x,y],...]}`, `{polygons: [[[x,y],...], ...]}`.
+- A clipping *layer* (`clip: true` on the layer) is still the right tool when everything on a
+  layer should stay inside the layer below.
+
 ## The S-grade finish
 
 - Sprites have `post` effects applied to the final image: set

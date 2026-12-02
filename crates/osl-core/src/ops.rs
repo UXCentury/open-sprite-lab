@@ -121,6 +121,7 @@ impl Project {
             clip: false,
             items: vec![],
             effects: vec![],
+            mask: None,
         });
         Ok(id)
     }
@@ -143,7 +144,7 @@ impl Project {
         let id = self.gen_id("item");
         let style = style.unwrap_or_else(|| shape.default_style());
         let name = if name.is_empty() { shape.type_name().to_string() } else { name.to_string() };
-        let item = Item { id: id.clone(), name, visible: true, transform, shape, style, effects: vec![], material: None };
+        let item = Item { id: id.clone(), name, visible: true, transform, shape, style, effects: vec![], material: None, clip: None };
         self.layer_mut(&layer_id)?.items.push(item);
         Ok(id)
     }

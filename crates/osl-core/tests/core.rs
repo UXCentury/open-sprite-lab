@@ -943,3 +943,109 @@ fn pressure_and_speed_response() {
     assert!(speed_pressure(0.5, 3000.0, 1.0) > 0.5, "fast thickens when positive");
     assert_eq!(speed_pressure(0.8, 0.0, -1.0), 0.8, "slow keeps pressure");
 }
+
+// ---------------------------------------------------------------- selections, masks, clips
+
+use osl_core::selection::{SelMask, SelOp};
+
+#[test]
+fn selection_ops_and_area() {
+    let mut s = SelMask::new(100, 100, 2.0);
+    assert!(s.is_empty());
+    s.rect([10.0, 10.0], [50.0, 50.0], SelOp::Replace);
+    assert!((s.area() - 1600.0).abs() < 20.0, "rect area {}", s.area());
+    s.rect([30.0, 30.0], [70.0, 70.0], SelOp::Add);
+    assert!((s.area() - (1600.0 * 2.0 - 400.0)).abs() < 40.0, "union {}", s.area());
+    s.rect([30.0, 30.0], [70.0, 70.0], SelOp::Subtract);
+    assert!(s.contains([15.0, 15.0]) && !s.contains([40.0, 40.0]));
+    s.rect([0.0, 0.0], [20.0, 20.0], SelOp::Intersect);
+    assert!(s.contains([15.0, 15.0]) && !s.contains([25.0, 15.0]));
+    s.invert();
+    assert!(!s.contains([15.0, 15.0]) && s.contains([90.0, 90.0]));
+}
+
+#[test]
+fn ellipse_and_lasso_areas() {
+    let mut s = SelMask::new(200, 200, 2.0);
+    s.ellipse([20.0, 20.0], [180.0, 180.0], SelOp::Replace);
+    let want = std::f32::consts::PI * 80.0 * 80.0;
+    assert!((s.area() - want).abs() / want < 0.02, "ellipse {} vs {want}", s.area());
+    // lasso triangle
+    s.polygon(&[vec![[0.0, 0.0], [100.0, 0.0], [0.0, 100.0]]], SelOp::Replace);
+    assert!((s.area() - 5000.0).abs() < 120.0, "triangle {}", s.area());
+}
+
+#[test]
+fn contours_trace_rings_with_holes() {
+    let mut s = SelMask::new(100, 100, 2.0);
+    s.rect([10.0, 10.0], [90.0, 90.0], SelOp::Replace);
+    s.rect([40.0, 40.0], [60.0, 60.0], SelOp::Subtract);
+    let c = s.contours();
+    assert_eq!(c.len(), 2, "outer + hole");
+    // the traced region selects the same pixels back
+    let mut back = SelMask::new(100, 100, 2.0);
+    back.polygon(&c, SelOp::Replace);
+    let diff = s.a.iter().zip(&back.a).filter(|(a, b)| (**a >= 128) != (**b >= 128)).count();
+    assert!(diff < s.a.len() / 100, "round trip differs in {diff} cells");
+    assert!(osl_core::selection::region_contains(&c, [20.0, 20.0]) && !osl_core::selection::region_contains(&c, [50.0, 50.0]));
+}
+
+#[test]
+fn magic_wand_and_grow() {
+    // left half red, right half blue
+    let (w, h) = (40usize, 20usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            rgba[i..i + 4].copy_from_slice(if x < 20 { &[220, 30, 30, 255] } else { &[30, 30, 220, 255] });
+        }
+    }
+    let mut s = SelMask::new(40, 20, 1.0);
+    s.wand(&rgba, [5.0, 5.0], 0.1, true, SelOp::Replace);
+    assert_eq!(s.area(), 400.0);
+    s.grow(2.0);
+    assert!(s.contains([21.0, 5.0]) && !s.contains([25.0, 5.0]));
+    s.grow(-4.0);
+    assert!(!s.contains([18.5, 5.0]) && s.contains([10.0, 10.0]));
+}
+
+#[test]
+fn layer_mask_hides_and_reveals() {
+    let mut p = Project::new("m");
+    let sid = p.add_sprite("s", 64, 64);
+    let lid = p.add_layer(&sid, "l").unwrap();
+    p.add_item(&lid, "r", Shape::Rect { w: 64.0, h: 64.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#ff0000")), Transform::at(32.0, 32.0)).unwrap();
+    {
+        let s = p.sprite_mut(&sid).unwrap();
+        s.layers[0].mask = Some(osl_core::LayerMask {
+            enabled: true,
+            reveal_all: true,
+            edits: vec![osl_core::MaskEdit { hide: true, region: vec![vec![[0.0, 0.0], [32.0, 0.0], [32.0, 64.0], [0.0, 64.0]]], strokes: vec![], brush: None, feather: 0.0 }],
+        });
+    }
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(alpha_at(&pm, 10, 32), 0, "left half hidden");
+    assert_eq!(alpha_at(&pm, 50, 32), 255, "right half kept");
+    p.sprite_mut(&sid).unwrap().layers[0].mask.as_mut().unwrap().enabled = false;
+    assert_eq!(alpha_at(&render::render_sprite(p.sprite(&sid).unwrap(), 1.0), 10, 32), 255, "disabled mask shows all");
+    // old files without masks still load
+    let json = p.to_json();
+    assert!(Project::from_json(&json).is_ok());
+}
+
+#[test]
+fn clip_path_keeps_paint_inside() {
+    let mut p = Project::new("c");
+    let sid = p.add_sprite("s", 64, 64);
+    let lid = p.add_layer(&sid, "l").unwrap();
+    let id = p.add_item(&lid, "r", Shape::Rect { w: 64.0, h: 64.0, radius: 0.0, chamfer: 0.0 }, Some(Style::filled("#00ff00")), Transform::at(32.0, 32.0)).unwrap();
+    p.item_mut(&id).unwrap().clip = Some(vec![vec![[16.0, 16.0], [48.0, 16.0], [48.0, 48.0], [16.0, 48.0]]]);
+    let bid = p.add_item(&lid, "b", Shape::Brush { strokes: vec![(0..64).map(|x| [x as f32, 8.0, 1.0]).collect()], brush: osl_core::paint::BrushSpec::preset("ink") }, Some(Style::filled("#0000ff")), Transform::default()).unwrap();
+    p.item_mut(&bid).unwrap().clip = Some(vec![vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]]]);
+    let pm = render::render_sprite(p.sprite(&sid).unwrap(), 1.0);
+    assert_eq!(alpha_at(&pm, 32, 32), 255, "inside the clip");
+    assert_eq!(alpha_at(&pm, 4, 32), 0, "rect clipped away");
+    assert!(alpha_at(&pm, 8, 8) > 200, "stroke inside its clip");
+    assert_eq!(alpha_at(&pm, 40, 8), 0, "stroke clipped away");
+}

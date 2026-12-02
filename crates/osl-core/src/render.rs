@@ -264,8 +264,13 @@ pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option
             b.opacity *= item.style.opacity;
             b.size *= item.transform.scale_x.abs().max(0.01);
             let color = item.style.fill.as_ref().map(|f| f.base_color()).unwrap_or(Color::BLACK);
+            let before = item.clip.as_ref().map(|_| pm.clone());
             crate::paint::paint_strokes(&mut buf, &pts, &b, color, scale, item_seed(item));
             buf.write_to(&mut pm);
+            // clipped: keep the new paint only inside the clip region
+            if let (Some(before), Some(mask)) = (before, item.clip.as_ref().and_then(|c| region_mask(c, w, h, scale))) {
+                restore_outside(&mut pm, &before, &mask);
+            }
             continue;
         }
         // a material owns the fill color
@@ -280,7 +285,7 @@ pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option
             None => item,
         };
         let st = &item.style;
-        if st.opacity < 0.999 || st.erase || !st.texture.is_empty() || !item.effects.is_empty() || item.material.is_some() {
+        if st.opacity < 0.999 || st.erase || !st.texture.is_empty() || !item.effects.is_empty() || item.material.is_some() || item.clip.is_some() {
             let mut tmp = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
             draw_item(&mut tmp, item, base);
             if !st.texture.is_empty() {
@@ -295,10 +300,15 @@ pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option
                 blend_mode: if st.erase { sk::BlendMode::DestinationOut } else { sk::BlendMode::SourceOver },
                 ..Default::default()
             };
-            pm.draw_pixmap(0, 0, tmp.as_ref(), &paint, sk::Transform::identity(), None);
+            let clip = item.clip.as_ref().and_then(|c| region_mask(c, w, h, scale));
+            pm.draw_pixmap(0, 0, tmp.as_ref(), &paint, sk::Transform::identity(), clip.as_ref());
         } else {
             draw_item(&mut pm, item, base);
         }
+    }
+    if let Some(m) = layer.mask.as_ref().filter(|m| m.enabled) {
+        let mask = render_mask(m, w, h, scale);
+        pm.apply_mask(&mask);
     }
     if !layer.effects.is_empty() {
         apply_effects(&mut pm, &layer.effects, w, h, scale, light);
@@ -352,6 +362,73 @@ fn apply_effects(pm: &mut sk::Pixmap, fxs: &[Effect], w: u32, h: u32, scale: f32
         effects::apply(&mut buf, fx, scale, overlay.as_ref());
     }
     buf.write_to(pm);
+}
+
+/// Anti-aliased coverage mask of an even-odd region given in sprite px.
+pub fn region_mask(contours: &[Vec<[f32; 2]>], w: u32, h: u32, scale: f32) -> Option<sk::Mask> {
+    let mut pb = sk::PathBuilder::new();
+    for c in contours.iter().filter(|c| c.len() >= 3) {
+        pb.move_to(c[0][0], c[0][1]);
+        for p in &c[1..] {
+            pb.line_to(p[0], p[1]);
+        }
+        pb.close();
+    }
+    let path = pb.finish()?;
+    let mut m = sk::Mask::new(w.max(1), h.max(1))?;
+    m.fill_path(&path, sk::FillRule::EvenOdd, true, sk::Transform::from_scale(scale, scale));
+    Some(m)
+}
+
+/// Put back `before` wherever `mask` is 0 (blending by coverage on soft edges).
+fn restore_outside(pm: &mut sk::Pixmap, before: &sk::Pixmap, mask: &sk::Mask) {
+    let m = mask.data();
+    for ((d, b), &k) in pm.data_mut().chunks_exact_mut(4).zip(before.data().chunks_exact(4)).zip(m) {
+        let t = k as u32;
+        for c in 0..4 {
+            d[c] = ((d[c] as u32 * t + b[c] as u32 * (255 - t) + 127) / 255) as u8;
+        }
+    }
+}
+
+/// Render a layer mask to a coverage mask (255 = layer visible).
+pub fn render_mask(m: &LayerMask, w: u32, h: u32, scale: f32) -> sk::Mask {
+    let (w, h) = (w.max(1), h.max(1));
+    let mut a: Vec<f32> = vec![if m.reveal_all { 1.0 } else { 0.0 }; (w * h) as usize];
+    for e in &m.edits {
+        // coverage of this edit
+        let mut cov: Vec<f32> = vec![0.0; a.len()];
+        if let Some(rm) = region_mask(&e.region, w, h, scale) {
+            for (c, &v) in cov.iter_mut().zip(rm.data()) {
+                *c = v as f32 / 255.0;
+            }
+        }
+        if !e.strokes.is_empty() {
+            let mut pm = sk::Pixmap::new(w, h).expect("pixmap");
+            let mut buf = Buf::from_pixmap(&pm);
+            let pts: Vec<Vec<[f32; 3]>> = e.strokes.iter().map(|s| s.iter().map(|p| [p[0] * scale, p[1] * scale, p[2]]).collect()).collect();
+            let mut b = e.brush.clone().unwrap_or_else(|| crate::paint::BrushSpec::preset("soft"));
+            // a mask records coverage only: no wet mixing, smudge or texture tint
+            b.mode = "paint".into();
+            b.wet = 0.0;
+            crate::paint::paint_strokes(&mut buf, &pts, &b, Color::WHITE, scale, 7);
+            buf.write_to(&mut pm);
+            for (c, px) in cov.iter_mut().zip(pm.data().chunks_exact(4)) {
+                *c = c.max(px[3] as f32 / 255.0);
+            }
+        }
+        if e.feather > 0.0 {
+            cov = effects::blur(&cov, w as usize, h as usize, e.feather * scale);
+        }
+        for (v, c) in a.iter_mut().zip(&cov) {
+            *v = if e.hide { *v * (1.0 - c) } else { *v + (1.0 - *v) * c };
+        }
+    }
+    let mut mask = sk::Mask::new(w, h).expect("mask");
+    for (d, v) in mask.data_mut().iter_mut().zip(&a) {
+        *d = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    }
+    mask
 }
 
 pub fn composite(dst: &mut sk::Pixmap, layer_px: &sk::Pixmap, layer: &Layer) {

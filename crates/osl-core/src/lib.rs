@@ -19,6 +19,7 @@ pub mod ops;
 pub mod paint;
 pub mod recipes;
 pub mod render;
+pub mod selection;
 pub mod styles;
 pub mod materials;
 pub mod critique;

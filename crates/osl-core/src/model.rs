@@ -1712,6 +1712,10 @@ pub struct Item {
     /// `"gold"` or `{name, color?, size?, outline?, shadow?, sparkle?}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<MaterialRef>,
+    /// Clip path: the item only shows inside this even-odd region (sprite px), e.g. strokes
+    /// painted while a selection was active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Vec<Vec<[f32; 2]>>>,
 }
 
 /// A material assignment with optional overrides.
@@ -1811,6 +1815,46 @@ pub struct Layer {
     pub items: Vec<Item>,
     #[serde(default)]
     pub effects: Vec<Effect>,
+    /// Layer mask: hides parts of the layer without touching its items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<LayerMask>,
+}
+
+/// Non-destructive layer mask: starts fully visible (or hidden), then each edit reveals or
+/// hides a region or a brush stroke, in order. Applied to the layer's content before its
+/// layer effects, so outlines and glows follow the masked shape.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerMask {
+    #[serde(default = "d_true")]
+    pub enabled: bool,
+    /// true: everything visible until hidden (Photoshop "reveal all"); false: "hide all".
+    #[serde(default = "d_true")]
+    pub reveal_all: bool,
+    #[serde(default)]
+    pub edits: Vec<MaskEdit>,
+}
+
+impl Default for LayerMask {
+    fn default() -> Self {
+        LayerMask { enabled: true, reveal_all: true, edits: vec![] }
+    }
+}
+
+/// One mask edit: a region (even-odd polygons, sprite px) and/or brush strokes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaskEdit {
+    /// true hides what it covers, false reveals it.
+    pub hide: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub region: Vec<Vec<[f32; 2]>>,
+    /// Brush strokes `[x, y, pressure]` painted into the mask.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strokes: Vec<Vec<[f32; 3]>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brush: Option<crate::paint::BrushSpec>,
+    /// Soft edge radius in sprite px.
+    #[serde(default)]
+    pub feather: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

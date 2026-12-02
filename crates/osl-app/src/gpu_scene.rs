@@ -329,12 +329,14 @@ pub fn item_is_vector(item: &Item) -> bool {
         && item.effects.is_empty()
         && item.material.is_none()
         && item.style.texture.is_empty()
+        && item.clip.is_none()
 }
 
 /// Can this item's effect stack (its material's, then its own) run on the GPU?
 pub fn item_gpu_fx(item: &Item) -> bool {
     !matches!(item.shape, Shape::Brush { .. } | Shape::Image { .. })
         && item.style.texture.is_empty()
+        && item.clip.is_none()
         && (item.material.is_some() || !item.effects.is_empty())
         && render::item_effect_stack(item).iter().all(gpu_fx::supported)
 }
@@ -351,7 +353,8 @@ pub fn layer_gpu_fx(layer: &Layer) -> bool {
 
 /// Must the whole layer be rendered by tiny-skia?
 pub fn layer_needs_raster(layer: &Layer) -> bool {
-    has_brush(layer) || (!layer.effects.is_empty() && !layer_gpu_fx(layer))
+    // masked layers (and clip paths, via the raster item path) are rendered by tiny-skia
+    has_brush(layer) || layer.mask.as_ref().is_some_and(|m| m.enabled) || (!layer.effects.is_empty() && !layer_gpu_fx(layer))
 }
 
 #[cfg(test)]
@@ -552,7 +555,7 @@ fn draw_raster(scene: &mut Scene, r: &Raster, view: Affine, blend_mode: BlendMod
 
 /// A one-item layer: tiny-skia renders it exactly as `render_layer_lit` would inside its layer.
 fn solo_layer(item: &Item) -> Layer {
-    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items: vec![item.clone()], effects: vec![] }
+    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items: vec![item.clone()], effects: vec![], mask: None }
 }
 
 /// Sprite-space bounds an item can paint into, with its effects.
@@ -584,7 +587,7 @@ pub enum TileContent<'a> {
 
 /// A layer that tiny-skia can rasterize cheaply as an effect input: plain items only.
 fn plain_layer(items: Vec<Item>) -> Layer {
-    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items, effects: vec![] }
+    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items, effects: vec![], mask: None }
 }
 
 /// `layer` moved so that canvas pixel (tile.x, tile.y) lands on (0, 0) at `scale`.

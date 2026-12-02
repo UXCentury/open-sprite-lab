@@ -1,4 +1,6 @@
 use crate::inspector;
+
+mod select;
 use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
@@ -50,6 +52,10 @@ pub enum Tool {
     Eraser,
     Eyedropper,
     Stamp,
+    SelRect,
+    SelEllipse,
+    Lasso,
+    Wand,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,8 +66,12 @@ enum DragMode {
 }
 
 impl Tool {
-    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 23] = [
+    const ALL: [(Tool, Lucide, &'static str, Option<Key>); 27] = [
         (Tool::Select, Lucide::MousePointer2, "Select / move (V)", Some(Key::V)),
+        (Tool::SelRect, Lucide::SquareDashed, "Rectangle selection (M) · Shift add · Alt subtract", Some(Key::M)),
+        (Tool::SelEllipse, Lucide::CircleDashed, "Ellipse selection · Shift add · Alt subtract", None),
+        (Tool::Lasso, Lucide::Lasso, "Lasso selection (L) · Shift add · Alt subtract", Some(Key::L)),
+        (Tool::Wand, Lucide::Wand, "Magic wand: select similar colour (W) · Shift add · Alt subtract", Some(Key::W)),
         (Tool::Brush, Lucide::Brush, "Brush: pressure ink (B)", Some(Key::B)),
         (Tool::Eraser, Lucide::Eraser, "Eraser (X)", Some(Key::X)),
         (Tool::Eyedropper, Lucide::Pipette, "Eyedropper: pick a color from the canvas (I)", Some(Key::I)),
@@ -160,6 +170,8 @@ pub struct EditorApp {
     /// Brush preset previews, by preset + color.
     brush_thumbs: std::collections::HashMap<(String, String), egui::TextureHandle>,
     dock: DockState<Panel>,
+    /// Pixel selection, selection tool options and mask painting.
+    sel: select::SelectionState,
     tablet_force: Option<f32>,
     playing: Option<(String, f64)>,
     fps: f32,
@@ -566,6 +578,7 @@ impl EditorApp {
             last_raw: None,
             brush_thumbs: Default::default(),
             dock: default_dock(),
+            sel: select::SelectionState::new(),
             tablet_force: None,
             playing: None,
             fps: 12.0,
@@ -783,6 +796,7 @@ impl EditorApp {
                     self.delete_selected();
                 }
             });
+            bar_menu(ui, "Select", |ui| self.select_menu(ui));
             bar_menu(ui, "View", |ui| {
                 ui.label(egui::RichText::new("Panels").weak());
                 for p in Panel::TOOLS {
@@ -1141,6 +1155,7 @@ impl EditorApp {
                         ui.add(egui::DragValue::new(&mut self.brush.outline_width).range(0.5..=20.0).speed(0.1));
                     }
                 }
+                Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand => self.selection_options(ui),
                 Tool::Select => {
                     ui.weak("click to select · drag to move · corner handles scale · top knob rotates (Shift snaps 15°) · arrows nudge · Ctrl+D · Del");
                 }
@@ -1377,7 +1392,9 @@ impl EditorApp {
             }
             if let Some(lid) = self.layer.clone() {
                 ui.heading("Layer");
-                self.edit_node(ui, &lid, &["id", "items", "effects"]);
+                self.edit_node(ui, &lid, &["id", "items", "effects", "mask"]);
+                ui.separator();
+                self.mask_controls(ui, &lid);
                 if ui.add(icon_text_button(Lucide::Paintbrush, "Paint form")).on_hover_text("Paint this layer's shape with shadow / light / highlight brush strokes on a clipping layer above (uses the fill and brush colors)").clicked() {
                     let base = Color::parse(&self.fill_color).unwrap_or(Color::WHITE);
                     let fp = osl_core::paint::FormParams {
@@ -2091,17 +2108,23 @@ impl EditorApp {
                         if self.brush.mirror {
                             all.push(pts.iter().map(|q| [sprite.width as f32 - q[0], q[1], q[2]]).collect());
                         }
-                        if !erase && self.brush.engine != "vector" {
+                        if self.stroke_into_mask(&l, &all, erase) {
+                            // painted into the layer mask instead of adding items
+                        } else if !erase && self.brush.engine != "vector" {
                             // raster paint: one item holds the stroke (and its mirror)
                             let mut spec = self.brush.spec.clone();
                             spec.size = self.brush.width;
                             spec.opacity *= self.brush.opacity;
                             let st = Style { fill: Color::parse(&self.brush.color).map(Paint::Solid), ..Default::default() };
-                            let _ = self.project.add_item(&l, &self.brush.engine.clone(), Shape::Brush { strokes: all, brush: spec }, Some(st), Transform::default());
+                            if let Ok(id) = self.project.add_item(&l, &self.brush.engine.clone(), Shape::Brush { strokes: all, brush: spec }, Some(st), Transform::default()) {
+                                self.clip_to_selection(&id);
+                            }
                         } else {
                             for pts in all {
                                 let shape = Shape::Stroke { points: pts, width: self.brush.width, taper_start: self.brush.taper_start, taper_end: self.brush.taper_end, smooth: true };
-                                let _ = self.project.add_item(&l, name, shape, Some(style.clone()), Transform::default());
+                                if let Ok(id) = self.project.add_item(&l, name, shape, Some(style.clone()), Transform::default()) {
+                                    self.clip_to_selection(&id);
+                                }
                             }
                         }
                     }
@@ -2133,6 +2156,11 @@ impl EditorApp {
                     if let Some(q) = self.stroke_pts.last().filter(|_| self.stabilizer.is_some()) {
                         painter.line_segment([sprite_to_screen(origin, self.zoom, [q[0], q[1]]), hp], Stroke::new(1.0, ACCENT.linear_multiply(0.7)));
                     }
+                }
+            }
+            Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand => {
+                if !space {
+                    self.selection_tool(ui, &resp, &painter, origin, &to_sprite);
                 }
             }
             Tool::Pen => {
@@ -2181,6 +2209,7 @@ impl EditorApp {
         }
 
         // selection box
+        self.draw_selection(ui, &painter, origin);
         if let Some(b) = self.selected.as_ref().and_then(|s| self.project.item(s).ok()).and_then(render::item_bounds) {
             let r = Rect::from_min_max(sprite_to_screen(origin, self.zoom, [b[0], b[1]]), sprite_to_screen(origin, self.zoom, [b[2], b[3]]));
             painter.rect_stroke(r, 2.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Outside);
@@ -2215,6 +2244,21 @@ impl EditorApp {
         let d = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
         let s = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
         let (redo, undo, dup, save) = ui.input_mut(|i| (i.consume_shortcut(&sz) || i.consume_shortcut(&y), i.consume_shortcut(&z), i.consume_shortcut(&d), i.consume_shortcut(&s)));
+        let (sel_none, sel_inv, sel_all) = ui.input_mut(|i| {
+            (
+                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::A)),
+                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::I)),
+                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A)),
+            )
+        });
+        if sel_none {
+            self.deselect();
+        } else if sel_all {
+            self.select_all();
+        }
+        if sel_inv {
+            self.invert_selection();
+        }
         if redo {
             self.redo();
         } else if undo {
@@ -2236,10 +2280,13 @@ impl EditorApp {
         });
         for k in keys {
             match k {
+                // with a pixel selection, Delete hides it on the layer mask (non-destructive)
+                Key::Delete | Key::Backspace if self.has_selection() => self.mask_selection(true),
                 Key::Delete | Key::Backspace => self.delete_selected(),
                 Key::Escape => {
                     self.pen_pts.clear();
                     self.selected = None;
+                    self.deselect();
                 }
                 Key::Enter if self.tool == Tool::Pen => self.finish_pen(!shift),
                 Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {

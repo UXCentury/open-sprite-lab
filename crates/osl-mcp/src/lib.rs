@@ -86,12 +86,13 @@ impl Server {
             {"name":"get_node","description":"Full JSON of a sprite, layer or item, including every parameter you can patch. Brush stroke point lists are summarized unless full=true.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"full":{"type":"boolean"}},"required":["id"]}},
             {"name":"add_sprite","description":"Add a sprite canvas (one game asset / one animation frame). Transparent by default.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"background":{"type":"string","description":"Hex color; omit for transparent"},"pivot":{"type":"array","items":{"type":"number"},"description":"[x,y] px, exported to the atlas"},"tags":{"type":"array","items":{"type":"string"}}},"required":["name","width","height"]}},
             {"name":"add_layer","description":format!("Add a layer on top of a sprite (or directly `above` / `below` a given layer id). clip=true makes it a clipping mask (only paints inside the layer below: shading, patterns, highlights). {effect_desc}"),"inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"name":{"type":"string"},"clip":{"type":"boolean"},"above":{"type":"string"},"below":{"type":"string"},"blend":{"type":"string","enum":["normal","multiply","screen","overlay","add","darken","lighten","color_dodge"]},"opacity":{"type":"number"},"effects":{"type":"array","items":{"type":"object"}}},"required":["sprite"]}},
-            {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc} Optional `effects`: an effect stack for this item alone. Optional `material`: \"gold\" or {{name, color?, size?, outline?, shadow?, sparkle?}} ({}) — owns the fill and lights the item.", osl_core::materials::names()),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"effects":{"type":"array","items":{"type":"object"}},"material":{},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
+            {"name":"add_shape","description":format!("Add a parametric shape to a layer (or to a sprite's top layer). {shape_desc} {style_desc} Optional `effects`: an effect stack for this item alone. Optional `material`: \"gold\" or {{name, color?, size?, outline?, shadow?, sparkle?}} ({}) — owns the fill and lights the item.", osl_core::materials::names()),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite id → top layer)"},"name":{"type":"string"},"shape":{"type":"object"},"style":{"type":"object"},"effects":{"type":"array","items":{"type":"object"}},"material":{},"clip":{"description":"only show inside this region: {rect:[x,y,w,h]} | {ellipse:[cx,cy,rx,ry]} | {polygon:[[x,y],...]} | {polygons:[...]}"},"transform":transform,"x":{"type":"number"},"y":{"type":"number"},"rotation":{"type":"number"},"scale":{"type":"number"}},"required":["target","shape"]}},
             {"name":"add_shapes","description":"Batch version of add_shape: `items` is an array of {name?, shape, style?, effects?, material?, transform? | x,y,rotation,scale}. Returns the new ids in order.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"items":{"type":"array","items":{"type":"object"}}},"required":["target","items"]}},
             {"name":"draw_stroke","description":"Hand-drawn brush stroke in sprite coordinates, like a pen on a tablet. points: [[x,y,pressure 0..1], ...] (pressure optional). Smooth, tapered, variable width ink.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"width":{"type":"number"},"color":{"type":"string"},"taper_start":{"type":"number"},"taper_end":{"type":"number"},"outline":{"type":"object","description":"optional {color,width} ink around the stroke"},"texture":{"type":"string","enum":["","pencil","chalk","charcoal","soft","marker","watercolor"]},"erase":{"type":"boolean","description":"eraser stroke"},"opacity":{"type":"number"},"wobble":{"type":"number"},"name":{"type":"string"}},"required":["target","points","width"]}},
-            {"name":"paint","description":format!("Paint like a human with a raster brush: strokes are [[x,y,pressure?],...] in sprite px. Dabs have pressure, texture and WET paint that mixes with what's already on the layer; modes smudge, blend, glaze (multiply), light, glow, erase. brush = preset name ({}) or {{preset, size, hardness, opacity, flow, spacing, texture, wet, mode, color_jitter, taper, roundness, follow, ...}}. humanize (default 1) adds a natural pressure curve, taper and slight wobble; stabilize (0..1) smooths shaky points like a paint app's stabilizer. For many colors/brushes in one call pass batch: [{{color, brush, strokes, humanize?, name?}}, ...] (top-level color/brush/humanize are defaults). Typical: block in with gouache/oil, model with oil strokes following the form, blend with 'blender', accent with small hard highlights. Paint on a clip layer above a base shape to stay inside it.", osl_core::paint::PRESETS),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite → top layer)"},"color":{"type":"string"},"brush":{},"strokes":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"humanize":{"type":"number","description":"0 = exact, 1 = natural (default), 2 = loose"},"stabilize":{"type":"number","description":"0 (off, default) .. 1: smooths shaky or noisy points like a paint app's stabilizer (lazy rope ~ brush size); the stroke still ends at its last point"},"name":{"type":"string"},"batch":{"type":"array","items":{"type":"object"}}},"required":["target"]}},
+            {"name":"paint","description":format!("Paint like a human with a raster brush: strokes are [[x,y,pressure?],...] in sprite px. Dabs have pressure, texture and WET paint that mixes with what's already on the layer; modes smudge, blend, glaze (multiply), light, glow, erase. brush = preset name ({}) or {{preset, size, hardness, opacity, flow, spacing, texture, wet, mode, color_jitter, taper, roundness, follow, ...}}. humanize (default 1) adds a natural pressure curve, taper and slight wobble; stabilize (0..1) smooths shaky points like a paint app's stabilizer. For many colors/brushes in one call pass batch: [{{color, brush, strokes, humanize?, name?}}, ...] (top-level color/brush/humanize are defaults). Typical: block in with gouache/oil, model with oil strokes following the form, blend with 'blender', accent with small hard highlights. Paint on a clip layer above a base shape to stay inside it.", osl_core::paint::PRESETS),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer id (or sprite → top layer)"},"color":{"type":"string"},"brush":{},"strokes":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"humanize":{"type":"number","description":"0 = exact, 1 = natural (default), 2 = loose"},"stabilize":{"type":"number","description":"0 (off, default) .. 1: smooths shaky or noisy points like a paint app's stabilizer (lazy rope ~ brush size); the stroke still ends at its last point"},"clip":{"description":"keep the paint inside this region (same format as mask regions)"},"name":{"type":"string"},"batch":{"type":"array","items":{"type":"object"}}},"required":["target"]}},
             {"name":"paint_form","description":"Paint a form like an artist: reads the silhouette of `mask` (a layer or item), works out its volume and the light, then paints strokes that follow the form in passes — shadow mass, core shadow, reflected light, light planes, blending, highlights. First lays a smooth rendered value base (form_light) on the mask layer, then strokes on `target` (default: a new clipping layer above the mask, so paint stays inside). Use it on any base shape (svg, path, ellipse...) filled with the midtone, then refine with `paint`. Params: shadow, light, highlight, reflect (colors), angle (120 = light from top-left), elevation, brush (oil|gouache|watercolor|chalk|soft), size (px, 0 = auto), density, length, direction (contour|cross|loose), blend (0..1), shadow_amount (0..1), seed.","inputSchema":{"type":"object","properties":{"mask":{"type":"string"},"target":{"type":"string"},"shadow":{"type":"string"},"light":{"type":"string"},"highlight":{"type":"string"},"reflect":{"type":"string"},"angle":{"type":"number"},"elevation":{"type":"number"},"brush":{"type":"string"},"size":{"type":"number"},"density":{"type":"number"},"length":{"type":"number"},"direction":{"type":"string","enum":["contour","cross","loose"]},"blend":{"type":"number"},"shadow_amount":{"type":"number"},"seed":{"type":"integer"},"base":{"type":"boolean","description":"smooth rendered value base under the strokes (default true)"},"stroke_opacity":{"type":"number","description":"0..1, default 0.55"}},"required":["mask"]}},
             {"name":"update_node","description":"Change any parameter of a sprite, layer or item with a JSON merge patch, e.g. {\"transform\":{\"rotation\":30}}, {\"shape\":{\"count\":4}}, {\"style\":{\"fill\":\"#ff0\",\"wobble\":2}}, {\"opacity\":0.5,\"blend\":\"add\"}. null clears an optional value (\"stroke\": null). Arrays replace.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"patch":{"type":"object"}},"required":["id","patch"]}},
+            {"name":"mask","description":"Non-destructive layer mask: hide or reveal parts of a layer without touching its items (applied before the layer's effects, so outlines follow the cut). action: hide | reveal (need `region`), new (start: visible|hidden), invert, enable, disable, clear, remove. region: {rect: [x,y,w,h]} | {ellipse: [cx,cy,rx,ry]} | {polygon: [[x,y],...]} | {polygons: [...]} (even-odd, sprite px). feather: soft edge px. To keep paint inside an area instead, give `clip` (same region format) to add_shape or paint.","inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"action":{"type":"string","enum":["hide","reveal","new","invert","enable","disable","clear","remove"]},"region":{},"feather":{"type":"number"},"start":{"type":"string","enum":["visible","hidden"]}},"required":["layer"]}},
             {"name":"set_effects","description":format!("Replace a layer's effect stack. {effect_desc}"),"inputSchema":{"type":"object","properties":{"layer":{"type":"string"},"effects":{"type":"array","items":{"type":"object"}}},"required":["layer","effects"]}},
             {"name":"apply_style","description":format!("Premium one-call look: set an art-directed effect stack on a layer or item (`target`), tuned for polished slot / casual-game art. Styles: {}. `color` tints it, `size` is the feature size in px (bevel, outline weight; default 6, ~2.5% of the sprite). mode: replace (default) or append. On a sprite target, `finish` sets the post stack instead: {}. Everything stays editable afterwards.", osl_core::styles::STYLES.iter().map(|s| format!("{} ({})", s.name, s.about)).collect::<Vec<_>>().join("; "), osl_core::styles::FINISHES.iter().map(|s| format!("{} ({})", s.name, s.about)).collect::<Vec<_>>().join("; ")),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"layer or item id (or sprite id with `finish`)"},"style":{"type":"string","enum": osl_core::styles::STYLES.iter().map(|s| s.name).collect::<Vec<_>>()},"color":{"type":"string"},"size":{"type":"number"},"mode":{"type":"string","enum":["replace","append"]},"finish":{"type":"string","enum": osl_core::styles::FINISHES.iter().map(|s| s.name).collect::<Vec<_>>()}},"required":["target"]}},
             {"name":"set_material","description":format!("Give an item (or every item of a layer) a named material that owns its fill and lights it: ramp, bevel/volume, outline stack (light lip + dark ink), specular, texture, contact shadow — consistent with the sprite's light. Materials: {}. Overrides: color (tint), size (feature px, default ≈7% of the item), outline, shadow, sparkle (bools). material \"none\" removes it. Item `effects` still apply after the material's.", osl_core::materials::MATERIALS.iter().map(|m| format!("{} ({})", m.name, m.about)).collect::<Vec<_>>().join("; ")),"inputSchema":{"type":"object","properties":{"target":{"type":"string","description":"item or layer id"},"material":{"type":"string","enum": osl_core::materials::MATERIALS.iter().map(|m| m.name).chain(["none"]).collect::<Vec<_>>()},"color":{"type":"string"},"size":{"type":"number"},"outline":{"type":"boolean"},"shadow":{"type":"boolean"},"sparkle":{"type":"boolean"}},"required":["target","material"]}},
@@ -259,7 +260,7 @@ impl Server {
                 for (i, g) in a["batch"].as_array().ok_or("'batch' must be an array")?.iter().enumerate() {
                     let mut g = g.clone();
                     g["target"] = json!(target);
-                    for k in ["brush", "humanize", "stabilize", "color"] {
+                    for k in ["brush", "humanize", "stabilize", "color", "clip"] {
                         if g.get(k).is_none() {
                             if let Some(v) = a.get(k) {
                                 g[k] = v.clone();
@@ -302,6 +303,9 @@ impl Server {
                 }
                 let style = Style::filled(st("color").unwrap_or("#1b1b22"));
                 let id = p.add_item(req("target")?, st("name").unwrap_or("paint"), Shape::Brush { strokes, brush }, Some(style), Transform::default())?;
+                if let Some(c) = a.get("clip").filter(|c| !c.is_null()) {
+                    p.item_mut(&id)?.clip = Some(region_arg(c).map_err(|e| format!("clip: {e}"))?);
+                }
                 Ok(Out::Json(json!({"id": id})))
             }
             "paint_form" => {
@@ -335,6 +339,41 @@ impl Server {
                 let id = req("id")?;
                 p.patch(id, a.get("patch").ok_or("missing 'patch'")?)?;
                 Ok(Out::Json(p.node_json(id)?))
+            }
+            "mask" => {
+                let lid = req("layer")?;
+                let action = st("action").unwrap_or("hide");
+                let region = match a.get("region").filter(|r| !r.is_null()) {
+                    Some(r) => Some(region_arg(r).map_err(|e| format!("region: {e}"))?),
+                    None => None,
+                };
+                let l = p.layer_mut(lid)?;
+                match action {
+                    "hide" | "reveal" => {
+                        let region = region.ok_or("hide/reveal need a 'region'")?;
+                        let m = l.mask.get_or_insert_with(|| LayerMask { reveal_all: st_start(a), ..LayerMask::default() });
+                        m.enabled = true;
+                        m.edits.push(MaskEdit { hide: action == "hide", region, strokes: vec![], brush: None, feather: num("feather").unwrap_or(0.0) });
+                    }
+                    "new" => l.mask = Some(LayerMask { reveal_all: st_start(a), ..LayerMask::default() }),
+                    "invert" => {
+                        let m = l.mask.get_or_insert_with(LayerMask::default);
+                        m.reveal_all = !m.reveal_all;
+                        for e in &mut m.edits {
+                            e.hide = !e.hide;
+                        }
+                    }
+                    "enable" | "disable" => l.mask.get_or_insert_with(LayerMask::default).enabled = action == "enable",
+                    "clear" => {
+                        if let Some(m) = l.mask.as_mut() {
+                            m.edits.clear();
+                        }
+                    }
+                    "remove" => l.mask = None,
+                    _ => return Err(format!("unknown action '{action}' (hide, reveal, new, invert, enable, disable, clear, remove)")),
+                }
+                let n = l.mask.as_ref().map(|m| m.edits.len()).unwrap_or(0);
+                Ok(Out::Text(format!("mask on {lid}: {}", if l.mask.is_some() { format!("{n} edit(s)") } else { "none".into() })))
             }
             "set_effects" => {
                 let id = req("layer")?;
@@ -658,7 +697,48 @@ fn add_one(p: &mut Project, target: &str, a: &Value) -> R<String> {
     if let Some(m) = a.get("material").filter(|m| !m.is_null()) {
         p.patch(&id, &json!({ "material": m }))?;
     }
+    if let Some(c) = a.get("clip").filter(|c| !c.is_null()) {
+        p.item_mut(&id)?.clip = Some(region_arg(c).map_err(|e| format!("clip: {e}"))?);
+    }
     Ok(id)
+}
+
+/// `start: "hidden"` makes a new mask hide everything until revealed (default: visible).
+fn st_start(a: &Value) -> bool {
+    a.get("start").and_then(|v| v.as_str()) != Some("hidden")
+}
+
+/// A region (sprite px, even-odd) from `{rect: [x,y,w,h]}`, `{ellipse: [cx,cy,rx,ry]}`,
+/// `{polygon: [[x,y],...]}`, `{polygons: [[[x,y],...], ...]}` or a bare list of polygons.
+fn region_arg(v: &Value) -> R<Vec<Vec<[f32; 2]>>> {
+    let nums = |v: &Value| -> Vec<f32> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default() };
+    let poly = |v: &Value| -> Vec<[f32; 2]> {
+        v.as_array().map(|a| a.iter().map(|q| { let n = nums(q); [n.first().copied().unwrap_or(0.0), n.get(1).copied().unwrap_or(0.0)] }).collect()).unwrap_or_default()
+    };
+    let out: Vec<Vec<[f32; 2]>> = if let Some(r) = v.get("rect") {
+        let n = nums(r);
+        if n.len() < 4 {
+            return Err("rect needs [x, y, w, h]".into());
+        }
+        vec![vec![[n[0], n[1]], [n[0] + n[2], n[1]], [n[0] + n[2], n[1] + n[3]], [n[0], n[1] + n[3]]]]
+    } else if let Some(e) = v.get("ellipse") {
+        let n = nums(e);
+        if n.len() < 4 {
+            return Err("ellipse needs [cx, cy, rx, ry]".into());
+        }
+        vec![osl_core::selection::ellipse_polygon([n[0] - n[2], n[1] - n[3]], [n[0] + n[2], n[1] + n[3]])]
+    } else if let Some(pg) = v.get("polygon") {
+        vec![poly(pg)]
+    } else if let Some(pgs) = v.get("polygons").or(v.as_array().map(|_| v)) {
+        pgs.as_array().map(|a| a.iter().map(poly).collect()).unwrap_or_default()
+    } else {
+        return Err("expected {rect}, {ellipse}, {polygon} or {polygons}".into());
+    };
+    let out: Vec<Vec<[f32; 2]>> = out.into_iter().filter(|c| c.len() >= 3).collect();
+    if out.is_empty() {
+        return Err("region has no polygon with 3+ points".into());
+    }
+    Ok(out)
 }
 
 /// Contact sheet of sprites, each fitted in a cell, with checkerboard.
@@ -738,6 +818,30 @@ mod tests {
         let r = s.handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).unwrap();
         assert!(r["result"]["isError"] != json!(true), "{name}: {r}");
         r["result"]["content"][0]["text"].clone()
+    }
+
+    #[test]
+    fn mask_and_clip_regions() {
+        let mut s = Server::new(None);
+        let sid: Value = serde_json::from_str(call(&mut s, "add_sprite", json!({"name":"m","width":64,"height":64})).as_str().unwrap()).unwrap();
+        let sid = sid["id"].as_str().unwrap().to_string();
+        let lid: Value = serde_json::from_str(call(&mut s, "add_layer", json!({"sprite":sid})).as_str().unwrap()).unwrap();
+        let lid = lid["id"].as_str().unwrap().to_string();
+        let it: Value = serde_json::from_str(call(&mut s, "add_shape", json!({"target":lid,"shape":{"type":"rect","w":64,"h":64},"x":32,"y":32,"style":{"fill":"#ff0000"},
+            "clip":{"ellipse":[32,32,20,20]}})).as_str().unwrap()).unwrap();
+        assert!(s.project.item(it["id"].as_str().unwrap()).unwrap().clip.is_some());
+        call(&mut s, "mask", json!({"layer":lid,"action":"hide","region":{"rect":[0,0,32,64]}}));
+        let l = s.project.sprites[0].layers.iter().find(|l| l.id == lid).unwrap();
+        assert_eq!(l.mask.as_ref().unwrap().edits.len(), 1);
+        let pm = osl_core::render::render_sprite(s.project.sprite(&sid).unwrap(), 1.0);
+        let a = |x: u32, y: u32| pm.pixel(x, y).unwrap().alpha();
+        assert_eq!(a(20, 32), 0, "hidden by the mask");
+        assert_eq!(a(44, 32), 255, "inside the clip, right of the mask");
+        assert_eq!(a(60, 4), 0, "outside the clip ellipse");
+        let r = s.handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mask","arguments":{"layer":lid,"action":"hide"}}})).unwrap();
+        assert_eq!(r["result"]["isError"], json!(true), "hide without region is an error");
+        call(&mut s, "mask", json!({"layer":lid,"action":"remove"}));
+        assert!(s.project.sprites[0].layers.iter().find(|l| l.id == lid).unwrap().mask.is_none());
     }
 
     #[test]
