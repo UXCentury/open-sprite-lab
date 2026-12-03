@@ -13,14 +13,14 @@ pub struct RecipeInfo {
 
 pub const RECIPES: &[RecipeInfo] = &[
     RecipeInfo { name: "bone", about: "Cartoon bone item: form-lit ivory with a light-weighted ink line, optional leather rope wraps", params: "color, ink, length, angle, rope (bool), rope_color, size" },
-    RecipeInfo { name: "claw_slash", about: "Glowing claw/blade slash VFX with white-hot core and sparks", params: "color, count, length, angle, sparks (int), size" },
+    RecipeInfo { name: "claw_slash", about: "Glowing claw/blade slash VFX: white-hot cores, colored glow, a blurred motion smear, sparks and dots", params: "color, count, length, angle, sparks (int), size" },
     RecipeInfo { name: "icon_tile", about: "Chamfered card/inventory tile: starry nebula background in a polished metal frame", params: "color (bg), frame_color, size, bg (bool)" },
     RecipeInfo { name: "rune_stone", about: "Faceted gem crystal with a carved, glowing rune", params: "color, rune (ᚠ ᛏ ᚢ ᛉ ᚱ ᛟ or a letter), sides, size, seed" },
     RecipeInfo { name: "score_digits", about: "Carved gradient display text for scores/counters", params: "text, top (color), bottom (color), ink, size (px glyph height)" },
     RecipeInfo { name: "chain", about: "Sagging polished metal chain (metal ramp from color)", params: "color, length, sag, link (px), angle, size" },
     RecipeInfo { name: "smoke_puff", about: "Billowing smoke/dust cloud: three form-lit billows plus stray wisps (color tints it: grey smoke, orange dust…)", params: "color, size, seed" },
     RecipeInfo { name: "potion", about: "Round potion flask: see-through glass with rim light, glowing glittering liquid with a meniscus, cork, lip and glint", params: "color, level (0..1), size" },
-    RecipeInfo { name: "flame_sword", about: "Steel sword with gold guard, wrapped grip, gem pommel, wreathed in fire", params: "fire (color), gem (color), size" },
+    RecipeInfo { name: "flame_sword", about: "Steel sword with a gold guard, wrapped leather grip and gem pommel, wreathed in hot-cored fire and embers", params: "fire (color), gem (color), size" },
     RecipeInfo { name: "slime", about: "Cute glossy slime monster: lit jelly body with inner glow, bubbles, big eyes and blush", params: "color, size" },
     RecipeInfo { name: "portal", about: "Glowing magic vortex portal with rings and sparks", params: "color, size" },
     RecipeInfo { name: "impact", about: "Comic impact burst VFX: hot core, layered inked bursts, shockwave ring, shards and debris (try make_frames on it)", params: "color, edge (outer burst color), size" },
@@ -141,21 +141,36 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
 
     match recipe {
         "claw_slash" => {
-            let color = s(params, "color", "#ff2333").to_string();
+            let col = c(params, "color", "#ff2333");
+            let ang = f(params, "angle", -30.0);
+            let n = u(params, "count", 3);
+            let len = f(params, "length", w * 0.78 / k) * k;
+            // motion smear: the same claws, wider and blurred, trailing behind
+            let smear = p.add_layer(&sid, "smear")?;
+            p.add_item(&smear, "smear", sh(json!({"type":"slash","length":len*0.92,"width":w*0.13,"count":n,"curve":0.35})),
+                Some(st(json!({"fill": col.with_alpha(0.22), "stroke": null}))), Transform::at(w / 2.0 - w * 0.015, h / 2.0 + h * 0.015).rot(ang))?;
+            p.layer_mut(&smear)?.effects = vec![fx(json!({"type":"blur","radius": w*0.04}))];
             let glow = p.add_layer(&sid, "slash")?;
-            p.add_item(&glow, "slash", sh(json!({"type":"slash","length":w*0.78,"width":w*0.07,"count":u(params,"count",3),"curve":0.35})),
-                Some(st(json!({"fill": color}))), center.rot(f(params, "angle", -30.0)))?;
+            p.add_item(&glow, "slash", sh(json!({"type":"slash","length":len,"width":w*0.07,"count":n,"curve":0.35})),
+                Some(st(json!({"fill": col, "stroke": null}))), center.rot(ang))?;
             p.layer_mut(&glow)?.effects = vec![
-                fx(json!({"type":"glow","color": color,"radius": w*0.05,"strength":1.4})),
-                fx(json!({"type":"glow","color": format!("{}88", &color[..7.min(color.len())]),"radius": w*0.12,"strength":0.8})),
+                fx(json!({"type":"core","color":"#fff6f2","width": w*0.009,"strength":0.9})),
+                fx(json!({"type":"outline_stack","rings":[{"color": col.deepen(0.5),"width": 1.2*k}]})),
+                fx(json!({"type":"glow","color": col,"radius": w*0.035,"strength":1.4})),
+                fx(json!({"type":"glow","color": col.with_alpha(0.55),"radius": w*0.11,"strength":0.8})),
             ];
             let n = u(params, "sparks", 26);
             if n > 0 {
                 let sp = p.add_layer(&sid, "sparks")?;
-                p.add_item(&sp, "sparks", sh(json!({"type":"sparks","count":n,"rx":w*0.42,"ry":h*0.3,"size":w*0.035,"kind":"diamond"})),
-                    Some(st(json!({"fill": color}))), center.rot(f(params, "angle", -30.0)))?;
-                p.layer_mut(&sp)?.effects = vec![fx(json!({"type":"glow","color": color,"radius":w*0.02,"strength":1.0}))];
+                p.add_item(&sp, "sparks", sh(json!({"type":"sparks","count":n,"rx":w*0.42,"ry":h*0.3,"size":w*0.03,"kind":"diamond"})),
+                    Some(st(json!({"fill": col.brighten(0.5), "stroke": null}))), center.rot(ang))?;
+                p.add_item(&sp, "dots", sh(json!({"type":"sparks","count":n / 2,"rx":w*0.45,"ry":h*0.34,"size":w*0.016,"kind":"dot","seed":9})),
+                    Some(st(json!({"fill": "#ffffff", "stroke": null}))), center.rot(ang))?;
+                p.layer_mut(&sp)?.effects = vec![
+                    fx(json!({"type":"core","color":"#ffffff","width": w*0.006,"strength":0.8})),
+                    fx(json!({"type":"glow","color": col,"radius":w*0.02,"strength":1.1}))];
             }
+            p.sprite_mut(&sid)?.post = crate::styles::finish_effects("premium")?;
             p.sprite_mut(&sid)?.tags.push("vfx".into());
         }
         "icon_tile" => {
@@ -262,28 +277,57 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
             }
             match recipe {
                 "flame_sword" => {
-                    let fire = s(params, "fire", "#ff5a14").to_string();
-                    let back = layer(p, &sid, "fire_back", json!({"effects": [{"type":"glow","color": fire,"radius":18,"strength":1.0}]}))?;
-                    let blade = layer(p, &sid, "blade", json!({"effects": [{"type":"bevel","size":3,"strength":0.9},{"type":"rim_light","color":"#ffffff88","width":2},{"type":"outline","color":"#1a1420","width":3}]}))?;
-                    put(p, &blade, json!([
-                        {"name":"blade","shape":{"type":"path","closed":true,"points":[[-14,-80],[0,-108],[14,-80],[11,52],[-11,52]]},"style":{"fill":{"linear":{"from":[-12,0],"to":[12,0],"stops":[[0,"#f2f6fa"],[0.48,"#c3ced9"],[0.52,"#8b99a8"],[1,"#6c7a8a"]]}},"stroke":null,"wobble":0.6},"x":140,"y":112,"rotation":45},
-                        {"name":"guard","shape":{"type":"rect","w":64,"h":13,"radius":6},"style":{"fill":"#d4a531","stroke":null,"wobble":0.6},"x":102,"y":150,"rotation":45},
-                        {"name":"grip","shape":{"type":"rect","w":13,"h":46,"radius":5},"style":{"fill":"#5a2e1c","stroke":null},"x":82,"y":170,"rotation":45},
-                        {"name":"pommel","shape":{"type":"gem","radius":11,"sides":6,"seed":3},"style":{"fill": s(params,"gem","#ff3355"),"stroke":null},"x":63,"y":189}
-                    ]))?;
+                    let fire = c(params, "fire", "#ff5a14");
+                    let gem = c(params, "gem", "#ff3355");
+                    let ink = "#1a1420";
+                    // the sword lies on the 45° diagonal: t = 0 at the pommel, 1 at the tip
+                    let at = |t: f32| (40.0 + t * 160.0, 226.0 - t * 160.0);
+                    let back = layer(p, &sid, "fire_back", json!({"effects":[
+                        {"type":"core","color": fire.brighten(0.5),"width":14,"strength":0.8},
+                        {"type":"glow","color": fire.with_alpha(0.8),"radius":20,"strength":1.0}]}))?;
+                    let blade = layer(p, &sid, "blade", json!({"effects":[
+                        {"type":"metal","preset":"steel","profile":"ridge","size":7,"specular":1.2,"detail":0.3},
+                        {"type":"rim_light","color": fire.brighten(0.35).with_alpha(0.85),"width":6,"angle":300,"softness":0.7},
+                        {"type":"outline_stack","light":0.6,"rings":[{"color": ink,"width":3}]}]}))?;
+                    let (bx, by) = at(0.62);
+                    put_clean(p, &blade, json!([
+                        {"name":"blade","shape":{"type":"path","closed":true,"points":[[-15,-58],[0,-92],[15,-58],[12,88],[-12,88]]},"style":{"fill":"#c3ced9"},"x":bx,"y":by,"rotation":45}]))?;
+                    let guard = layer(p, &sid, "guard", json!({"effects":[
+                        {"type":"metal","preset":"slot_gold","profile":"dome","size":5,"specular":1.2,"detail":0.3},
+                        {"type":"outline_stack","light":0.6,"rings":[{"color":"#3a1a04","width":2.6}]},
+                        {"type":"drop_shadow","color":"#00000060","dx":2,"dy":4,"blur":3}]}))?;
+                    let (gx, gy) = at(0.3);
+                    put_clean(p, &guard, json!([
+                        {"name":"guard","shape":{"type":"path","smooth":true,"closed":true,"points":[[-40,-4],[-30,-9],[0,-7],[30,-9],[40,-4],[34,6],[0,8],[-34,6]]},"style":{"fill":"#d4a531"},"x":gx,"y":gy,"rotation":45},
+                        {"name":"knob","shape":{"type":"ellipse","rx":7,"ry":7},"style":{"fill":"#d4a531"},"x":gx - 28.0,"y":gy - 28.0},
+                        {"name":"knob","shape":{"type":"ellipse","rx":7,"ry":7},"style":{"fill":"#d4a531"},"x":gx + 28.0,"y":gy + 28.0}]))?;
+                    let grip = layer(p, &sid, "grip", json!({"effects":[
+                        {"type":"form_light","shadow":"#24100a","light":"#9a5a36","occlusion":0.5,"specular":0.2},
+                        {"type":"outline_stack","rings":[{"color": ink,"width":2.6}]}]}))?;
+                    let (hx, hy) = at(0.17);
+                    put_clean(p, &grip, json!([{"name":"grip","shape":{"type":"rect","w":14,"h":44,"radius":5},"style":{"fill":"#5a2e1c"},"x":hx,"y":hy,"rotation":45}]))?;
                     let wraps = layer(p, &sid, "wraps", json!({"clip": true}))?;
-                    let mut strokes = vec![];
-                    for k in 0..4 {
-                        let (cx, cy) = (74.0 + k as f32 * 6.5, 178.0 - k as f32 * 6.5);
-                        strokes.push(json!({"name":"wrap","shape":{"type":"stroke","points":[[cx-9.0, cy-3.0, 1],[cx+3.0, cy+9.0, 1]],"width":3.2},"style":{"fill":"#2b130b"},"x":0,"y":0}));
-                    }
+                    let strokes: Vec<Value> = (0..5).map(|k| {
+                        let (cx, cy) = at(0.08 + k as f32 * 0.04);
+                        json!({"name":"wrap","shape":{"type":"stroke","points":[[cx-9.0, cy-4.0, 1],[cx+4.0, cy+9.0, 1]],"width":2.6},"style":{"fill":"#1e0c06","stroke":null},"x":0,"y":0})
+                    }).collect();
                     put(p, &wraps, json!(strokes))?;
-                    let front = layer(p, &sid, "fire_front", json!({"opacity":0.92,"effects":[{"type":"glow","color": fire,"radius":8,"strength":0.8}]}))?;
-                    for (i, (t, h)) in [(0.1f32, 44.0f32), (0.3, 62.0), (0.5, 70.0), (0.7, 58.0), (0.88, 40.0)].iter().enumerate() {
-                        let (x, y) = (122.0 + t * 78.0, 152.0 - t * 78.0);
-                        let (tgt, fw, fh) = if i % 2 == 1 { (&back, 44.0, h * 1.25) } else { (&front, 34.0, *h) };
-                        put(p, tgt, json!([{"name":"flame","shape":{"type":"flame","w":fw,"h":fh,"tongues":4,"seed":i+1},"style":{"fill": fire,"wobble":0.6},"x":x,"y":y}]))?;
+                    let pommel = layer(p, &sid, "pommel", json!({}))?;
+                    p.patch(&pommel, &json!({"effects": styled("gem", Some(gem), 3.0)?}))?;
+                    let (px, py) = at(0.065);
+                    put_clean(p, &pommel, json!([{"name":"pommel","shape":{"type":"gem","radius":13,"sides":6,"seed":3},"style":{"fill": gem},"x":px,"y":py}]))?;
+                    let front = layer(p, &sid, "fire_front", json!({"opacity":0.95,"effects":[
+                        {"type":"core","color":"#fff3b0","width":9,"strength":1.0},
+                        {"type":"glow","color": fire.brighten(0.3),"radius":8,"strength":0.9}]}))?;
+                    for (i, (t, fh)) in [(0.4f32, 44.0f32), (0.52, 58.0), (0.64, 66.0), (0.76, 58.0), (0.88, 46.0), (0.97, 32.0)].iter().enumerate() {
+                        let (x, y) = at(*t);
+                        let (tgt, fw, fh, col) = if i % 2 == 1 { (&back, 46.0, fh * 1.3, fire.deepen(0.25)) } else { (&front, 34.0, *fh, fire) };
+                        put_clean(p, tgt, json!([{"name":"flame","shape":{"type":"flame","w":fw,"h":fh,"tongues":4,"seed":i+1},"style":{"fill": col,"details":false},"x":x + 4.0,"y":y - fh * 0.28}]))?;
                     }
+                    let embers = layer(p, &sid, "embers", json!({"effects":[{"type":"glow","color": fire,"radius":5,"strength":1.0}]}))?;
+                    let (ex, ey) = at(0.68);
+                    put_clean(p, &embers, json!([{"shape":{"type":"sparks","count":14,"rx":70,"ry":60,"size":6,"kind":"dot","seed":5},"style":{"fill": fire.brighten(0.6)},"x":ex,"y":ey - 30.0}]))?;
+                    p.sprite_mut(&sid)?.post = crate::styles::finish_effects("warm")?;
                 }
                 "bone" => {
                     let col = c(params, "color", "#efe2c4");

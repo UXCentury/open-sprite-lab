@@ -289,7 +289,7 @@
       "layers": [
         {
           "id": "layer_9",
-          "name": "slash",
+          "name": "smear",
           "visible": true,
           "locked": false,
           "opacity": 1.0,
@@ -298,6 +298,53 @@
           "items": [
             {
               "id": "item_10",
+              "name": "smear",
+              "visible": true,
+              "transform": {
+                "x": 186.24,
+                "y": 197.76,
+                "rotation": -30.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "slash",
+                "length": 275.55838,
+                "width": 49.92,
+                "count": 3,
+                "spacing": null,
+                "curve": 0.35
+              },
+              "style": {
+                "fill": "#ff233338",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "blur",
+              "radius": 15.36
+            }
+          ]
+        },
+        {
+          "id": "layer_11",
+          "name": "slash",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_12",
               "name": "slash",
               "visible": true,
               "transform": {
@@ -329,21 +376,39 @@
           ],
           "effects": [
             {
+              "type": "core",
+              "color": "#fff6f2",
+              "width": 3.4559999,
+              "strength": 0.9
+            },
+            {
+              "type": "outline_stack",
+              "rings": [
+                {
+                  "color": "#960f29",
+                  "width": 1.8000001,
+                  "inner": false,
+                  "bottom": null
+                }
+              ],
+              "angle": 120.0
+            },
+            {
               "type": "glow",
               "color": "#ff2333",
-              "radius": 19.2,
+              "radius": 13.440001,
               "strength": 1.4
             },
             {
               "type": "glow",
-              "color": "#ff233388",
-              "radius": 46.079998,
+              "color": "#ff23338c",
+              "radius": 42.239998,
               "strength": 0.8
             }
           ]
         },
         {
-          "id": "layer_11",
+          "id": "layer_13",
           "name": "sparks",
           "visible": true,
           "locked": false,
@@ -352,7 +417,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_12",
+              "id": "item_14",
               "name": "sparks",
               "visible": true,
               "transform": {
@@ -367,12 +432,43 @@
                 "count": 26,
                 "rx": 161.28,
                 "ry": 115.200005,
-                "size": 13.440001,
+                "size": 11.5199995,
                 "seed": 0,
                 "kind": "diamond"
               },
               "style": {
-                "fill": "#ff2333",
+                "fill": "#ff524f",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_15",
+              "name": "dots",
+              "visible": true,
+              "transform": {
+                "x": 192.0,
+                "y": 192.0,
+                "rotation": -30.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "sparks",
+                "count": 13,
+                "rx": 172.79999,
+                "ry": 130.56,
+                "size": 6.144,
+                "seed": 9,
+                "kind": "dot"
+              },
+              "style": {
+                "fill": "#ffffff",
                 "stroke": null,
                 "wobble": 0.0,
                 "seed": 0,
@@ -385,10 +481,16 @@
           ],
           "effects": [
             {
+              "type": "core",
+              "color": "#ffffff",
+              "width": 2.304,
+              "strength": 0.8
+            },
+            {
               "type": "glow",
               "color": "#ff2333",
               "radius": 7.68,
-              "strength": 1.0
+              "strength": 1.1
             }
           ]
         }
@@ -396,10 +498,30 @@
       "tags": [
         "vfx"
       ],
-      "post": []
+      "post": [
+        {
+          "type": "bloom",
+          "threshold": 0.8,
+          "radius": 6.0,
+          "strength": 0.45,
+          "tint": null
+        },
+        {
+          "type": "sharpen",
+          "amount": 0.45,
+          "radius": 1.0
+        },
+        {
+          "type": "color_adjust",
+          "hue": 0.0,
+          "saturation": 1.08,
+          "brightness": 0.0,
+          "contrast": 1.04
+        }
+      ]
     },
     {
-      "id": "sprite_13",
+      "id": "sprite_16",
       "name": "icon_tile",
       "width": 256,
       "height": 256,
@@ -407,7 +529,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_14",
+          "id": "layer_17",
           "name": "background",
           "visible": true,
           "locked": false,
@@ -416,7 +538,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_15",
+              "id": "item_18",
               "name": "tile",
               "visible": true,
               "transform": {
@@ -494,7 +616,7 @@
           ]
         },
         {
-          "id": "layer_16",
+          "id": "layer_19",
           "name": "frame",
           "visible": true,
           "locked": false,
@@ -503,7 +625,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_17",
+              "id": "item_20",
               "name": "frame",
               "visible": true,
               "transform": {
@@ -588,7 +710,7 @@
       "post": []
     },
     {
-      "id": "sprite_18",
+      "id": "sprite_21",
       "name": "rune_stone",
       "width": 256,
       "height": 256,
@@ -596,7 +718,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_19",
+          "id": "layer_22",
           "name": "stone",
           "visible": true,
           "locked": false,
@@ -605,7 +727,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_20",
+              "id": "item_23",
               "name": "gem",
               "visible": true,
               "transform": {
@@ -688,7 +810,7 @@
           ]
         },
         {
-          "id": "layer_21",
+          "id": "layer_24",
           "name": "rune",
           "visible": true,
           "locked": false,
@@ -697,7 +819,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_22",
+              "id": "item_25",
               "name": "rune",
               "visible": true,
               "transform": {
@@ -785,7 +907,7 @@
       ]
     },
     {
-      "id": "sprite_23",
+      "id": "sprite_26",
       "name": "score_digits",
       "width": 902,
       "height": 163,
@@ -793,7 +915,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_24",
+          "id": "layer_27",
           "name": "ink",
           "visible": true,
           "locked": false,
@@ -802,7 +924,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_25",
+              "id": "item_28",
               "name": "ink",
               "visible": true,
               "transform": {
@@ -845,7 +967,7 @@
           ]
         },
         {
-          "id": "layer_26",
+          "id": "layer_29",
           "name": "face",
           "visible": true,
           "locked": false,
@@ -854,7 +976,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_27",
+              "id": "item_30",
               "name": "face",
               "visible": true,
               "transform": {
@@ -938,7 +1060,7 @@
       "post": []
     },
     {
-      "id": "sprite_28",
+      "id": "sprite_31",
       "name": "chain",
       "width": 256,
       "height": 256,
@@ -946,7 +1068,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_29",
+          "id": "layer_32",
           "name": "chain",
           "visible": true,
           "locked": false,
@@ -955,7 +1077,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_30",
+              "id": "item_33",
               "name": "chain",
               "visible": true,
               "transform": {
@@ -1070,7 +1192,7 @@
       "post": []
     },
     {
-      "id": "sprite_31",
+      "id": "sprite_34",
       "name": "smoke_puff",
       "width": 256,
       "height": 256,
@@ -1078,7 +1200,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_32",
+          "id": "layer_35",
           "name": "back",
           "visible": true,
           "locked": false,
@@ -1087,7 +1209,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_33",
+              "id": "item_36",
               "name": "cloud",
               "visible": true,
               "transform": {
@@ -1151,7 +1273,7 @@
           ]
         },
         {
-          "id": "layer_34",
+          "id": "layer_37",
           "name": "left",
           "visible": true,
           "locked": false,
@@ -1160,7 +1282,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_35",
+              "id": "item_38",
               "name": "cloud",
               "visible": true,
               "transform": {
@@ -1224,7 +1346,7 @@
           ]
         },
         {
-          "id": "layer_36",
+          "id": "layer_39",
           "name": "front",
           "visible": true,
           "locked": false,
@@ -1233,7 +1355,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_37",
+              "id": "item_40",
               "name": "cloud",
               "visible": true,
               "transform": {
@@ -1297,7 +1419,7 @@
           ]
         },
         {
-          "id": "layer_38",
+          "id": "layer_41",
           "name": "wisps",
           "visible": true,
           "locked": false,
@@ -1306,7 +1428,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_39",
+              "id": "item_42",
               "name": "cloud",
               "visible": true,
               "transform": {
@@ -1335,7 +1457,7 @@
               }
             },
             {
-              "id": "item_40",
+              "id": "item_43",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -1362,7 +1484,7 @@
               }
             },
             {
-              "id": "item_41",
+              "id": "item_44",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -1389,7 +1511,7 @@
               }
             },
             {
-              "id": "item_42",
+              "id": "item_45",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -1457,7 +1579,7 @@
       "post": []
     },
     {
-      "id": "sprite_43",
+      "id": "sprite_46",
       "name": "potion",
       "width": 256,
       "height": 256,
@@ -1465,7 +1587,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_44",
+          "id": "layer_47",
           "name": "ground_shadow",
           "visible": true,
           "locked": false,
@@ -1474,7 +1596,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_45",
+              "id": "item_48",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -1509,7 +1631,7 @@
           ]
         },
         {
-          "id": "layer_46",
+          "id": "layer_49",
           "name": "glass_back",
           "visible": true,
           "locked": false,
@@ -1518,7 +1640,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_47",
+              "id": "item_50",
               "name": "flask",
               "visible": true,
               "transform": {
@@ -1554,7 +1676,7 @@
           "effects": []
         },
         {
-          "id": "layer_48",
+          "id": "layer_51",
           "name": "liquid",
           "visible": true,
           "locked": false,
@@ -1563,7 +1685,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_49",
+              "id": "item_52",
               "name": "flask",
               "visible": true,
               "transform": {
@@ -1636,7 +1758,7 @@
           ]
         },
         {
-          "id": "layer_50",
+          "id": "layer_53",
           "name": "surface",
           "visible": true,
           "locked": false,
@@ -1645,7 +1767,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_51",
+              "id": "item_54",
               "name": "flask",
               "visible": true,
               "transform": {
@@ -1694,7 +1816,7 @@
           ]
         },
         {
-          "id": "layer_52",
+          "id": "layer_55",
           "name": "glass",
           "visible": true,
           "locked": false,
@@ -1703,7 +1825,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_53",
+              "id": "item_56",
               "name": "flask",
               "visible": true,
               "transform": {
@@ -1774,7 +1896,7 @@
           ]
         },
         {
-          "id": "layer_54",
+          "id": "layer_57",
           "name": "shine",
           "visible": true,
           "locked": false,
@@ -1783,7 +1905,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_55",
+              "id": "item_58",
               "name": "flask",
               "visible": true,
               "transform": {
@@ -1819,7 +1941,7 @@
           "effects": []
         },
         {
-          "id": "layer_56",
+          "id": "layer_59",
           "name": "cork",
           "visible": true,
           "locked": false,
@@ -1828,7 +1950,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_57",
+              "id": "item_60",
               "name": "flask",
               "visible": true,
               "transform": {
@@ -1897,7 +2019,7 @@
           ]
         },
         {
-          "id": "layer_58",
+          "id": "layer_61",
           "name": "lip",
           "visible": true,
           "locked": false,
@@ -1906,7 +2028,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_59",
+              "id": "item_62",
               "name": "flask",
               "visible": true,
               "transform": {
@@ -1969,7 +2091,7 @@
           ]
         },
         {
-          "id": "layer_60",
+          "id": "layer_63",
           "name": "glints",
           "visible": true,
           "locked": false,
@@ -1978,7 +2100,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_61",
+              "id": "item_64",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -2039,7 +2161,7 @@
       ]
     },
     {
-      "id": "sprite_62",
+      "id": "sprite_65",
       "name": "flame_sword",
       "width": 256,
       "height": 256,
@@ -2047,7 +2169,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_63",
+          "id": "layer_66",
           "name": "fire_back",
           "visible": true,
           "locked": false,
@@ -2056,56 +2178,159 @@
           "clip": false,
           "items": [
             {
-              "id": "item_76",
+              "id": "item_85",
               "name": "flame",
               "visible": true,
               "transform": {
-                "x": 145.4,
-                "y": 128.6,
+                "x": 127.2,
+                "y": 121.688,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
               },
               "shape": {
                 "type": "flame",
-                "w": 44.0,
-                "h": 77.5,
+                "w": 46.0,
+                "h": 75.399994,
                 "tongues": 4,
                 "seed": 2
               },
               "style": {
-                "fill": "#ff5a14",
+                "fill": "#cb3b0e",
                 "stroke": null,
-                "wobble": 0.6,
+                "wobble": 0.0,
                 "seed": 0,
                 "opacity": 1.0,
-                "details": true,
+                "details": false,
                 "texture": "",
                 "erase": false
               }
             },
             {
-              "id": "item_78",
+              "id": "item_87",
               "name": "flame",
               "visible": true,
               "transform": {
-                "x": 176.6,
-                "y": 97.4,
+                "x": 165.6,
+                "y": 83.288,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
               },
               "shape": {
                 "type": "flame",
-                "w": 44.0,
-                "h": 72.5,
+                "w": 46.0,
+                "h": 75.399994,
                 "tongues": 4,
                 "seed": 4
               },
               "style": {
-                "fill": "#ff5a14",
+                "fill": "#cb3b0e",
                 "stroke": null,
-                "wobble": 0.6,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": false,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_89",
+              "name": "flame",
+              "visible": true,
+              "transform": {
+                "x": 199.20001,
+                "y": 59.15199,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "flame",
+                "w": 46.0,
+                "h": 41.6,
+                "tongues": 4,
+                "seed": 6
+              },
+              "style": {
+                "fill": "#cb3b0e",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": false,
+                "texture": "",
+                "erase": false
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "core",
+              "color": "#ff8543",
+              "width": 14.0,
+              "strength": 0.8
+            },
+            {
+              "type": "glow",
+              "color": "#ff5a14cc",
+              "radius": 20.0,
+              "strength": 1.0
+            }
+          ]
+        },
+        {
+          "id": "layer_67",
+          "name": "blade",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_68",
+              "name": "blade",
+              "visible": true,
+              "transform": {
+                "x": 139.2,
+                "y": 126.8,
+                "rotation": 45.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "path",
+                "points": [
+                  [
+                    -15.0,
+                    -58.0
+                  ],
+                  [
+                    0.0,
+                    -92.0
+                  ],
+                  [
+                    15.0,
+                    -58.0
+                  ],
+                  [
+                    12.0,
+                    88.0
+                  ],
+                  [
+                    -12.0,
+                    88.0
+                  ]
+                ],
+                "closed": true,
+                "smooth": false
+              },
+              "style": {
+                "fill": "#c3ced9",
+                "stroke": null,
+                "wobble": 0.0,
                 "seed": 0,
                 "opacity": 1.0,
                 "details": true,
@@ -2116,16 +2341,43 @@
           ],
           "effects": [
             {
-              "type": "glow",
-              "color": "#ff5a14",
-              "radius": 18.0,
+              "type": "metal",
+              "preset": "steel",
+              "color": null,
+              "bands": 0,
+              "size": 7.0,
+              "angle": 120.0,
+              "ramp": null,
+              "detail": 0.3,
+              "profile": "ridge",
+              "specular": 1.2
+            },
+            {
+              "type": "rim_light",
+              "color": "#ff7935d9",
+              "width": 6.0,
+              "angle": 300.0,
+              "softness": 0.7,
               "strength": 1.0
+            },
+            {
+              "type": "outline_stack",
+              "rings": [
+                {
+                  "color": "#1a1420",
+                  "width": 3.0,
+                  "inner": false,
+                  "bottom": null
+                }
+              ],
+              "light": 0.6,
+              "angle": 120.0
             }
           ]
         },
         {
-          "id": "layer_64",
-          "name": "blade",
+          "id": "layer_69",
+          "name": "guard",
           "visible": true,
           "locked": false,
           "opacity": 1.0,
@@ -2133,12 +2385,12 @@
           "clip": false,
           "items": [
             {
-              "id": "item_65",
-              "name": "blade",
+              "id": "item_70",
+              "name": "guard",
               "visible": true,
               "transform": {
-                "x": 140.0,
-                "y": 112.0,
+                "x": 88.0,
+                "y": 178.0,
                 "rotation": 45.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
@@ -2147,91 +2399,45 @@
                 "type": "path",
                 "points": [
                   [
-                    -14.0,
-                    -80.0
+                    -40.0,
+                    -4.0
+                  ],
+                  [
+                    -30.0,
+                    -9.0
                   ],
                   [
                     0.0,
-                    -108.0
+                    -7.0
                   ],
                   [
-                    14.0,
-                    -80.0
+                    30.0,
+                    -9.0
                   ],
                   [
-                    11.0,
-                    52.0
+                    40.0,
+                    -4.0
                   ],
                   [
-                    -11.0,
-                    52.0
+                    34.0,
+                    6.0
+                  ],
+                  [
+                    0.0,
+                    8.0
+                  ],
+                  [
+                    -34.0,
+                    6.0
                   ]
                 ],
                 "closed": true,
-                "smooth": false
-              },
-              "style": {
-                "fill": {
-                  "linear": {
-                    "from": [
-                      -12.0,
-                      0.0
-                    ],
-                    "to": [
-                      12.0,
-                      0.0
-                    ],
-                    "stops": [
-                      [
-                        0.0,
-                        "#f2f6fa"
-                      ],
-                      [
-                        0.48,
-                        "#c3ced9"
-                      ],
-                      [
-                        0.52,
-                        "#8b99a8"
-                      ],
-                      [
-                        1.0,
-                        "#6c7a8a"
-                      ]
-                    ]
-                  }
-                },
-                "stroke": null,
-                "wobble": 0.6,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_66",
-              "name": "guard",
-              "visible": true,
-              "transform": {
-                "x": 102.0,
-                "y": 150.0,
-                "rotation": 45.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "rect",
-                "w": 64.0,
-                "h": 13.0,
-                "radius": 6.0,
-                "chamfer": 0.0
+                "smooth": true
               },
               "style": {
                 "fill": "#d4a531",
                 "stroke": null,
-                "wobble": 0.6,
+                "wobble": 0.0,
                 "seed": 0,
                 "opacity": 1.0,
                 "details": true,
@@ -2240,20 +2446,119 @@
               }
             },
             {
-              "id": "item_67",
+              "id": "item_71",
+              "name": "knob",
+              "visible": true,
+              "transform": {
+                "x": 60.0,
+                "y": 150.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 7.0,
+                "ry": 7.0
+              },
+              "style": {
+                "fill": "#d4a531",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_72",
+              "name": "knob",
+              "visible": true,
+              "transform": {
+                "x": 116.0,
+                "y": 206.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 7.0,
+                "ry": 7.0
+              },
+              "style": {
+                "fill": "#d4a531",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "metal",
+              "preset": "slot_gold",
+              "color": null,
+              "bands": 0,
+              "size": 5.0,
+              "angle": 120.0,
+              "ramp": null,
+              "detail": 0.3,
+              "profile": "dome",
+              "specular": 1.2
+            },
+            {
+              "type": "outline_stack",
+              "rings": [
+                {
+                  "color": "#3a1a04",
+                  "width": 2.6,
+                  "inner": false,
+                  "bottom": null
+                }
+              ],
+              "light": 0.6,
+              "angle": 120.0
+            },
+            {
+              "type": "drop_shadow",
+              "color": "#00000060",
+              "dx": 2.0,
+              "dy": 4.0,
+              "blur": 3.0
+            }
+          ]
+        },
+        {
+          "id": "layer_73",
+          "name": "grip",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_74",
               "name": "grip",
               "visible": true,
               "transform": {
-                "x": 82.0,
-                "y": 170.0,
+                "x": 67.2,
+                "y": 198.8,
                 "rotation": 45.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
               },
               "shape": {
                 "type": "rect",
-                "w": 13.0,
-                "h": 46.0,
+                "w": 14.0,
+                "h": 44.0,
                 "radius": 5.0,
                 "chamfer": 0.0
               },
@@ -2267,21 +2572,276 @@
                 "texture": "",
                 "erase": false
               }
+            }
+          ],
+          "effects": [
+            {
+              "type": "form_light",
+              "shadow": "#24100a",
+              "light": "#9a5a36",
+              "highlight": "#ffffff",
+              "angle": 120.0,
+              "elevation": 35.0,
+              "size": 0.0,
+              "occlusion": 0.5,
+              "specular": 0.2,
+              "shininess": 28.0,
+              "amount": 1.0
             },
             {
-              "id": "item_68",
+              "type": "outline_stack",
+              "rings": [
+                {
+                  "color": "#1a1420",
+                  "width": 2.6,
+                  "inner": false,
+                  "bottom": null
+                }
+              ],
+              "angle": 120.0
+            }
+          ]
+        },
+        {
+          "id": "layer_75",
+          "name": "wraps",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": true,
+          "items": [
+            {
+              "id": "item_76",
+              "name": "wrap",
+              "visible": true,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    43.8,
+                    209.2,
+                    1.0
+                  ],
+                  [
+                    56.8,
+                    222.2,
+                    1.0
+                  ]
+                ],
+                "width": 2.6,
+                "taper_start": 0.0,
+                "taper_end": 0.0,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1e0c06",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_77",
+              "name": "wrap",
+              "visible": true,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    50.199997,
+                    202.8,
+                    1.0
+                  ],
+                  [
+                    63.199997,
+                    215.8,
+                    1.0
+                  ]
+                ],
+                "width": 2.6,
+                "taper_start": 0.0,
+                "taper_end": 0.0,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1e0c06",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_78",
+              "name": "wrap",
+              "visible": true,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    56.6,
+                    196.4,
+                    1.0
+                  ],
+                  [
+                    69.6,
+                    209.4,
+                    1.0
+                  ]
+                ],
+                "width": 2.6,
+                "taper_start": 0.0,
+                "taper_end": 0.0,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1e0c06",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_79",
+              "name": "wrap",
+              "visible": true,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    63.0,
+                    190.0,
+                    1.0
+                  ],
+                  [
+                    76.0,
+                    203.0,
+                    1.0
+                  ]
+                ],
+                "width": 2.6,
+                "taper_start": 0.0,
+                "taper_end": 0.0,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1e0c06",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_80",
+              "name": "wrap",
+              "visible": true,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "stroke",
+                "points": [
+                  [
+                    69.399994,
+                    183.6,
+                    1.0
+                  ],
+                  [
+                    82.399994,
+                    196.6,
+                    1.0
+                  ]
+                ],
+                "width": 2.6,
+                "taper_start": 0.0,
+                "taper_end": 0.0,
+                "smooth": true
+              },
+              "style": {
+                "fill": "#1e0c06",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            }
+          ],
+          "effects": []
+        },
+        {
+          "id": "layer_81",
+          "name": "pommel",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_82",
               "name": "pommel",
               "visible": true,
               "transform": {
-                "x": 63.0,
-                "y": 189.0,
+                "x": 50.4,
+                "y": 215.6,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
               },
               "shape": {
                 "type": "gem",
-                "radius": 11.0,
+                "radius": 13.0,
                 "sides": 6,
                 "irregularity": 0.25,
                 "aspect": 1.0,
@@ -2301,220 +2861,72 @@
           ],
           "effects": [
             {
-              "type": "bevel",
-              "size": 3.0,
+              "type": "gemstone",
               "angle": 120.0,
-              "strength": 0.9,
-              "highlight": "#ffffffc8",
-              "shadow": "#000000a0"
+              "glow": 1.1,
+              "sparkles": 3,
+              "seed": 0
             },
             {
               "type": "rim_light",
-              "color": "#ffffff88",
-              "width": 2.0,
+              "color": "#ff7073d9",
+              "width": 2.6999998,
+              "angle": 300.0,
+              "softness": 0.7,
+              "strength": 1.0
+            },
+            {
+              "type": "rim_light",
+              "color": "#ffffffcc",
+              "width": 0.8,
               "angle": 120.0,
               "softness": 0.0,
               "strength": 1.0
             },
             {
-              "type": "outline",
-              "color": "#1a1420",
-              "width": 3.0
+              "type": "outline_stack",
+              "rings": [
+                {
+                  "color": "#47071f",
+                  "width": 1.0,
+                  "inner": false,
+                  "bottom": null
+                }
+              ],
+              "angle": 120.0
+            },
+            {
+              "type": "glow",
+              "color": "#ff4b5f8c",
+              "radius": 4.8,
+              "strength": 0.6
+            },
+            {
+              "type": "sparkle",
+              "count": 2,
+              "size": 7.2000003,
+              "color": "#ffffff",
+              "threshold": 0.88,
+              "seed": 0
             }
           ]
         },
         {
-          "id": "layer_69",
-          "name": "wraps",
-          "visible": true,
-          "locked": false,
-          "opacity": 1.0,
-          "blend": "normal",
-          "clip": true,
-          "items": [
-            {
-              "id": "item_70",
-              "name": "wrap",
-              "visible": true,
-              "transform": {
-                "x": 0.0,
-                "y": 0.0,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "stroke",
-                "points": [
-                  [
-                    65.0,
-                    175.0,
-                    1.0
-                  ],
-                  [
-                    77.0,
-                    187.0,
-                    1.0
-                  ]
-                ],
-                "width": 3.2,
-                "taper_start": 0.0,
-                "taper_end": 0.0,
-                "smooth": true
-              },
-              "style": {
-                "fill": "#2b130b",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_71",
-              "name": "wrap",
-              "visible": true,
-              "transform": {
-                "x": 0.0,
-                "y": 0.0,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "stroke",
-                "points": [
-                  [
-                    71.5,
-                    168.5,
-                    1.0
-                  ],
-                  [
-                    83.5,
-                    180.5,
-                    1.0
-                  ]
-                ],
-                "width": 3.2,
-                "taper_start": 0.0,
-                "taper_end": 0.0,
-                "smooth": true
-              },
-              "style": {
-                "fill": "#2b130b",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_72",
-              "name": "wrap",
-              "visible": true,
-              "transform": {
-                "x": 0.0,
-                "y": 0.0,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "stroke",
-                "points": [
-                  [
-                    78.0,
-                    162.0,
-                    1.0
-                  ],
-                  [
-                    90.0,
-                    174.0,
-                    1.0
-                  ]
-                ],
-                "width": 3.2,
-                "taper_start": 0.0,
-                "taper_end": 0.0,
-                "smooth": true
-              },
-              "style": {
-                "fill": "#2b130b",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_73",
-              "name": "wrap",
-              "visible": true,
-              "transform": {
-                "x": 0.0,
-                "y": 0.0,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "stroke",
-                "points": [
-                  [
-                    84.5,
-                    155.5,
-                    1.0
-                  ],
-                  [
-                    96.5,
-                    167.5,
-                    1.0
-                  ]
-                ],
-                "width": 3.2,
-                "taper_start": 0.0,
-                "taper_end": 0.0,
-                "smooth": true
-              },
-              "style": {
-                "fill": "#2b130b",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            }
-          ],
-          "effects": []
-        },
-        {
-          "id": "layer_74",
+          "id": "layer_83",
           "name": "fire_front",
           "visible": true,
           "locked": false,
-          "opacity": 0.92,
+          "opacity": 0.95,
           "blend": "normal",
           "clip": false,
           "items": [
             {
-              "id": "item_75",
+              "id": "item_84",
               "name": "flame",
               "visible": true,
               "transform": {
-                "x": 129.8,
-                "y": 144.2,
+                "x": 108.0,
+                "y": 149.68,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
@@ -2529,21 +2941,21 @@
               "style": {
                 "fill": "#ff5a14",
                 "stroke": null,
-                "wobble": 0.6,
+                "wobble": 0.0,
                 "seed": 0,
                 "opacity": 1.0,
-                "details": true,
+                "details": false,
                 "texture": "",
                 "erase": false
               }
             },
             {
-              "id": "item_77",
+              "id": "item_86",
               "name": "flame",
               "visible": true,
               "transform": {
-                "x": 161.0,
-                "y": 113.0,
+                "x": 146.4,
+                "y": 105.12001,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
@@ -2551,28 +2963,28 @@
               "shape": {
                 "type": "flame",
                 "w": 34.0,
-                "h": 70.0,
+                "h": 66.0,
                 "tongues": 4,
                 "seed": 3
               },
               "style": {
                 "fill": "#ff5a14",
                 "stroke": null,
-                "wobble": 0.6,
+                "wobble": 0.0,
                 "seed": 0,
                 "opacity": 1.0,
-                "details": true,
+                "details": false,
                 "texture": "",
                 "erase": false
               }
             },
             {
-              "id": "item_79",
+              "id": "item_88",
               "name": "flame",
               "visible": true,
               "transform": {
-                "x": 190.64,
-                "y": 83.36,
+                "x": 184.8,
+                "y": 72.32,
                 "rotation": 0.0,
                 "scale_x": 1.0,
                 "scale_y": 1.0
@@ -2580,14 +2992,70 @@
               "shape": {
                 "type": "flame",
                 "w": 34.0,
-                "h": 40.0,
+                "h": 46.0,
                 "tongues": 4,
                 "seed": 5
               },
               "style": {
                 "fill": "#ff5a14",
                 "stroke": null,
-                "wobble": 0.6,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": false,
+                "texture": "",
+                "erase": false
+              }
+            }
+          ],
+          "effects": [
+            {
+              "type": "core",
+              "color": "#fff3b0",
+              "width": 9.0,
+              "strength": 1.0
+            },
+            {
+              "type": "glow",
+              "color": "#ff7530",
+              "radius": 8.0,
+              "strength": 0.9
+            }
+          ]
+        },
+        {
+          "id": "layer_90",
+          "name": "embers",
+          "visible": true,
+          "locked": false,
+          "opacity": 1.0,
+          "blend": "normal",
+          "clip": false,
+          "items": [
+            {
+              "id": "item_91",
+              "name": "sparks",
+              "visible": true,
+              "transform": {
+                "x": 148.8,
+                "y": 87.2,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "sparks",
+                "count": 14,
+                "rx": 70.0,
+                "ry": 60.0,
+                "size": 6.0,
+                "seed": 5,
+                "kind": "dot"
+              },
+              "style": {
+                "fill": "#ff8e4c",
+                "stroke": null,
+                "wobble": 0.0,
                 "seed": 0,
                 "opacity": 1.0,
                 "details": true,
@@ -2600,17 +3068,37 @@
             {
               "type": "glow",
               "color": "#ff5a14",
-              "radius": 8.0,
-              "strength": 0.8
+              "radius": 5.0,
+              "strength": 1.0
             }
           ]
         }
       ],
       "tags": [],
-      "post": []
+      "post": [
+        {
+          "type": "bloom",
+          "threshold": 0.76,
+          "radius": 7.0,
+          "strength": 0.55,
+          "tint": "#ffd27a"
+        },
+        {
+          "type": "sharpen",
+          "amount": 0.45,
+          "radius": 1.0
+        },
+        {
+          "type": "color_adjust",
+          "hue": 0.0,
+          "saturation": 1.08,
+          "brightness": 0.0,
+          "contrast": 1.04
+        }
+      ]
     },
     {
-      "id": "sprite_80",
+      "id": "sprite_92",
       "name": "slime",
       "width": 256,
       "height": 256,
@@ -2618,7 +3106,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_81",
+          "id": "layer_93",
           "name": "shadow",
           "visible": true,
           "locked": false,
@@ -2627,7 +3115,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_82",
+              "id": "item_94",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -2662,7 +3150,7 @@
           ]
         },
         {
-          "id": "layer_83",
+          "id": "layer_95",
           "name": "body",
           "visible": true,
           "locked": false,
@@ -2671,7 +3159,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_84",
+              "id": "item_96",
               "name": "blob",
               "visible": true,
               "transform": {
@@ -2740,7 +3228,7 @@
               }
             },
             {
-              "id": "item_85",
+              "id": "item_97",
               "name": "drip",
               "visible": true,
               "transform": {
@@ -2839,7 +3327,7 @@
           ]
         },
         {
-          "id": "layer_86",
+          "id": "layer_98",
           "name": "bubbles",
           "visible": true,
           "locked": false,
@@ -2848,7 +3336,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_87",
+              "id": "item_99",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -2877,7 +3365,7 @@
               }
             },
             {
-              "id": "item_88",
+              "id": "item_100",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -2906,7 +3394,7 @@
               }
             },
             {
-              "id": "item_89",
+              "id": "item_101",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -2933,7 +3421,7 @@
               }
             },
             {
-              "id": "item_90",
+              "id": "item_102",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -2963,7 +3451,7 @@
           "effects": []
         },
         {
-          "id": "layer_91",
+          "id": "layer_103",
           "name": "face",
           "visible": true,
           "locked": false,
@@ -2972,7 +3460,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_92",
+              "id": "item_104",
               "name": "eyeL",
               "visible": true,
               "transform": {
@@ -3002,7 +3490,7 @@
               }
             },
             {
-              "id": "item_93",
+              "id": "item_105",
               "name": "eyeR",
               "visible": true,
               "transform": {
@@ -3032,7 +3520,7 @@
               }
             },
             {
-              "id": "item_94",
+              "id": "item_106",
               "name": "pupilL",
               "visible": true,
               "transform": {
@@ -3059,7 +3547,7 @@
               }
             },
             {
-              "id": "item_95",
+              "id": "item_107",
               "name": "pupilR",
               "visible": true,
               "transform": {
@@ -3086,7 +3574,7 @@
               }
             },
             {
-              "id": "item_96",
+              "id": "item_108",
               "name": "glintL",
               "visible": true,
               "transform": {
@@ -3113,7 +3601,7 @@
               }
             },
             {
-              "id": "item_97",
+              "id": "item_109",
               "name": "glintR",
               "visible": true,
               "transform": {
@@ -3140,7 +3628,7 @@
               }
             },
             {
-              "id": "item_98",
+              "id": "item_110",
               "name": "blushL",
               "visible": true,
               "transform": {
@@ -3167,7 +3655,7 @@
               }
             },
             {
-              "id": "item_99",
+              "id": "item_111",
               "name": "blushR",
               "visible": true,
               "transform": {
@@ -3194,7 +3682,7 @@
               }
             },
             {
-              "id": "item_100",
+              "id": "item_112",
               "name": "mouth",
               "visible": true,
               "transform": {
@@ -3240,7 +3728,7 @@
               }
             },
             {
-              "id": "item_101",
+              "id": "item_113",
               "name": "gloss",
               "visible": true,
               "transform": {
@@ -3293,7 +3781,7 @@
       "post": []
     },
     {
-      "id": "sprite_102",
+      "id": "sprite_114",
       "name": "portal",
       "width": 256,
       "height": 256,
@@ -3301,7 +3789,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_103",
+          "id": "layer_115",
           "name": "vortex",
           "visible": true,
           "locked": false,
@@ -3310,7 +3798,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_104",
+              "id": "item_116",
               "name": "swirl",
               "visible": true,
               "transform": {
@@ -3339,7 +3827,7 @@
               }
             },
             {
-              "id": "item_105",
+              "id": "item_117",
               "name": "swirl",
               "visible": true,
               "transform": {
@@ -3368,7 +3856,7 @@
               }
             },
             {
-              "id": "item_106",
+              "id": "item_118",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -3397,7 +3885,7 @@
               }
             },
             {
-              "id": "item_107",
+              "id": "item_119",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -3426,7 +3914,7 @@
               }
             },
             {
-              "id": "item_108",
+              "id": "item_120",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -3455,7 +3943,7 @@
               }
             },
             {
-              "id": "item_109",
+              "id": "item_121",
               "name": "core",
               "visible": true,
               "transform": {
@@ -3492,7 +3980,7 @@
           ]
         },
         {
-          "id": "layer_110",
+          "id": "layer_122",
           "name": "sparks",
           "visible": true,
           "locked": false,
@@ -3501,7 +3989,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_111",
+              "id": "item_123",
               "name": "sparks",
               "visible": true,
               "transform": {
@@ -3548,7 +4036,7 @@
       "post": []
     },
     {
-      "id": "sprite_112",
+      "id": "sprite_124",
       "name": "impact",
       "width": 256,
       "height": 256,
@@ -3556,7 +4044,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_113",
+          "id": "layer_125",
           "name": "shockwave",
           "visible": true,
           "locked": false,
@@ -3565,7 +4053,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_114",
+              "id": "item_126",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -3594,7 +4082,7 @@
               }
             },
             {
-              "id": "item_115",
+              "id": "item_127",
               "name": "arc",
               "visible": true,
               "transform": {
@@ -3623,7 +4111,7 @@
               }
             },
             {
-              "id": "item_116",
+              "id": "item_128",
               "name": "arc",
               "visible": true,
               "transform": {
@@ -3662,7 +4150,7 @@
           ]
         },
         {
-          "id": "layer_117",
+          "id": "layer_129",
           "name": "shards",
           "visible": true,
           "locked": false,
@@ -3671,7 +4159,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_118",
+              "id": "item_130",
               "name": "shards",
               "visible": true,
               "transform": {
@@ -3702,7 +4190,7 @@
               }
             },
             {
-              "id": "item_119",
+              "id": "item_131",
               "name": "dots",
               "visible": true,
               "transform": {
@@ -3755,7 +4243,7 @@
           ]
         },
         {
-          "id": "layer_120",
+          "id": "layer_132",
           "name": "burst_outer",
           "visible": true,
           "locked": false,
@@ -3764,7 +4252,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_121",
+              "id": "item_133",
               "name": "burst",
               "visible": true,
               "transform": {
@@ -3822,7 +4310,7 @@
           ]
         },
         {
-          "id": "layer_122",
+          "id": "layer_134",
           "name": "burst",
           "visible": true,
           "locked": false,
@@ -3831,7 +4319,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_123",
+              "id": "item_135",
               "name": "burst",
               "visible": true,
               "transform": {
@@ -3888,7 +4376,7 @@
           ]
         },
         {
-          "id": "layer_124",
+          "id": "layer_136",
           "name": "core",
           "visible": true,
           "locked": false,
@@ -3897,7 +4385,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_125",
+              "id": "item_137",
               "name": "burst",
               "visible": true,
               "transform": {
@@ -3962,7 +4450,7 @@
       ]
     },
     {
-      "id": "sprite_126",
+      "id": "sprite_138",
       "name": "slot_symbol",
       "width": 256,
       "height": 256,
@@ -3970,7 +4458,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_127",
+          "id": "layer_139",
           "name": "face",
           "visible": true,
           "locked": false,
@@ -3979,7 +4467,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_128",
+              "id": "item_140",
               "name": "face",
               "visible": true,
               "transform": {
@@ -4065,7 +4553,7 @@
           ]
         },
         {
-          "id": "layer_129",
+          "id": "layer_141",
           "name": "face paint",
           "visible": true,
           "locked": false,
@@ -4074,7 +4562,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_130",
+              "id": "item_142",
               "name": "shadow",
               "visible": true,
               "transform": {
@@ -4289,7 +4777,7 @@
               }
             },
             {
-              "id": "item_131",
+              "id": "item_143",
               "name": "core_shadow",
               "visible": true,
               "transform": {
@@ -4557,7 +5045,7 @@
               }
             },
             {
-              "id": "item_132",
+              "id": "item_144",
               "name": "light",
               "visible": true,
               "transform": {
@@ -4798,7 +5286,7 @@
               }
             },
             {
-              "id": "item_133",
+              "id": "item_145",
               "name": "blend",
               "visible": true,
               "transform": {
@@ -5024,7 +5512,7 @@
               }
             },
             {
-              "id": "item_134",
+              "id": "item_146",
               "name": "bloom",
               "visible": true,
               "transform": {
@@ -5085,7 +5573,7 @@
               }
             },
             {
-              "id": "item_135",
+              "id": "item_147",
               "name": "highlight",
               "visible": true,
               "transform": {
@@ -5161,7 +5649,7 @@
           "effects": []
         },
         {
-          "id": "layer_136",
+          "id": "layer_148",
           "name": "emblem",
           "visible": true,
           "locked": false,
@@ -5170,7 +5658,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_137",
+              "id": "item_149",
               "name": "emblem",
               "visible": true,
               "transform": {
@@ -5221,7 +5709,7 @@
           ]
         },
         {
-          "id": "layer_138",
+          "id": "layer_150",
           "name": "frame",
           "visible": true,
           "locked": false,
@@ -5230,7 +5718,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_139",
+              "id": "item_151",
               "name": "frame",
               "visible": true,
               "transform": {
@@ -5301,7 +5789,7 @@
           ]
         },
         {
-          "id": "layer_140",
+          "id": "layer_152",
           "name": "frame paint",
           "visible": true,
           "locked": false,
@@ -5310,7 +5798,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_141",
+              "id": "item_153",
               "name": "shadow",
               "visible": true,
               "transform": {
@@ -21582,7 +22070,7 @@
               }
             },
             {
-              "id": "item_142",
+              "id": "item_154",
               "name": "core_shadow",
               "visible": true,
               "transform": {
@@ -36402,7 +36890,7 @@
               }
             },
             {
-              "id": "item_143",
+              "id": "item_155",
               "name": "light",
               "visible": true,
               "transform": {
@@ -52159,7 +52647,7 @@
               }
             },
             {
-              "id": "item_144",
+              "id": "item_156",
               "name": "blend",
               "visible": true,
               "transform": {
@@ -53460,7 +53948,7 @@
               }
             },
             {
-              "id": "item_145",
+              "id": "item_157",
               "name": "bloom",
               "visible": true,
               "transform": {
@@ -53521,7 +54009,7 @@
               }
             },
             {
-              "id": "item_146",
+              "id": "item_158",
               "name": "highlight",
               "visible": true,
               "transform": {
@@ -53624,7 +54112,7 @@
           "effects": []
         },
         {
-          "id": "layer_147",
+          "id": "layer_159",
           "name": "crest",
           "visible": true,
           "locked": false,
@@ -53633,7 +54121,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_148",
+              "id": "item_160",
               "name": "crest",
               "visible": true,
               "transform": {
@@ -53694,7 +54182,7 @@
           ]
         },
         {
-          "id": "layer_149",
+          "id": "layer_161",
           "name": "clasp",
           "visible": true,
           "locked": false,
@@ -53703,7 +54191,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_150",
+              "id": "item_162",
               "name": "clasp",
               "visible": true,
               "transform": {
@@ -53764,7 +54252,7 @@
           ]
         },
         {
-          "id": "layer_151",
+          "id": "layer_163",
           "name": "clasp_jewel",
           "visible": true,
           "locked": false,
@@ -53773,7 +54261,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_152",
+              "id": "item_164",
               "name": "jewel",
               "visible": true,
               "transform": {
@@ -53822,7 +54310,7 @@
           ]
         },
         {
-          "id": "layer_153",
+          "id": "layer_165",
           "name": "glint",
           "visible": true,
           "locked": false,
@@ -53831,7 +54319,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_154",
+              "id": "item_166",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -53887,7 +54375,7 @@
       ]
     },
     {
-      "id": "sprite_155",
+      "id": "sprite_167",
       "name": "premium_gem",
       "width": 256,
       "height": 256,
@@ -53895,7 +54383,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_156",
+          "id": "layer_168",
           "name": "bezel",
           "visible": true,
           "locked": false,
@@ -53904,7 +54392,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_157",
+              "id": "item_169",
               "name": "bezel",
               "visible": true,
               "transform": {
@@ -53936,7 +54424,7 @@
               }
             },
             {
-              "id": "item_158",
+              "id": "item_170",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -53963,7 +54451,7 @@
               }
             },
             {
-              "id": "item_159",
+              "id": "item_171",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -53990,7 +54478,7 @@
               }
             },
             {
-              "id": "item_160",
+              "id": "item_172",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54017,7 +54505,7 @@
               }
             },
             {
-              "id": "item_161",
+              "id": "item_173",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54044,7 +54532,7 @@
               }
             },
             {
-              "id": "item_162",
+              "id": "item_174",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54071,7 +54559,7 @@
               }
             },
             {
-              "id": "item_163",
+              "id": "item_175",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54098,7 +54586,7 @@
               }
             },
             {
-              "id": "item_164",
+              "id": "item_176",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54125,7 +54613,7 @@
               }
             },
             {
-              "id": "item_165",
+              "id": "item_177",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54152,7 +54640,7 @@
               }
             },
             {
-              "id": "item_166",
+              "id": "item_178",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54179,7 +54667,7 @@
               }
             },
             {
-              "id": "item_167",
+              "id": "item_179",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54206,7 +54694,7 @@
               }
             },
             {
-              "id": "item_168",
+              "id": "item_180",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54233,7 +54721,7 @@
               }
             },
             {
-              "id": "item_169",
+              "id": "item_181",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54260,7 +54748,7 @@
               }
             },
             {
-              "id": "item_170",
+              "id": "item_182",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54287,7 +54775,7 @@
               }
             },
             {
-              "id": "item_171",
+              "id": "item_183",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54314,7 +54802,7 @@
               }
             },
             {
-              "id": "item_172",
+              "id": "item_184",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54341,7 +54829,7 @@
               }
             },
             {
-              "id": "item_173",
+              "id": "item_185",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54368,7 +54856,7 @@
               }
             },
             {
-              "id": "item_174",
+              "id": "item_186",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54395,7 +54883,7 @@
               }
             },
             {
-              "id": "item_175",
+              "id": "item_187",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54422,7 +54910,7 @@
               }
             },
             {
-              "id": "item_176",
+              "id": "item_188",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54449,7 +54937,7 @@
               }
             },
             {
-              "id": "item_177",
+              "id": "item_189",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54476,7 +54964,7 @@
               }
             },
             {
-              "id": "item_178",
+              "id": "item_190",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54503,7 +54991,7 @@
               }
             },
             {
-              "id": "item_179",
+              "id": "item_191",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54530,7 +55018,7 @@
               }
             },
             {
-              "id": "item_180",
+              "id": "item_192",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54557,7 +55045,7 @@
               }
             },
             {
-              "id": "item_181",
+              "id": "item_193",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54584,7 +55072,7 @@
               }
             },
             {
-              "id": "item_182",
+              "id": "item_194",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54611,7 +55099,7 @@
               }
             },
             {
-              "id": "item_183",
+              "id": "item_195",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54638,7 +55126,7 @@
               }
             },
             {
-              "id": "item_184",
+              "id": "item_196",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54665,7 +55153,7 @@
               }
             },
             {
-              "id": "item_185",
+              "id": "item_197",
               "name": "bead",
               "visible": true,
               "transform": {
@@ -54741,7 +55229,7 @@
           ]
         },
         {
-          "id": "layer_186",
+          "id": "layer_198",
           "name": "gem",
           "visible": true,
           "locked": false,
@@ -54750,7 +55238,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_187",
+              "id": "item_199",
               "name": "jewel",
               "visible": true,
               "transform": {
@@ -54835,7 +55323,7 @@
           ]
         },
         {
-          "id": "layer_188",
+          "id": "layer_200",
           "name": "prongs",
           "visible": true,
           "locked": false,
@@ -54844,7 +55332,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_189",
+              "id": "item_201",
               "name": "prong",
               "visible": true,
               "transform": {
@@ -54897,7 +55385,7 @@
               }
             },
             {
-              "id": "item_190",
+              "id": "item_202",
               "name": "prong",
               "visible": true,
               "transform": {
@@ -54950,7 +55438,7 @@
               }
             },
             {
-              "id": "item_191",
+              "id": "item_203",
               "name": "prong",
               "visible": true,
               "transform": {
@@ -55003,7 +55491,7 @@
               }
             },
             {
-              "id": "item_192",
+              "id": "item_204",
               "name": "prong",
               "visible": true,
               "transform": {
@@ -55105,7 +55593,7 @@
           ]
         },
         {
-          "id": "layer_193",
+          "id": "layer_205",
           "name": "glints",
           "visible": true,
           "locked": false,
@@ -55114,7 +55602,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_194",
+              "id": "item_206",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -55141,7 +55629,7 @@
               }
             },
             {
-              "id": "item_195",
+              "id": "item_207",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -55204,7 +55692,7 @@
       ]
     },
     {
-      "id": "sprite_196",
+      "id": "sprite_208",
       "name": "premium_coin",
       "width": 256,
       "height": 256,
@@ -55212,7 +55700,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_197",
+          "id": "layer_209",
           "name": "rim",
           "visible": true,
           "locked": false,
@@ -55221,7 +55709,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_198",
+              "id": "item_210",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55297,7 +55785,7 @@
           ]
         },
         {
-          "id": "layer_199",
+          "id": "layer_211",
           "name": "field",
           "visible": true,
           "locked": false,
@@ -55306,7 +55794,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_200",
+              "id": "item_212",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55375,7 +55863,7 @@
           ]
         },
         {
-          "id": "layer_201",
+          "id": "layer_213",
           "name": "dentils",
           "visible": true,
           "locked": false,
@@ -55384,7 +55872,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_202",
+              "id": "item_214",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55411,7 +55899,7 @@
               }
             },
             {
-              "id": "item_203",
+              "id": "item_215",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55438,7 +55926,7 @@
               }
             },
             {
-              "id": "item_204",
+              "id": "item_216",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55465,7 +55953,7 @@
               }
             },
             {
-              "id": "item_205",
+              "id": "item_217",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55492,335 +55980,11 @@
               }
             },
             {
-              "id": "item_206",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 192.36539,
-                "y": 174.76419,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_207",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 184.25742,
-                "y": 184.25742,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_208",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 174.76419,
-                "y": 192.36539,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_209",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 164.11949,
-                "y": 198.88849,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_210",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 152.58539,
-                "y": 203.66606,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_211",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 140.44592,
-                "y": 206.58047,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_212",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 128.0,
-                "y": 207.56,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_213",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 115.55406,
-                "y": 206.58047,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_214",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 103.4146,
-                "y": 203.66605,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_215",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 91.88052,
-                "y": 198.88849,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_216",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 81.23581,
-                "y": 192.36539,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_217",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 71.742584,
-                "y": 184.25742,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.8,
-                "ry": 2.8
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
               "id": "item_218",
               "name": "ellipse",
               "visible": true,
               "transform": {
-                "x": 63.634605,
+                "x": 192.36539,
                 "y": 174.76419,
                 "rotation": 0.0,
                 "scale_x": 1.0,
@@ -55847,6 +56011,330 @@
               "name": "ellipse",
               "visible": true,
               "transform": {
+                "x": 184.25742,
+                "y": 184.25742,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_220",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 174.76419,
+                "y": 192.36539,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_221",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 164.11949,
+                "y": 198.88849,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_222",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 152.58539,
+                "y": 203.66606,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_223",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 140.44592,
+                "y": 206.58047,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_224",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 207.56,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_225",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 115.55406,
+                "y": 206.58047,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_226",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 103.4146,
+                "y": 203.66605,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_227",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 91.88052,
+                "y": 198.88849,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_228",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 81.23581,
+                "y": 192.36539,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_229",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 71.742584,
+                "y": 184.25742,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_230",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 63.634605,
+                "y": 174.76419,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.8,
+                "ry": 2.8
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_231",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
                 "x": 57.11151,
                 "y": 164.11948,
                 "rotation": 0.0,
@@ -55870,7 +56358,7 @@
               }
             },
             {
-              "id": "item_220",
+              "id": "item_232",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55897,7 +56385,7 @@
               }
             },
             {
-              "id": "item_221",
+              "id": "item_233",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55924,7 +56412,7 @@
               }
             },
             {
-              "id": "item_222",
+              "id": "item_234",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55951,7 +56439,7 @@
               }
             },
             {
-              "id": "item_223",
+              "id": "item_235",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -55978,7 +56466,7 @@
               }
             },
             {
-              "id": "item_224",
+              "id": "item_236",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56005,7 +56493,7 @@
               }
             },
             {
-              "id": "item_225",
+              "id": "item_237",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56032,7 +56520,7 @@
               }
             },
             {
-              "id": "item_226",
+              "id": "item_238",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56059,7 +56547,7 @@
               }
             },
             {
-              "id": "item_227",
+              "id": "item_239",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56086,7 +56574,7 @@
               }
             },
             {
-              "id": "item_228",
+              "id": "item_240",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56113,7 +56601,7 @@
               }
             },
             {
-              "id": "item_229",
+              "id": "item_241",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56140,7 +56628,7 @@
               }
             },
             {
-              "id": "item_230",
+              "id": "item_242",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56167,7 +56655,7 @@
               }
             },
             {
-              "id": "item_231",
+              "id": "item_243",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56194,7 +56682,7 @@
               }
             },
             {
-              "id": "item_232",
+              "id": "item_244",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56221,7 +56709,7 @@
               }
             },
             {
-              "id": "item_233",
+              "id": "item_245",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56248,7 +56736,7 @@
               }
             },
             {
-              "id": "item_234",
+              "id": "item_246",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56275,7 +56763,7 @@
               }
             },
             {
-              "id": "item_235",
+              "id": "item_247",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56302,7 +56790,7 @@
               }
             },
             {
-              "id": "item_236",
+              "id": "item_248",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56329,7 +56817,7 @@
               }
             },
             {
-              "id": "item_237",
+              "id": "item_249",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56356,7 +56844,7 @@
               }
             },
             {
-              "id": "item_238",
+              "id": "item_250",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56383,7 +56871,7 @@
               }
             },
             {
-              "id": "item_239",
+              "id": "item_251",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56410,7 +56898,7 @@
               }
             },
             {
-              "id": "item_240",
+              "id": "item_252",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56437,7 +56925,7 @@
               }
             },
             {
-              "id": "item_241",
+              "id": "item_253",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -56485,7 +56973,7 @@
           ]
         },
         {
-          "id": "layer_242",
+          "id": "layer_254",
           "name": "emblem",
           "visible": true,
           "locked": false,
@@ -56494,7 +56982,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_243",
+              "id": "item_255",
               "name": "icon",
               "visible": true,
               "transform": {
@@ -56601,7 +57089,7 @@
       ]
     },
     {
-      "id": "sprite_244",
+      "id": "sprite_256",
       "name": "premium_crown",
       "width": 256,
       "height": 256,
@@ -56609,7 +57097,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_245",
+          "id": "layer_257",
           "name": "velvet",
           "visible": true,
           "locked": false,
@@ -56618,7 +57106,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_246",
+              "id": "item_258",
               "name": "cap",
               "visible": true,
               "transform": {
@@ -56719,7 +57207,7 @@
           ]
         },
         {
-          "id": "layer_247",
+          "id": "layer_259",
           "name": "velvet_folds",
           "visible": true,
           "locked": false,
@@ -56728,7 +57216,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_248",
+              "id": "item_260",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -56774,7 +57262,7 @@
               }
             },
             {
-              "id": "item_249",
+              "id": "item_261",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -56820,7 +57308,7 @@
               }
             },
             {
-              "id": "item_250",
+              "id": "item_262",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -56866,7 +57354,7 @@
               }
             },
             {
-              "id": "item_251",
+              "id": "item_263",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -56920,7 +57408,7 @@
           ]
         },
         {
-          "id": "layer_252",
+          "id": "layer_264",
           "name": "velvet_sheen",
           "visible": true,
           "locked": false,
@@ -56929,7 +57417,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_253",
+              "id": "item_265",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -56975,7 +57463,7 @@
               }
             },
             {
-              "id": "item_254",
+              "id": "item_266",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -57021,7 +57509,7 @@
               }
             },
             {
-              "id": "item_255",
+              "id": "item_267",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -57067,7 +57555,7 @@
               }
             },
             {
-              "id": "item_256",
+              "id": "item_268",
               "name": "stroke",
               "visible": true,
               "transform": {
@@ -57121,7 +57609,7 @@
           ]
         },
         {
-          "id": "layer_257",
+          "id": "layer_269",
           "name": "spires",
           "visible": true,
           "locked": false,
@@ -57130,7 +57618,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_258",
+              "id": "item_270",
               "name": "spire",
               "visible": true,
               "transform": {
@@ -57201,7 +57689,7 @@
               ]
             },
             {
-              "id": "item_259",
+              "id": "item_271",
               "name": "spire",
               "visible": true,
               "transform": {
@@ -57272,7 +57760,7 @@
               ]
             },
             {
-              "id": "item_260",
+              "id": "item_272",
               "name": "spire",
               "visible": true,
               "transform": {
@@ -57343,7 +57831,7 @@
               ]
             },
             {
-              "id": "item_261",
+              "id": "item_273",
               "name": "spire",
               "visible": true,
               "transform": {
@@ -57414,7 +57902,7 @@
               ]
             },
             {
-              "id": "item_262",
+              "id": "item_274",
               "name": "spire",
               "visible": true,
               "transform": {
@@ -57507,7 +57995,7 @@
           ]
         },
         {
-          "id": "layer_263",
+          "id": "layer_275",
           "name": "band",
           "visible": true,
           "locked": false,
@@ -57516,7 +58004,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_264",
+              "id": "item_276",
               "name": "band",
               "visible": true,
               "transform": {
@@ -57727,7 +58215,7 @@
               ]
             },
             {
-              "id": "item_265",
+              "id": "item_277",
               "name": "top_roll",
               "visible": true,
               "transform": {
@@ -57938,7 +58426,7 @@
               ]
             },
             {
-              "id": "item_266",
+              "id": "item_278",
               "name": "bottom_roll",
               "visible": true,
               "transform": {
@@ -58178,7 +58666,7 @@
           ]
         },
         {
-          "id": "layer_267",
+          "id": "layer_279",
           "name": "beads",
           "visible": true,
           "locked": false,
@@ -58187,7 +58675,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_268",
+              "id": "item_280",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58214,7 +58702,7 @@
               }
             },
             {
-              "id": "item_269",
+              "id": "item_281",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58241,7 +58729,7 @@
               }
             },
             {
-              "id": "item_270",
+              "id": "item_282",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58268,7 +58756,7 @@
               }
             },
             {
-              "id": "item_271",
+              "id": "item_283",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58295,7 +58783,7 @@
               }
             },
             {
-              "id": "item_272",
+              "id": "item_284",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58322,7 +58810,7 @@
               }
             },
             {
-              "id": "item_273",
+              "id": "item_285",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58349,7 +58837,7 @@
               }
             },
             {
-              "id": "item_274",
+              "id": "item_286",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58376,7 +58864,7 @@
               }
             },
             {
-              "id": "item_275",
+              "id": "item_287",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58403,7 +58891,7 @@
               }
             },
             {
-              "id": "item_276",
+              "id": "item_288",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58430,7 +58918,7 @@
               }
             },
             {
-              "id": "item_277",
+              "id": "item_289",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58457,7 +58945,7 @@
               }
             },
             {
-              "id": "item_278",
+              "id": "item_290",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58484,7 +58972,7 @@
               }
             },
             {
-              "id": "item_279",
+              "id": "item_291",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58511,335 +58999,11 @@
               }
             },
             {
-              "id": "item_280",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 98.0,
-                "y": 155.1211,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_281",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 98.0,
-                "y": 199.6211,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_282",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 108.0,
-                "y": 155.60938,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_283",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 108.0,
-                "y": 200.10938,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_284",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 118.0,
-                "y": 155.90234,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_285",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 118.0,
-                "y": 200.40234,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_286",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 128.0,
-                "y": 156.0,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_287",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 128.0,
-                "y": 200.5,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_288",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 138.0,
-                "y": 155.90234,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_289",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 138.0,
-                "y": 200.40234,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_290",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 148.0,
-                "y": 155.60938,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
-              "id": "item_291",
-              "name": "ellipse",
-              "visible": true,
-              "transform": {
-                "x": 148.0,
-                "y": 200.10938,
-                "rotation": 0.0,
-                "scale_x": 1.0,
-                "scale_y": 1.0
-              },
-              "shape": {
-                "type": "ellipse",
-                "rx": 2.4,
-                "ry": 2.4
-              },
-              "style": {
-                "fill": "#e0a020",
-                "stroke": null,
-                "wobble": 0.0,
-                "seed": 0,
-                "opacity": 1.0,
-                "details": true,
-                "texture": "",
-                "erase": false
-              }
-            },
-            {
               "id": "item_292",
               "name": "ellipse",
               "visible": true,
               "transform": {
-                "x": 158.0,
+                "x": 98.0,
                 "y": 155.1211,
                 "rotation": 0.0,
                 "scale_x": 1.0,
@@ -58866,7 +59030,7 @@
               "name": "ellipse",
               "visible": true,
               "transform": {
-                "x": 158.0,
+                "x": 98.0,
                 "y": 199.6211,
                 "rotation": 0.0,
                 "scale_x": 1.0,
@@ -58893,6 +59057,330 @@
               "name": "ellipse",
               "visible": true,
               "transform": {
+                "x": 108.0,
+                "y": 155.60938,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_295",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 108.0,
+                "y": 200.10938,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_296",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 118.0,
+                "y": 155.90234,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_297",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 118.0,
+                "y": 200.40234,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_298",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 156.0,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_299",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 128.0,
+                "y": 200.5,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_300",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 138.0,
+                "y": 155.90234,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_301",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 138.0,
+                "y": 200.40234,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_302",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 148.0,
+                "y": 155.60938,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_303",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 148.0,
+                "y": 200.10938,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_304",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 158.0,
+                "y": 155.1211,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_305",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
+                "x": 158.0,
+                "y": 199.6211,
+                "rotation": 0.0,
+                "scale_x": 1.0,
+                "scale_y": 1.0
+              },
+              "shape": {
+                "type": "ellipse",
+                "rx": 2.4,
+                "ry": 2.4
+              },
+              "style": {
+                "fill": "#e0a020",
+                "stroke": null,
+                "wobble": 0.0,
+                "seed": 0,
+                "opacity": 1.0,
+                "details": true,
+                "texture": "",
+                "erase": false
+              }
+            },
+            {
+              "id": "item_306",
+              "name": "ellipse",
+              "visible": true,
+              "transform": {
                 "x": 168.0,
                 "y": 154.4375,
                 "rotation": 0.0,
@@ -58916,7 +59404,7 @@
               }
             },
             {
-              "id": "item_295",
+              "id": "item_307",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58943,7 +59431,7 @@
               }
             },
             {
-              "id": "item_296",
+              "id": "item_308",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58970,7 +59458,7 @@
               }
             },
             {
-              "id": "item_297",
+              "id": "item_309",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -58997,7 +59485,7 @@
               }
             },
             {
-              "id": "item_298",
+              "id": "item_310",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59024,7 +59512,7 @@
               }
             },
             {
-              "id": "item_299",
+              "id": "item_311",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59051,7 +59539,7 @@
               }
             },
             {
-              "id": "item_300",
+              "id": "item_312",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59078,7 +59566,7 @@
               }
             },
             {
-              "id": "item_301",
+              "id": "item_313",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59105,7 +59593,7 @@
               }
             },
             {
-              "id": "item_302",
+              "id": "item_314",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59132,7 +59620,7 @@
               }
             },
             {
-              "id": "item_303",
+              "id": "item_315",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59159,7 +59647,7 @@
               }
             },
             {
-              "id": "item_304",
+              "id": "item_316",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59186,7 +59674,7 @@
               }
             },
             {
-              "id": "item_305",
+              "id": "item_317",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59234,7 +59722,7 @@
           ]
         },
         {
-          "id": "layer_306",
+          "id": "layer_318",
           "name": "jewels",
           "visible": true,
           "locked": false,
@@ -59243,7 +59731,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_307",
+              "id": "item_319",
               "name": "sapphire_bezel",
               "visible": true,
               "transform": {
@@ -59314,7 +59802,7 @@
               ]
             },
             {
-              "id": "item_308",
+              "id": "item_320",
               "name": "sapphire",
               "visible": true,
               "transform": {
@@ -59397,7 +59885,7 @@
               ]
             },
             {
-              "id": "item_309",
+              "id": "item_321",
               "name": "emerald_bezel",
               "visible": true,
               "transform": {
@@ -59468,7 +59956,7 @@
               ]
             },
             {
-              "id": "item_310",
+              "id": "item_322",
               "name": "emerald",
               "visible": true,
               "transform": {
@@ -59551,7 +60039,7 @@
               ]
             },
             {
-              "id": "item_311",
+              "id": "item_323",
               "name": "ruby_bezel",
               "visible": true,
               "transform": {
@@ -59622,7 +60110,7 @@
               ]
             },
             {
-              "id": "item_312",
+              "id": "item_324",
               "name": "ruby",
               "visible": true,
               "transform": {
@@ -59705,7 +60193,7 @@
               ]
             },
             {
-              "id": "item_313",
+              "id": "item_325",
               "name": "amethyst_bezel",
               "visible": true,
               "transform": {
@@ -59756,7 +60244,7 @@
               ]
             },
             {
-              "id": "item_314",
+              "id": "item_326",
               "name": "amethyst",
               "visible": true,
               "transform": {
@@ -59842,7 +60330,7 @@
           "effects": []
         },
         {
-          "id": "layer_315",
+          "id": "layer_327",
           "name": "pearls",
           "visible": true,
           "locked": false,
@@ -59851,7 +60339,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_316",
+              "id": "item_328",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59878,7 +60366,7 @@
               }
             },
             {
-              "id": "item_317",
+              "id": "item_329",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59905,7 +60393,7 @@
               }
             },
             {
-              "id": "item_318",
+              "id": "item_330",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59932,7 +60420,7 @@
               }
             },
             {
-              "id": "item_319",
+              "id": "item_331",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -59959,7 +60447,7 @@
               }
             },
             {
-              "id": "item_320",
+              "id": "item_332",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -60030,7 +60518,7 @@
           ]
         },
         {
-          "id": "layer_321",
+          "id": "layer_333",
           "name": "glints",
           "visible": true,
           "locked": false,
@@ -60039,7 +60527,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_322",
+              "id": "item_334",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -60066,7 +60554,7 @@
               }
             },
             {
-              "id": "item_323",
+              "id": "item_335",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -60129,7 +60617,7 @@
       ]
     },
     {
-      "id": "sprite_324",
+      "id": "sprite_336",
       "name": "premium_orb",
       "width": 256,
       "height": 256,
@@ -60137,7 +60625,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_325",
+          "id": "layer_337",
           "name": "shadow",
           "visible": true,
           "locked": false,
@@ -60146,7 +60634,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_326",
+              "id": "item_338",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -60181,7 +60669,7 @@
           ]
         },
         {
-          "id": "layer_327",
+          "id": "layer_339",
           "name": "orb",
           "visible": true,
           "locked": false,
@@ -60190,7 +60678,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_328",
+              "id": "item_340",
               "name": "sphere",
               "visible": true,
               "transform": {
@@ -60265,7 +60753,7 @@
           ]
         },
         {
-          "id": "layer_329",
+          "id": "layer_341",
           "name": "nebula",
           "visible": true,
           "locked": false,
@@ -60274,7 +60762,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_330",
+              "id": "item_342",
               "name": "swirl",
               "visible": true,
               "transform": {
@@ -60303,7 +60791,7 @@
               }
             },
             {
-              "id": "item_331",
+              "id": "item_343",
               "name": "swirl",
               "visible": true,
               "transform": {
@@ -60332,7 +60820,7 @@
               }
             },
             {
-              "id": "item_332",
+              "id": "item_344",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -60373,7 +60861,7 @@
           ]
         },
         {
-          "id": "layer_333",
+          "id": "layer_345",
           "name": "stars",
           "visible": true,
           "locked": false,
@@ -60382,7 +60870,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_334",
+              "id": "item_346",
               "name": "sparks",
               "visible": true,
               "transform": {
@@ -60423,7 +60911,7 @@
           ]
         },
         {
-          "id": "layer_335",
+          "id": "layer_347",
           "name": "refraction",
           "visible": true,
           "locked": false,
@@ -60432,7 +60920,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_336",
+              "id": "item_348",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -60469,7 +60957,7 @@
           ]
         },
         {
-          "id": "layer_337",
+          "id": "layer_349",
           "name": "bounce",
           "visible": true,
           "locked": false,
@@ -60478,7 +60966,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_338",
+              "id": "item_350",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -60515,7 +61003,7 @@
           ]
         },
         {
-          "id": "layer_339",
+          "id": "layer_351",
           "name": "specular",
           "visible": true,
           "locked": false,
@@ -60524,7 +61012,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_340",
+              "id": "item_352",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -60551,7 +61039,7 @@
               }
             },
             {
-              "id": "item_341",
+              "id": "item_353",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -60578,7 +61066,7 @@
               }
             },
             {
-              "id": "item_342",
+              "id": "item_354",
               "name": "ring",
               "visible": true,
               "transform": {
@@ -60610,7 +61098,7 @@
           "effects": []
         },
         {
-          "id": "layer_343",
+          "id": "layer_355",
           "name": "stand",
           "visible": true,
           "locked": false,
@@ -60619,7 +61107,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_344",
+              "id": "item_356",
               "name": "foot",
               "visible": true,
               "transform": {
@@ -60662,7 +61150,7 @@
               ]
             },
             {
-              "id": "item_345",
+              "id": "item_357",
               "name": "body",
               "visible": true,
               "transform": {
@@ -60737,7 +61225,7 @@
               ]
             },
             {
-              "id": "item_346",
+              "id": "item_358",
               "name": "collar",
               "visible": true,
               "transform": {
@@ -60778,7 +61266,7 @@
               ]
             },
             {
-              "id": "item_347",
+              "id": "item_359",
               "name": "claw",
               "visible": true,
               "transform": {
@@ -60841,7 +61329,7 @@
               ]
             },
             {
-              "id": "item_348",
+              "id": "item_360",
               "name": "claw",
               "visible": true,
               "transform": {
@@ -60904,7 +61392,7 @@
               ]
             },
             {
-              "id": "item_349",
+              "id": "item_361",
               "name": "claw",
               "visible": true,
               "transform": {
@@ -60967,7 +61455,7 @@
               ]
             },
             {
-              "id": "item_350",
+              "id": "item_362",
               "name": "stand_gem",
               "visible": true,
               "transform": {
@@ -61079,7 +61567,7 @@
           ]
         },
         {
-          "id": "layer_351",
+          "id": "layer_363",
           "name": "glints",
           "visible": true,
           "locked": false,
@@ -61088,7 +61576,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_352",
+              "id": "item_364",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -61115,7 +61603,7 @@
               }
             },
             {
-              "id": "item_353",
+              "id": "item_365",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -61178,7 +61666,7 @@
       ]
     },
     {
-      "id": "sprite_354",
+      "id": "sprite_366",
       "name": "premium_letter",
       "width": 345,
       "height": 187,
@@ -61186,7 +61674,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_355",
+          "id": "layer_367",
           "name": "letters",
           "visible": true,
           "locked": false,
@@ -61195,7 +61683,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_356",
+              "id": "item_368",
               "name": "text",
               "visible": true,
               "transform": {
@@ -61355,7 +61843,7 @@
       ]
     },
     {
-      "id": "sprite_357",
+      "id": "sprite_369",
       "name": "jewel_cushion",
       "width": 256,
       "height": 256,
@@ -61363,7 +61851,7 @@
       "pivot": null,
       "layers": [
         {
-          "id": "layer_358",
+          "id": "layer_370",
           "name": "shadow",
           "visible": true,
           "locked": false,
@@ -61372,7 +61860,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_359",
+              "id": "item_371",
               "name": "ellipse",
               "visible": true,
               "transform": {
@@ -61407,7 +61895,7 @@
           ]
         },
         {
-          "id": "layer_360",
+          "id": "layer_372",
           "name": "cushion",
           "visible": true,
           "locked": false,
@@ -61416,7 +61904,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_361",
+              "id": "item_373",
               "name": "cushion",
               "visible": true,
               "transform": {
@@ -61492,7 +61980,7 @@
           ]
         },
         {
-          "id": "layer_362",
+          "id": "layer_374",
           "name": "cushion paint",
           "visible": true,
           "locked": false,
@@ -61501,7 +61989,7 @@
           "clip": true,
           "items": [
             {
-              "id": "item_363",
+              "id": "item_375",
               "name": "shadow",
               "visible": true,
               "transform": {
@@ -62372,7 +62860,7 @@
               }
             },
             {
-              "id": "item_364",
+              "id": "item_376",
               "name": "core_shadow",
               "visible": true,
               "transform": {
@@ -63156,7 +63644,7 @@
               }
             },
             {
-              "id": "item_365",
+              "id": "item_377",
               "name": "light",
               "visible": true,
               "transform": {
@@ -63976,7 +64464,7 @@
               }
             },
             {
-              "id": "item_366",
+              "id": "item_378",
               "name": "blend",
               "visible": true,
               "transform": {
@@ -64638,7 +65126,7 @@
               }
             },
             {
-              "id": "item_367",
+              "id": "item_379",
               "name": "contact_shadow",
               "visible": true,
               "transform": {
@@ -64707,7 +65195,7 @@
           "effects": []
         },
         {
-          "id": "layer_368",
+          "id": "layer_380",
           "name": "trim",
           "visible": true,
           "locked": false,
@@ -64716,7 +65204,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_369",
+              "id": "item_381",
               "name": "trim",
               "visible": true,
               "transform": {
@@ -64766,7 +65254,7 @@
           ]
         },
         {
-          "id": "layer_370",
+          "id": "layer_382",
           "name": "diamond",
           "visible": true,
           "locked": false,
@@ -64775,7 +65263,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_371",
+              "id": "item_383",
               "name": "diamond",
               "visible": true,
               "transform": {
@@ -64825,7 +65313,7 @@
           ]
         },
         {
-          "id": "layer_372",
+          "id": "layer_384",
           "name": "glints",
           "visible": true,
           "locked": false,
@@ -64834,7 +65322,7 @@
           "clip": false,
           "items": [
             {
-              "id": "item_373",
+              "id": "item_385",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -64861,7 +65349,7 @@
               }
             },
             {
-              "id": "item_374",
+              "id": "item_386",
               "name": "glint",
               "visible": true,
               "transform": {
@@ -64918,5 +65406,5 @@
     "#3a3f52",
     "#6b3a2a"
   ],
-  "next_id": 375
+  "next_id": 387
 }

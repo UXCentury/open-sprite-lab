@@ -1106,3 +1106,18 @@ fn layer_cache_resumes_when_strokes_are_added_on_top() {
     render::render_sprite_cached(p.sprite(&sid).unwrap(), 1.0, &mut cache);
     assert_eq!((cache.last_misses, cache.last_resumed), (1, 0));
 }
+
+#[test]
+fn every_recipe_builds_its_own_sprite() {
+    // a recipe missing from the design match silently falls through to another one
+    let mut seen = std::collections::HashMap::new();
+    for r in osl_core::recipes::RECIPES {
+        let mut p = Project::new("r");
+        let id = osl_core::recipes::run(&mut p, r.name, None, &json!({})).unwrap();
+        let s = p.sprite(&id).unwrap();
+        let layers: Vec<String> = s.layers.iter().map(|l| format!("{}:{}", l.name, serde_json::to_string(&l.effects).unwrap())).collect();
+        if let Some(other) = seen.insert(layers, r.name) {
+            panic!("recipes {other} and {} build the same sprite", r.name);
+        }
+    }
+}
