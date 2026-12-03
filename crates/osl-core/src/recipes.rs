@@ -12,18 +12,18 @@ pub struct RecipeInfo {
 }
 
 pub const RECIPES: &[RecipeInfo] = &[
-    RecipeInfo { name: "bone", about: "Cartoon bone item with ink outline, shading and optional rope wraps", params: "color, ink, length, angle, rope (bool), size" },
+    RecipeInfo { name: "bone", about: "Cartoon bone item: form-lit ivory with a light-weighted ink line, optional leather rope wraps", params: "color, ink, length, angle, rope (bool), rope_color, size" },
     RecipeInfo { name: "claw_slash", about: "Glowing claw/blade slash VFX with white-hot core and sparks", params: "color, count, length, angle, sparks (int), size" },
-    RecipeInfo { name: "icon_tile", about: "Chamfered card/inventory tile: nebula background + beveled metal frame", params: "color (bg), frame_color, size, bg (bool)" },
-    RecipeInfo { name: "rune_stone", about: "Faceted crystal with a carved rune", params: "color, rune (ᚠ ᛏ ᚢ ᛉ ᚱ ᛟ or a letter), sides, size, seed" },
+    RecipeInfo { name: "icon_tile", about: "Chamfered card/inventory tile: starry nebula background in a polished metal frame", params: "color (bg), frame_color, size, bg (bool)" },
+    RecipeInfo { name: "rune_stone", about: "Faceted gem crystal with a carved, glowing rune", params: "color, rune (ᚠ ᛏ ᚢ ᛉ ᚱ ᛟ or a letter), sides, size, seed" },
     RecipeInfo { name: "score_digits", about: "Carved gradient display text for scores/counters", params: "text, top (color), bottom (color), ink, size (px glyph height)" },
-    RecipeInfo { name: "chain", about: "Sagging metal chain", params: "color, length, sag, link (px), angle, size" },
-    RecipeInfo { name: "smoke_puff", about: "Soft painterly smoke/dust cloud", params: "color, size, seed" },
-    RecipeInfo { name: "potion", about: "Round potion flask with liquid, cork and glass highlight", params: "color, size" },
+    RecipeInfo { name: "chain", about: "Sagging polished metal chain (metal ramp from color)", params: "color, length, sag, link (px), angle, size" },
+    RecipeInfo { name: "smoke_puff", about: "Billowing smoke/dust cloud: three form-lit billows plus stray wisps (color tints it: grey smoke, orange dust…)", params: "color, size, seed" },
+    RecipeInfo { name: "potion", about: "Round potion flask: see-through glass with rim light, glowing glittering liquid with a meniscus, cork, lip and glint", params: "color, level (0..1), size" },
     RecipeInfo { name: "flame_sword", about: "Steel sword with gold guard, wrapped grip, gem pommel, wreathed in fire", params: "fire (color), gem (color), size" },
-    RecipeInfo { name: "slime", about: "Cute cel-shaded slime monster with rim light and big eyes", params: "color, size" },
+    RecipeInfo { name: "slime", about: "Cute glossy slime monster: lit jelly body with inner glow, bubbles, big eyes and blush", params: "color, size" },
     RecipeInfo { name: "portal", about: "Glowing magic vortex portal with rings and sparks", params: "color, size" },
-    RecipeInfo { name: "impact", about: "Comic impact burst VFX with shockwave ring and shards (try make_frames on it)", params: "color, size" },
+    RecipeInfo { name: "impact", about: "Comic impact burst VFX: hot core, layered inked bursts, shockwave ring, shards and debris (try make_frames on it)", params: "color, edge (outer burst color), size" },
     RecipeInfo { name: "slot_symbol", about: "Premium slot/match-3 symbol: hand-painted faceted gem in a polished metal frame, engraved emblem, gold scrollwork", params: "style (painted|clean), shape (rhombus|triangle|triangle_up|hexagon|hexagon_flat|square|octagon), color, icon (any icon name), icon_metal (none = engraved|gold|silver|steel|bronze), icon_color, frame (gold|silver|bronze|rose_gold|steel|obsidian), clasp (bool: scrollwork under the frame), flourish (bool: small crest on top), seed, size" },
     RecipeInfo { name: "premium_gem", about: "S-grade cut gemstone (full facet map, internal refraction, fire) in a beaded metal bezel with prongs, glints and bloom", params: "cut (round|oval|cushion|marquise|pear|heart|trillion|emerald), color, setting (gold|silver|pink_gold|none), seed, size" },
     RecipeInfo { name: "premium_coin", about: "Slot gold coin: raised rim with a groove, recessed field, relief emblem, dentil beads, sparkles; tilt shows the thick edge", params: "icon (any icon name), metal (gold|silver|pink_gold), tilt (0..1), size" },
@@ -140,28 +140,6 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
     let k = w.min(h) / 256.0;
 
     match recipe {
-        "bone" => {
-            let l = p.add_layer(&sid, "bone")?;
-            let len = f(params, "length", 200.0) * k;
-            let ink = s(params, "ink", "#241a12");
-            let bone = p.add_item(&l, "bone", sh(json!({"type":"bone","length":len,"thickness":len*0.19})),
-                Some(st(json!({"fill": s(params,"color","#e9dcbd"), "stroke": {"color": ink, "width": 3.0*k}, "wobble": 0.8*k}))),
-                center.rot(f(params, "angle", -35.0)))?;
-            if b(params, "rope", true) {
-                let tr = p.item(&bone)?.transform;
-                for (i, at) in [-0.18f32, -0.1, 0.12].iter().enumerate() {
-                    let x = at * len;
-                    let t = len * 0.12;
-                    let pts = json!([[x - t*0.25, -t*0.95, 0.6], [x, 0.0, 1.0], [x + t*0.25, t*0.95, 0.6]]);
-                    p.add_item(&l, &format!("rope{}", i + 1), sh(json!({"type":"stroke","points":pts,"width":t*0.55,"taper_start":0.2,"taper_end":0.2})),
-                        Some(st(json!({"fill":"#1d1d24","stroke":{"color":"#0c0c10","width":1.0*k},"wobble":0.6*k}))), tr)?;
-                }
-            }
-            let lid = l.clone();
-            p.layer_mut(&lid)?.effects = vec![
-                fx(json!({"type":"drop_shadow","color":"#00000055","dx":4.0*k,"dy":6.0*k,"blur":6.0*k})),
-            ];
-        }
         "claw_slash" => {
             let color = s(params, "color", "#ff2333").to_string();
             let glow = p.add_layer(&sid, "slash")?;
@@ -187,36 +165,40 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                 let hi = bgc.shade(0.35);
                 let lo = bgc.shade(-0.65);
                 p.add_item(&bg, "tile", sh(json!({"type":"rect","w":w*0.86,"h":h*0.86,"chamfer":w*0.1})),
-                    Some(st(json!({"fill": {"radial": {"center":[-w*0.08,-h*0.12],"radius":w*0.62,"stops":[[0.0, hi],[0.55, bgc],[1.0, lo]]}}}))), center)?;
+                    Some(st(json!({"fill": {"radial": {"center":[-w*0.08,-h*0.12],"radius":w*0.62,"stops":[[0.0, hi],[0.55, bgc],[1.0, lo]]}}, "stroke": null}))), center)?;
                 p.layer_mut(&bg)?.effects = vec![
-                    fx(json!({"type":"noise","amount":0.22,"scale":14.0*k,"seed":3})),
-                    fx(json!({"type":"inner_glow","color":"#000000aa","radius":14.0*k})),
+                    fx(json!({"type":"nebula","color": bgc.brighten(0.55),"arms":0,"scale":1.4,"amount":0.55,"seed":3})),
+                    fx(json!({"type":"glitter","count":16,"size":5.0*k,"color": bgc.brighten(0.9),"seed":2})),
+                    fx(json!({"type":"inner_glow","color":"#000000b0","radius":16.0*k})),
                 ];
             }
             let fr = p.add_layer(&sid, "frame")?;
-            let fc = s(params, "frame_color", "#3b4056").to_string();
-            p.add_item(&fr, "frame", sh(json!({"type":"frame","w":w*0.9,"h":h*0.9,"thickness":w*0.045,"chamfer":w*0.12})),
-                Some(st(json!({"fill": fc, "stroke": {"color":"#0d0e14","width":2.0*k}}))), center)?;
+            let fc = c(params, "frame_color", "#6a7390");
+            p.add_item(&fr, "frame", sh(json!({"type":"frame","w":w*0.9,"h":h*0.9,"thickness":w*0.05,"chamfer":w*0.12})),
+                Some(st(json!({"fill": fc, "stroke": null}))), center)?;
             p.layer_mut(&fr)?.effects = vec![
-                fx(json!({"type":"bevel","size":5.0*k,"strength":1.2})),
+                fx(json!({"type":"metal","color": fc,"bands":3,"profile":"ridge","size":6.0*k,"specular":1.1,"detail":0.2})),
+                fx(json!({"type":"outline_stack","rings":[{"color": fc.brighten(0.8).with_alpha(0.7),"width":1.2*k,"inner":true},{"color": fc.deepen(0.92),"width":2.4*k}]})),
+                fx(json!({"type":"sparkle","count":2,"size":18.0*k,"threshold":0.9,"seed":4})),
                 fx(json!({"type":"drop_shadow","color":"#00000080","dx":0,"dy":4.0*k,"blur":6.0*k})),
             ];
             p.sprite_mut(&sid)?.tags.push("ui".into());
         }
         "rune_stone" => {
-            let col = s(params, "color", "#21b394").to_string();
+            let col = c(params, "color", "#21b394");
             let g = p.add_layer(&sid, "stone")?;
             p.add_item(&g, "gem", sh(json!({"type":"gem","radius":w*0.36,"sides":u(params,"sides",7),"irregularity":0.3,"aspect":1.12,"seed":u(params,"seed",1)})),
-                Some(st(json!({"fill": col, "stroke": {"color": Color::parse(&col).unwrap_or(Color::BLACK).shade(-0.75), "width": 2.5*k}}))), center)?;
-            p.layer_mut(&g)?.effects = vec![
-                fx(json!({"type":"bevel","size":6.0*k,"strength":0.8})),
-                fx(json!({"type":"drop_shadow","color":"#00000066","dx":3.0*k,"dy":6.0*k,"blur":5.0*k})),
-            ];
+                Some(st(json!({"fill": col, "stroke": null}))), center)?;
+            p.layer_mut(&g)?.effects = crate::styles::style_effects("gem", Some(col), 5.0 * k)?;
             let r = p.add_layer(&sid, "rune")?;
-            let dark = Color::parse(&col).unwrap_or(Color::BLACK).shade(-0.7);
             p.add_item(&r, "rune", sh(json!({"type":"text","text": s(params,"rune","ᚠ"),"size":h*0.36,"weight":0.16})),
-                Some(st(json!({"fill": dark, "wobble": 0.6*k}))), Transform::at(w / 2.0, h / 2.0 + h * 0.02))?;
-            p.layer_mut(&r)?.effects = vec![fx(json!({"type":"bevel","size":2.0*k,"angle":300.0,"strength":0.9,"highlight":"#ffffff70"}))];
+                Some(st(json!({"fill": col.brighten(0.85), "stroke": null, "wobble": 0.6*k}))), Transform::at(w / 2.0, h / 2.0 + h * 0.02))?;
+            p.layer_mut(&r)?.effects = vec![
+                fx(json!({"type":"emboss","profile":"smooth","size":2.0*k,"depth":0.8,"inset":true})),
+                fx(json!({"type":"outline_stack","rings":[{"color": col.deepen(0.85),"width":1.6*k}]})),
+                fx(json!({"type":"glow","color": col.brighten(0.6),"radius":9.0*k,"strength":1.1})),
+            ];
+            p.sprite_mut(&sid)?.post = crate::styles::finish_effects("magic")?;
         }
         "score_digits" => {
             let text = s(params, "text", "0123456789").to_string();
@@ -234,52 +216,6 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                 fx(json!({"type":"inner_glow","color":"#ffffff60","radius":gh*0.03})),
             ];
             p.sprite_mut(&sid)?.tags.push("ui".into());
-        }
-        "chain" => {
-            let l = p.add_layer(&sid, "chain")?;
-            let len = f(params, "length", w * 0.8);
-            let sag = f(params, "sag", h * 0.25);
-            let link = f(params, "link", 28.0 * k);
-            let pts: Vec<[f32; 2]> = (0..=8).map(|i| { let t = i as f32 / 8.0; [-len/2.0 + len*t, sag * (1.0 - (2.0*t-1.0).powi(2)) - sag*0.5] }).collect();
-            p.add_item(&l, "chain", sh(json!({"type":"chain","points":pts,"link_length":link,"link_width":link*0.62,"thickness":link*0.17,"smooth":true})),
-                Some(st(json!({"fill": s(params,"color","#8d99a6"), "stroke":{"color":"#15191e","width":1.6*k}}))), center.rot(f(params,"angle",0.0)))?;
-            p.layer_mut(&l)?.effects = vec![
-                fx(json!({"type":"bevel","size":2.0*k,"strength":0.9})),
-                fx(json!({"type":"drop_shadow","color":"#00000060","dx":2.0*k,"dy":4.0*k,"blur":3.0*k})),
-            ];
-        }
-        "smoke_puff" => {
-            let col = c(params, "color", "#f08a5d");
-            let l0 = p.add_layer(&sid, "shadow")?;
-            p.add_item(&l0, "shade", sh(json!({"type":"cloud","w":w*0.8,"h":h*0.5,"lumps":6,"seed":u(params,"seed",1)+1})),
-                Some(st(json!({"fill": col.shade(-0.25), "details": false}))), Transform::at(w/2.0 + w*0.03, h/2.0 + h*0.06))?;
-            let l = p.add_layer(&sid, "puff")?;
-            p.add_item(&l, "puff", sh(json!({"type":"cloud","w":w*0.78,"h":h*0.48,"lumps":7,"seed":u(params,"seed",1)})),
-                Some(st(json!({"fill": col}))), center)?;
-            for lid in [&l0, &l] {
-                p.layer_mut(lid)?.effects = vec![fx(json!({"type":"blur","radius":3.0*k}))];
-            }
-            p.layer_mut(&l)?.effects.push(fx(json!({"type":"noise","amount":0.25,"scale":3.0*k})));
-            p.layer_mut(&l)?.opacity = 0.92;
-        }
-        "potion" => {
-            let col = c(params, "color", "#e0334f");
-            let glass = p.add_layer(&sid, "flask")?;
-            let r = w * 0.3;
-            p.add_item(&glass, "neck", sh(json!({"type":"rect","w":r*0.55,"h":r*0.7,"radius":r*0.08})),
-                Some(st(json!({"fill":"#bfe3f2","stroke":{"color":"#1a2230","width":3.0*k}}))), Transform::at(w/2.0, h/2.0 - r*0.95))?;
-            p.add_item(&glass, "body", sh(json!({"type":"ellipse","rx":r,"ry":r*0.95})),
-                Some(st(json!({"fill":"#bfe3f2","stroke":{"color":"#1a2230","width":3.0*k}}))), Transform::at(w/2.0, h/2.0 + r*0.15))?;
-            let liq = p.add_layer(&sid, "liquid")?;
-            p.add_item(&liq, "liquid", sh(json!({"type":"path","closed":true,"smooth":true,"points":[[-r*0.86,-r*0.05],[-r*0.3,r*0.06],[r*0.3,-r*0.06],[r*0.86,r*0.04],[r*0.7,r*0.55],[0,r*0.84],[-r*0.7,r*0.55]]})),
-                Some(st(json!({"fill":{"linear":{"from":[0,-r*0.1],"to":[0,r*0.9],"stops":[[0.0, col.shade(0.25)],[1.0, col.shade(-0.45)]]}}, "wobble": 0.6*k}))), Transform::at(w/2.0, h/2.0 + r*0.15))?;
-            p.layer_mut(&liq)?.effects = vec![fx(json!({"type":"inner_glow","color": col.shade(-0.7).with_alpha(0.6),"radius":8.0*k}))];
-            let top = p.add_layer(&sid, "details")?;
-            p.add_item(&top, "cork", sh(json!({"type":"rect","w":r*0.62,"h":r*0.36,"radius":r*0.08})),
-                Some(st(json!({"fill":"#9a6a3c","stroke":{"color":"#2a1a0e","width":2.5*k}}))), Transform::at(w/2.0, h/2.0 - r*1.38))?;
-            p.add_item(&top, "glint", sh(json!({"type":"stroke","points":[[-r*0.62,-r*0.1,0.6],[-r*0.5,-r*0.45,1.0],[-r*0.2,-r*0.7,0.5]],"width":r*0.14,"taper_start":0.3,"taper_end":0.5})),
-                Some(st(json!({"fill":"#ffffffd0"}))), Transform::at(w/2.0, h/2.0 + r*0.15))?;
-            p.layer_mut(&glass)?.effects = vec![fx(json!({"type":"drop_shadow","color":"#00000055","dx":3.0*k,"dy":6.0*k,"blur":6.0*k}))];
         }
         "premium_letter" => {
             let text = s(params, "text", "WIN").to_string();
@@ -316,7 +252,7 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                 p.resize_sprite(&sid, size, size, true)?;
             }
         }
-        "flame_sword" | "slime" | "portal" | "impact" | "slot_symbol" | "jewel_cushion" => {
+        "flame_sword" | "slime" | "portal" | "impact" | "slot_symbol" | "jewel_cushion" | "bone" | "chain" | "smoke_puff" | "potion" => {
             // designed on a 256 canvas, then scaled to the requested size
             let design = 256u32;
             {
@@ -349,26 +285,140 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                         put(p, tgt, json!([{"name":"flame","shape":{"type":"flame","w":fw,"h":fh,"tongues":4,"seed":i+1},"style":{"fill": fire,"wobble":0.6},"x":x,"y":y}]))?;
                     }
                 }
+                "bone" => {
+                    let col = c(params, "color", "#efe2c4");
+                    let ink = c(params, "ink", "#2a1d12");
+                    let len = f(params, "length", 200.0 * k) / k;
+                    let at = Transform::at(128.0, 128.0).rot(f(params, "angle", -35.0));
+                    let l = layer(p, &sid, "bone", json!({"effects":[
+                        {"type":"form_light","shadow": col.deepen(0.62),"light": col.brighten(0.55),"highlight":"#fffdf2","occlusion":0.55,"specular":0.45,"shininess":20},
+                        {"type":"noise","amount":0.03,"scale":2,"seed":4},
+                        {"type":"rim_light","color": col.brighten(0.4).with_alpha(0.7),"width":4,"angle":300,"softness":0.7},
+                        {"type":"outline_stack","light":0.7,"rings":[{"color": ink,"width":3.4}]},
+                        {"type":"drop_shadow","color":"#00000050","dx":3,"dy":7,"blur":6}]}))?;
+                    p.add_item(&l, "bone", sh(json!({"type":"bone","length":len,"thickness":len*0.19})), Some(st(json!({"fill": col, "stroke": null, "wobble": 0.8}))), at)?;
+                    if b(params, "rope", true) {
+                        let rc = c(params, "rope_color", "#7a4a2a");
+                        let r = layer(p, &sid, "rope", json!({"effects":[
+                            {"type":"form_light","shadow": rc.deepen(0.7),"light": rc.brighten(0.45),"occlusion":0.5,"specular":0.2},
+                            {"type":"outline_stack","light":0.5,"rings":[{"color": ink,"width":2.2}]}]}))?;
+                        for (i, x) in [-0.2f32, -0.11, 0.12].iter().enumerate() {
+                            let (x, t) = (x * len, len * 0.12);
+                            let pts = json!([[x - t*0.28, -t*0.92, 0.7], [x, 0.0, 1.0], [x + t*0.28, t*0.92, 0.7]]);
+                            p.add_item(&r, &format!("rope{}", i + 1), sh(json!({"type":"stroke","points":pts,"width":t*0.5,"taper_start":0.15,"taper_end":0.15})),
+                                Some(st(json!({"fill": rc, "stroke": null, "wobble": 0.5}))), at)?;
+                        }
+                    }
+                }
+                "chain" => {
+                    let len = f(params, "length", 205.0 * k) / k;
+                    let sag = f(params, "sag", 64.0 * k) / k;
+                    let link = f(params, "link", 38.0 * k) / k;
+                    let pts: Vec<[f32; 2]> = (0..=8).map(|i| { let t = i as f32 / 8.0; [-len/2.0 + len*t, sag * (1.0 - (2.0*t-1.0).powi(2)) - sag*0.5] }).collect();
+                    let col = c(params, "color", "#8d99a6");
+                    let l = layer(p, &sid, "chain", json!({"effects":[
+                        {"type":"metal","color": col,"bands":3,"profile":"dome","size":4.5,"specular":1.3,"detail":0.2},
+                        {"type":"outline_stack","light":0.5,"rings":[{"color": col.deepen(0.9),"width":2.0}]},
+                        {"type":"sparkle","count":2,"size":14,"threshold":0.9,"seed":2},
+                        {"type":"drop_shadow","color":"#00000060","dx":2,"dy":5,"blur":4}]}))?;
+                    p.add_item(&l, "chain", sh(json!({"type":"chain","points":pts,"link_length":link,"link_width":link*0.62,"thickness":link*0.21,"smooth":true})),
+                        Some(st(json!({"fill": col, "stroke": null}))), Transform::at(128.0, 128.0).rot(f(params, "angle", 0.0)))?;
+                }
+                "smoke_puff" => {
+                    let col = c(params, "color", "#d9d3e6");
+                    let seed = u(params, "seed", 1);
+                    let lit = |base: Color, blur: f32| json!([
+                        {"type":"form_light","shadow": base.deepen(0.72),"light": base.brighten(0.75),"highlight":"#ffffff","occlusion":0.6,"specular":0.05},
+                        {"type":"rim_light","color": base.brighten(0.9).with_alpha(0.8),"width":7,"angle":120,"softness":0.85},
+                        {"type":"noise","amount":0.05,"scale":3,"seed":seed},
+                        {"type":"blur","radius": blur}]);
+                    // billows back to front, each lit as its own ball of smoke
+                    let billows = [("back", col.deepen(0.25), 150.0f32, 104.0f32, 158.0f32, 108.0f32, 1u32, 1.8f32),
+                        ("left", col.deepen(0.1), 118.0, 92.0, 82.0, 146.0, 2, 1.5),
+                        ("front", col, 136.0, 100.0, 140.0, 158.0, 0, 1.2)];
+                    for (name, base, bw, bh, x, y, ds, blur) in billows {
+                        let l = layer(p, &sid, name, json!({"effects": lit(base, blur)}))?;
+                        put_clean(p, &l, json!([{"shape":{"type":"cloud","w":bw,"h":bh,"lumps":6,"seed":seed + ds},"style":{"fill": base,"details":false},"x":x,"y":y}]))?;
+                    }
+                    let wisps = layer(p, &sid, "wisps", json!({"opacity":0.85,"effects": lit(col, 2.0)}))?;
+                    put_clean(p, &wisps, json!([
+                        {"shape":{"type":"cloud","w":44,"h":32,"lumps":4,"seed":seed+3},"style":{"fill": col,"details":false},"x":222,"y":120},
+                        {"shape":{"type":"ellipse","rx":10,"ry":9},"style":{"fill": col},"x":210,"y":200},
+                        {"shape":{"type":"ellipse","rx":7,"ry":6},"style":{"fill": col},"x":40,"y":96},
+                        {"shape":{"type":"ellipse","rx":4.5,"ry":4},"style":{"fill": col},"x":28,"y":196}]))?;
+                    p.sprite_mut(&sid)?.tags.push("vfx".into());
+                }
+                "potion" => {
+                    let col = c(params, "color", "#e0334f");
+                    let (x, y, r) = (128.0f32, 156.0f32, 74.0f32);
+                    let part = |name: &str| json!({"type":"flask","r":r,"level":f(params,"level",0.62),"part":name});
+                    let ink = "#1a2433";
+                    let gs = layer(p, &sid, "ground_shadow", json!({"opacity":0.5,"effects":[{"type":"blur","radius":6}]}))?;
+                    put_clean(p, &gs, json!([{"shape":{"type":"ellipse","rx":r*0.9,"ry":r*0.15},"style":{"fill": col.deepen(0.85)},"x":x,"y":y + r*0.84}]))?;
+                    let back = layer(p, &sid, "glass_back", json!({"opacity":0.35}))?;
+                    put_clean(p, &back, json!([{"shape": part("glass"),"style":{"fill":"#bfe0f0"},"x":x,"y":y}]))?;
+                    let liq = layer(p, &sid, "liquid", json!({"effects":[
+                        {"type":"form_light","shadow": col.deepen(0.8),"light": col.brighten(0.45),"highlight": col.brighten(0.9),"occlusion":0.5,"specular":0.25},
+                        {"type":"nebula","color": col.brighten(0.6),"arms":0,"amount":0.45,"seed":3},
+                        {"type":"glitter","count":14,"size":5,"color": col.brighten(0.95),"seed":2},
+                        {"type":"inner_glow","color": col.deepen(0.9).with_alpha(0.6),"radius":10}]}))?;
+                    put_clean(p, &liq, json!([{"shape": part("liquid"),"style":{"fill": col},"x":x,"y":y}]))?;
+                    let surf = layer(p, &sid, "surface", json!({"effects":[{"type":"outline_stack","rings":[{"color": col.brighten(0.9),"width":1.6,"inner":true}]}]}))?;
+                    put_clean(p, &surf, json!([{"shape": part("surface"),"style":{"fill": col.brighten(0.3)},"x":x,"y":y}]))?;
+                    let glass = layer(p, &sid, "glass", json!({"effects":[
+                        {"type":"fresnel","center":0.06,"width":14},
+                        {"type":"rim_light","color":"#ffffffd0","width":4,"angle":120,"softness":0.5},
+                        {"type":"rim_light","color": col.brighten(0.6).with_alpha(0.8),"width":7,"angle":300,"softness":0.8},
+                        {"type":"outline_stack","light":0.5,"rings":[{"color": ink,"width":3.0}]}]}))?;
+                    put_clean(p, &glass, json!([{"shape": part("glass"),"style":{"fill":"#e6f5ff"},"x":x,"y":y}]))?;
+                    let shine = layer(p, &sid, "shine", json!({}))?;
+                    put_clean(p, &shine, json!([{"shape": part("shine"),"style":{"fill":"#ffffffd8"},"x":x,"y":y}]))?;
+                    let cork = layer(p, &sid, "cork", json!({"effects":[
+                        {"type":"form_light","shadow":"#4a2a12","light":"#e3b47c","occlusion":0.5,"specular":0.1},
+                        {"type":"noise","amount":0.14,"scale":2,"seed":6},
+                        {"type":"outline_stack","light":0.5,"rings":[{"color":"#2a170a","width":2.5}]}]}))?;
+                    put_clean(p, &cork, json!([{"shape": part("cork"),"style":{"fill":"#a8743f"},"x":x,"y":y}]))?;
+                    let lip = layer(p, &sid, "lip", json!({"effects":[
+                        {"type":"form_light","shadow":"#5f7f96","light":"#ffffff","occlusion":0.4,"specular":0.8,"shininess":30},
+                        {"type":"outline_stack","light":0.5,"rings":[{"color": ink,"width":2.5}]}]}))?;
+                    put_clean(p, &lip, json!([{"shape": part("lip"),"style":{"fill":"#d6eef9"},"x":x,"y":y}]))?;
+                    let gl = layer(p, &sid, "glints", json!({"effects":[{"type":"glow","color":"#ffffffc0","radius":4}]}))?;
+                    put_clean(p, &gl, json!([{"shape":{"type":"glint","size":28,"rays":8},"x":x - r*0.5,"y":y - r*0.42}]))?;
+                    p.sprite_mut(&sid)?.post = crate::styles::finish_effects("premium")?;
+                }
                 "slime" => {
                     let col = c(params, "color", "#7cc94a");
-                    let sh = layer(p, &sid, "shadow", json!({"opacity":0.35,"effects":[{"type":"blur","radius":4}]}))?;
-                    put(p, &sh, json!([{"shape":{"type":"ellipse","rx":84,"ry":16},"style":{"fill":"#1b1030","stroke":null},"x":128,"y":214}]))?;
-                    let ink = col.shade(-0.82);
-                    let body = layer(p, &sid, "body", json!({"effects":[{"type":"cel_shade","shadow": col.shade(-0.6).with_alpha(0.5),"amount":0.45},{"type":"rim_light","color": col.shade(0.7).with_alpha(0.67),"width":3,"angle":300},{"type":"outline","color": ink,"width":4}]}))?;
+                    let ink = col.deepen(0.85);
+                    let sh = layer(p, &sid, "shadow", json!({"opacity":0.4,"effects":[{"type":"blur","radius":5}]}))?;
+                    put(p, &sh, json!([{"shape":{"type":"ellipse","rx":88,"ry":15},"style":{"fill": col.deepen(0.92),"stroke":null},"x":128,"y":214}]))?;
+                    let body = layer(p, &sid, "body", json!({"effects":[
+                        {"type":"form_light","shadow": col.deepen(0.65),"light": col.brighten(0.45),"highlight":"#ffffff","occlusion":0.45,"specular":0.9,"shininess":34},
+                        {"type":"inner_glow","color": col.brighten(0.55).with_alpha(0.55),"radius":16},
+                        {"type":"gloss","opacity":0.3,"inset":12,"height":0.38},
+                        {"type":"rim_light","color": col.brighten(0.8).with_alpha(0.8),"width":4,"angle":300,"softness":0.6},
+                        {"type":"outline_stack","light":0.6,"rings":[{"color": ink,"width":4}]}]}))?;
                     put(p, &body, json!([
-                        {"name":"blob","shape":{"type":"path","smooth":true,"points":[[-88,40],[-80,-10],[-40,-60],[0,-80],[45,-62],[78,-15],[90,40],[60,58],[0,62],[-60,58]]},"style":{"fill":{"linear":{"from":[0,-80],"to":[0,60],"stops":[[0, col.shade(0.25)],[1, col.shade(-0.25)]]}},"stroke":null,"wobble":1.5},"x":128,"y":150},
-                        {"name":"drip","shape":{"type":"path","smooth":true,"points":[[-8,0],[8,0],[6,22],[0,30],[-6,22]]},"style":{"fill": col.shade(-0.25),"stroke":null},"x":80,"y":198}
+                        {"name":"blob","shape":{"type":"path","smooth":true,"points":[[-88,40],[-80,-10],[-40,-60],[0,-80],[45,-62],[78,-15],[90,40],[60,58],[0,62],[-60,58]]},"style":{"fill": col,"stroke":null,"wobble":1.5},"x":128,"y":150},
+                        {"name":"drip","shape":{"type":"path","smooth":true,"points":[[-8,0],[8,0],[6,22],[0,30],[-6,22]]},"style":{"fill": col,"stroke":null},"x":80,"y":198}
                     ]))?;
+                    let bub = layer(p, &sid, "bubbles", json!({"clip": true, "opacity": 0.55}))?;
+                    put_clean(p, &bub, json!([
+                        {"shape":{"type":"ring","radius":7,"thickness":2},"style":{"fill": col.brighten(0.8)},"x":176,"y":176},
+                        {"shape":{"type":"ring","radius":4.5,"thickness":1.6},"style":{"fill": col.brighten(0.8)},"x":192,"y":158},
+                        {"shape":{"type":"ellipse","rx":3,"ry":3},"style":{"fill": col.brighten(0.85)},"x":92,"y":186},
+                        {"shape":{"type":"ellipse","rx":2.2,"ry":2.2},"style":{"fill": col.brighten(0.85)},"x":164,"y":196}]))?;
                     let face = layer(p, &sid, "face", json!({}))?;
                     put(p, &face, json!([
                         {"name":"eyeL","shape":{"type":"ellipse","rx":17,"ry":21},"style":{"fill":"#ffffff","stroke":{"color": ink,"width":3},"wobble":0.8},"x":100,"y":130},
                         {"name":"eyeR","shape":{"type":"ellipse","rx":15,"ry":19},"style":{"fill":"#ffffff","stroke":{"color": ink,"width":3},"wobble":0.8},"x":152,"y":126},
                         {"name":"pupilL","shape":{"type":"ellipse","rx":8,"ry":10},"style":{"fill": ink,"stroke":null},"x":105,"y":134},
                         {"name":"pupilR","shape":{"type":"ellipse","rx":7,"ry":9},"style":{"fill": ink,"stroke":null},"x":156,"y":130},
-                        {"name":"glintL","shape":{"type":"ellipse","rx":3,"ry":3},"style":{"fill":"#ffffff","stroke":null},"x":108,"y":129},
-                        {"name":"glintR","shape":{"type":"ellipse","rx":3,"ry":3},"style":{"fill":"#ffffff","stroke":null},"x":159,"y":125},
+                        {"name":"glintL","shape":{"type":"ellipse","rx":3.5,"ry":3.5},"style":{"fill":"#ffffff","stroke":null},"x":109,"y":128},
+                        {"name":"glintR","shape":{"type":"ellipse","rx":3,"ry":3},"style":{"fill":"#ffffff","stroke":null},"x":159,"y":124},
+                        {"name":"blushL","shape":{"type":"ellipse","rx":10,"ry":5},"style":{"fill":"#ff7a8a","stroke":null,"opacity":0.45},"x":84,"y":158},
+                        {"name":"blushR","shape":{"type":"ellipse","rx":9,"ry":4.5},"style":{"fill":"#ff7a8a","stroke":null,"opacity":0.45},"x":170,"y":154},
                         {"name":"mouth","shape":{"type":"stroke","points":[[108,165,0.5],[126,176,1],[146,166,0.5]],"width":5,"taper_start":0.25,"taper_end":0.35},"style":{"fill": ink},"x":0,"y":0},
-                        {"name":"gloss","shape":{"type":"stroke","points":[[70,110,0.4],[82,90,1],[100,78,0.5]],"width":9,"taper_start":0.25,"taper_end":0.35},"style":{"fill":"#f4ffe0","opacity":0.9},"x":0,"y":0}
+                        {"name":"gloss","shape":{"type":"stroke","points":[[80,124,0.4],[88,106,1],[104,94,0.5]],"width":8,"taper_start":0.25,"taper_end":0.35},"style":{"fill":"#ffffff","opacity":0.9},"x":0,"y":0}
                     ]))?;
                 }
                 "portal" => {
@@ -587,12 +637,31 @@ pub fn run(p: &mut Project, recipe: &str, sprite: Option<&str>, params: &Value) 
                 }
                 _ => {
                     let col = c(params, "color", "#ffd23f");
-                    let l = layer(p, &sid, "burst", json!({"effects":[{"type":"glow","color": col.shade(-0.1),"radius":10}]}))?;
-                    put(p, &l, json!([
-                        {"name":"ring","shape":{"type":"ring","radius":40,"thickness":10},"style":{"fill": col.shade(0.7)}},
-                        {"name":"burst","shape":{"type":"burst","radius":70,"spikes":12},"style":{"fill": col,"stroke":{"color": col.shade(-0.75),"width":3}}},
-                        {"name":"shards","shape":{"type":"sparks","count":18,"rx":90,"ry":90,"size":12,"kind":"shard"},"style":{"fill": col.shade(-0.2)}}
-                    ]))?;
+                    let edge = c(params, "edge", "#ff5a1a");
+                    let ink = edge.deepen(0.9);
+                    let shock = layer(p, &sid, "shockwave", json!({"opacity":0.85,"effects":[{"type":"glow","color": col,"radius":10,"strength":0.9}]}))?;
+                    put_clean(p, &shock, json!([
+                        {"name":"ring","shape":{"type":"ring","radius":104,"thickness":5},"style":{"fill": col.brighten(0.75)}},
+                        {"name":"arc","shape":{"type":"ring","radius":118,"thickness":6,"sweep":70,"start":200},"style":{"fill": col.brighten(0.85)}},
+                        {"name":"arc","shape":{"type":"ring","radius":118,"thickness":6,"sweep":55,"start":20},"style":{"fill": col.brighten(0.85)}}]))?;
+                    let shards = layer(p, &sid, "shards", json!({"effects":[
+                        {"type":"outline_stack","rings":[{"color": ink,"width":2}]},
+                        {"type":"glow","color": edge.with_alpha(0.8),"radius":6}]}))?;
+                    put_clean(p, &shards, json!([
+                        {"name":"shards","shape":{"type":"sparks","count":12,"rx":118,"ry":118,"size":15,"kind":"shard","seed":4},"style":{"fill": col}},
+                        {"name":"dots","shape":{"type":"sparks","count":16,"rx":112,"ry":112,"size":7,"kind":"dot","seed":8},"style":{"fill": col.brighten(0.7)}}]))?;
+                    let outer = layer(p, &sid, "burst_outer", json!({"effects":[
+                        {"type":"core","color": col,"width":26,"strength":0.8},
+                        {"type":"outline_stack","light":0.6,"rings":[{"color": ink,"width":4}]},
+                        {"type":"glow","color": edge.with_alpha(0.7),"radius":14,"strength":0.8}]}))?;
+                    put_clean(p, &outer, json!([{"name":"burst","shape":{"type":"burst","radius":96,"inner_radius":58,"spikes":11,"seed":2},"style":{"fill": edge}}]))?;
+                    let mid = layer(p, &sid, "burst", json!({"effects":[
+                        {"type":"core","color": col.brighten(0.75),"width":30,"strength":0.7},
+                        {"type":"outline_stack","rings":[{"color": col.brighten(0.8),"width":2,"inner":true},{"color": ink,"width":3}]}]}))?;
+                    put_clean(p, &mid, json!([{"name":"burst","shape":{"type":"burst","radius":68,"inner_radius":40,"spikes":9,"seed":5},"style":{"fill": col},"rotation":17}]))?;
+                    let core = layer(p, &sid, "core", json!({"effects":[{"type":"glow","color":"#ffffff","radius":10,"strength":1.2}]}))?;
+                    put_clean(p, &core, json!([{"shape":{"type":"burst","radius":26,"inner_radius":16,"spikes":7,"seed":9},"style":{"fill":"#ffffff"},"rotation":8}]))?;
+                    p.sprite_mut(&sid)?.post = crate::styles::finish_effects("warm")?;
                     p.sprite_mut(&sid)?.tags.push("vfx".into());
                 }
             }

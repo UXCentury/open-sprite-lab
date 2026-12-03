@@ -4,7 +4,7 @@
   <b>Open-source, Rust-native lab for hand-drawn 2D game sprites. Parametric like CAD, inked like a sketchbook, and drivable by an AI agent over MCP.</b>
 </p>
 
-<p align="center"><img src="docs/gallery.png" alt="Sprites made with OpenSpriteLab recipes: a flaming sword, a cel-shaded slime, a purple magic portal, an impact burst, a rope-wrapped bone, a glowing red claw slash, a beveled card frame on a blue nebula tile, a teal rune stone, a sagging chain, a smoke puff, a potion and carved purple score digits" width="720" /></p>
+<p align="center"><img src="docs/gallery.png" alt="Sprites made with OpenSpriteLab recipes: a flaming sword, a glossy slime, a purple magic portal, a comic impact burst, a rope-wrapped bone, a glowing red claw slash, a silver card frame around a starry blue tile, a glowing teal rune stone, a sagging chain, a billowing smoke puff, a glass potion and carved purple score digits" width="720" /></p>
 
 OpenSpriteLab is the art-side companion to [OpenBone](https://github.com/UXCentury/open-bone):
 you draw the item icons, UI frames, fonts and VFX here, then rig and animate them in OpenBone.
