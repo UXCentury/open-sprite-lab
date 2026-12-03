@@ -201,6 +201,10 @@ pub struct EditorApp {
     /// rendered layers reused between canvas renders: an edit only re-renders its own layer
     layer_cache: std::sync::Arc<std::sync::Mutex<render::LayerCache>>,
     drag_preview: Option<DragPreview>,
+    /// Brush stroke being drawn, rendered with the real brush engine on a worker: the job in
+    /// flight (and how many stroke points it covers), and the last result with its point count.
+    live_job: Option<(std::sync::mpsc::Receiver<(tiny_skia::Pixmap, f32)>, usize)>,
+    live_tex: Option<(egui::TextureHandle, usize)>,
     stabilizer: Option<osl_core::paint::Stabilizer>,
     /// Last raw (pre-stabilizer) pen sample of the stroke being drawn.
     last_raw: Option<[f32; 3]>,
@@ -653,6 +657,8 @@ impl EditorApp {
             render_job: None,
             layer_cache: Default::default(),
             drag_preview: None,
+            live_job: None,
+            live_tex: None,
             stabilizer: None,
             last_raw: None,
             brush_thumbs: Default::default(),
@@ -1148,7 +1154,7 @@ impl EditorApp {
 
             ui.add_space(6.0);
             egui::CollapsingHeader::new("Stabilizer & pen").default_open(true).show(ui, |ui| {
-                ui.add(egui::Slider::new(&mut self.brush.stabilizer, 0.0..=1.0).text("stabilizer")).on_hover_text("Smooths shaky hands: the stroke trails the pen on a short rope (shown while drawing).");
+                ui.add(egui::Slider::new(&mut self.brush.stabilizer, 0.0..=1.0).text("smoothing")).on_hover_text("Smooths shaky hands: the stroke trails the pen on a short rope (shown while drawing).");
                 ui.horizontal(|ui| {
                     ui.add(egui::Slider::new(&mut self.brush.pressure_gamma, 0.3..=3.0).logarithmic(true).text("pressure curve")).on_hover_text("< 1 soft: a light touch already paints fully · > 1 hard: needs a firm press");
                     pressure_curve_preview(ui, self.brush.pressure_gamma);
@@ -1260,7 +1266,8 @@ impl EditorApp {
                     ui.add(egui::DragValue::new(&mut self.brush.taper_start).range(0.0..=1.0).speed(0.01).prefix("taper in "));
                     ui.add(egui::DragValue::new(&mut self.brush.taper_end).range(0.0..=1.0).speed(0.01).prefix("out "));
                     ui.add(egui::DragValue::new(&mut self.brush.wobble).range(0.0..=10.0).speed(0.05).prefix("wobble "));
-                    ui.add(egui::DragValue::new(&mut self.brush.stabilizer).range(0.0..=1.0).speed(0.01).prefix("stabilizer ")).on_hover_text("Smooths shaky hands: the stroke trails the pen on a short rope. More options in the Brush panel.");
+                    ui.spacing_mut().slider_width = 90.0;
+                    ui.add(egui::Slider::new(&mut self.brush.stabilizer, 0.0..=1.0).fixed_decimals(2).text("smoothing")).on_hover_text("Smooths shaky hands: the stroke trails the pen on a rope (shown while drawing). 0 = off. More options in the Brush panel.");
                     if self.tool == Tool::Brush {
                         egui::ComboBox::from_id_salt("engine").width(100.0).selected_text(self.brush.engine.as_str()).show_ui(ui, |ui| {
                             for e in BRUSH_ENGINES {
@@ -1895,6 +1902,93 @@ impl EditorApp {
         self.rendered_key = Some(key);
     }
 
+    /// The items a brush or eraser stroke becomes (one per mirror copy for vector strokes, one
+    /// brush item holding every copy for raster paint). Used both for the live render while
+    /// painting and for the stroke committed on release, so the two always match.
+    fn stroke_items(&self, strokes: &[Vec<[f32; 3]>], erase: bool) -> Vec<(String, Shape, Style)> {
+        if !erase && self.brush.engine != "vector" {
+            let mut spec = self.brush.spec.clone();
+            spec.size = self.brush.width;
+            spec.opacity *= self.brush.opacity;
+            let st = Style { fill: Color::parse(&self.brush.color).map(Paint::Solid), ..Default::default() };
+            return vec![(self.brush.engine.clone(), Shape::Brush { strokes: strokes.to_vec(), brush: spec }, st)];
+        }
+        let style = Style {
+            fill: Color::parse(&self.brush.color).map(Paint::Solid),
+            stroke: (self.brush.outline && !erase).then(|| StrokeStyle { color: Color::parse(&self.brush.outline_color).unwrap_or(Color::BLACK), width: self.brush.outline_width }),
+            wobble: self.brush.wobble,
+            texture: self.brush.texture.clone(),
+            opacity: self.brush.opacity,
+            erase,
+            ..Default::default()
+        };
+        let name = if erase { "eraser" } else { "stroke" };
+        strokes
+            .iter()
+            .map(|pts| {
+                let shape = Shape::Stroke { points: pts.clone(), width: self.brush.width, taper_start: self.brush.taper_start, taper_end: self.brush.taper_end, smooth: true };
+                (name.to_string(), shape, style.clone())
+            })
+            .collect()
+    }
+
+    /// While a brush stroke is being drawn, render the sprite with it on a worker using the real
+    /// brush engine (the layer cache resumes from the layer's earlier items, so only the new
+    /// stroke is painted). The last result stays on screen after release until the render of
+    /// the committed stroke lands, so nothing flickers.
+    fn live_stroke_render(&mut self, ui: &Ui, sprite: &Sprite, scale: f32, key: (u64, u32), gpu_drawn: bool) {
+        if let Some((rx, n)) = &self.live_job {
+            match rx.try_recv() {
+                Ok((pm, _)) => {
+                    let n = *n;
+                    self.live_job = None;
+                    if !self.stroke_pts.is_empty() || self.live_tex.is_some() {
+                        let img = egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data());
+                        match &mut self.live_tex {
+                            Some((t, c)) => {
+                                t.set(img, egui::TextureOptions::LINEAR);
+                                *c = n;
+                            }
+                            None => self.live_tex = Some((ui.ctx().load_texture("live_stroke", img, egui::TextureOptions::LINEAR), n)),
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint_after(Duration::from_millis(8)),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.live_job = None,
+            }
+        }
+        let drawing = matches!(self.tool, Tool::Brush | Tool::Eraser) && self.stroke_pts.len() >= 2 && ui.input(|i| i.pointer.primary_down());
+        if gpu_drawn || (!drawing && self.stroke_pts.is_empty() && self.live_job.is_none() && self.rendered_key == Some(key)) {
+            self.live_tex = None;
+        }
+        if !drawing || gpu_drawn || self.sel.paint_on_mask || self.live_job.is_some() || self.live_tex.as_ref().is_some_and(|t| t.1 == self.stroke_pts.len()) {
+            return;
+        }
+        let Some(lid) = self.layer.clone() else { return };
+        let mut s = sprite.clone();
+        let all = s.guides.stroke_copies(&self.stroke_pts, s.width as f32, s.height as f32);
+        let clip = self.selection_region();
+        let items = self.stroke_items(&all, self.tool == Tool::Eraser);
+        // the ids the committed items will get, so the cached layer carries over unchanged
+        let next = self.project.next_id;
+        let Some(layer) = s.layers.iter_mut().find(|l| l.id == lid) else { return };
+        for (i, (name, shape, style)) in items.into_iter().enumerate() {
+            layer.items.push(Item { id: format!("item_{}", next + i as u64), name, visible: true, transform: Transform::default(), shape, style, effects: vec![], material: None, clip: clip.clone() });
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ui.ctx().clone();
+        let cache = self.layer_cache.clone();
+        std::thread::spawn(move || {
+            let pm = match cache.lock() {
+                Ok(mut c) => render::render_sprite_preview(&s, scale, &mut c, &lid),
+                Err(_) => render::render_sprite(&s, scale),
+            };
+            let _ = tx.send((pm, scale));
+            ctx.request_repaint();
+        });
+        self.live_job = Some((rx, self.stroke_pts.len()));
+    }
+
     fn canvas(&mut self, ui: &mut Ui) {
         let avail = ui.available_size();
         let (resp, painter) = ui.allocate_painter(avail, Sense::click_and_drag());
@@ -2031,11 +2125,14 @@ impl EditorApp {
             });
             self.render_job = Some((rx, key));
         }
+        self.live_stroke_render(ui, &sprite, scale, key, gpu_drawn);
         if gpu_drawn {
             // already painted
         } else if let Some(p) = &self.drag_preview {
             view.image(&painter, p.base.id());
             view.image(&painter, p.solo.id());
+        } else if let Some((t, _)) = &self.live_tex {
+            view.image(&painter, t.id());
         } else if let Some(t) = &self.texture {
             view.image(&painter, t.id());
         }
@@ -2184,8 +2281,8 @@ impl EditorApp {
                 if resp.drag_started_by(egui::PointerButton::Primary) && !space {
                     self.stroke_pts.clear();
                     self.last_pt_time = ui.input(|i| i.time);
-                    // rope up to ~28 screen px at full strength, whatever the zoom
-                    self.stabilizer = Some(osl_core::paint::Stabilizer::new(self.brush.stabilizer, 28.0 / self.zoom.max(0.05)));
+                    // rope up to ~60 screen px at full strength, whatever the zoom
+                    self.stabilizer = Some(osl_core::paint::Stabilizer::new(self.brush.stabilizer, 60.0 / self.zoom.max(0.05)));
                     if let Some(p) = pointer {
                         self.rulers.begin_stroke(&sprite.guides, to_sprite(p), self.zoom);
                     }
@@ -2238,32 +2335,10 @@ impl EditorApp {
                     }
                     self.begin_edit();
                     if let Some(l) = self.target_layer() {
-                        let style = Style {
-                            fill: Color::parse(&self.brush.color).map(Paint::Solid),
-                            stroke: (self.brush.outline && !erase).then(|| StrokeStyle { color: Color::parse(&self.brush.outline_color).unwrap_or(Color::BLACK), width: self.brush.outline_width }),
-                            wobble: self.brush.wobble,
-                            texture: self.brush.texture.clone(),
-                            opacity: self.brush.opacity,
-                            erase,
-                            ..Default::default()
-                        };
-                        let name = if erase { "eraser" } else { "stroke" };
                         let all = sprite.guides.stroke_copies(&pts, sprite.width as f32, sprite.height as f32);
-                        if self.stroke_into_mask(&l, &all, erase) {
-                            // painted into the layer mask instead of adding items
-                        } else if !erase && self.brush.engine != "vector" {
-                            // raster paint: one item holds the stroke (and its mirror)
-                            let mut spec = self.brush.spec.clone();
-                            spec.size = self.brush.width;
-                            spec.opacity *= self.brush.opacity;
-                            let st = Style { fill: Color::parse(&self.brush.color).map(Paint::Solid), ..Default::default() };
-                            if let Ok(id) = self.project.add_item(&l, &self.brush.engine.clone(), Shape::Brush { strokes: all, brush: spec }, Some(st), Transform::default()) {
-                                self.clip_to_selection(&id);
-                            }
-                        } else {
-                            for pts in all {
-                                let shape = Shape::Stroke { points: pts, width: self.brush.width, taper_start: self.brush.taper_start, taper_end: self.brush.taper_end, smooth: true };
-                                if let Ok(id) = self.project.add_item(&l, name, shape, Some(style.clone()), Transform::default()) {
+                        if !self.stroke_into_mask(&l, &all, erase) {
+                            for (name, shape, style) in self.stroke_items(&all, erase) {
+                                if let Ok(id) = self.project.add_item(&l, &name, shape, Some(style), Transform::default()) {
                                     self.clip_to_selection(&id);
                                 }
                             }
@@ -2272,19 +2347,30 @@ impl EditorApp {
                     self.editing = false;
                     self.changed();
                 }
-                // live preview of the stroke being drawn
+                // the stroke being drawn: the live render (real brush) covers the first points; the
+                // newest ones, not rendered yet, get a thin guide along the path (drawing them at
+                // full width as flat paint showed hard blobs that never match a soft brush). Where
+                // there is no live render (mask painting, GPU canvas) the whole stroke is sketched.
                 if self.stroke_pts.len() >= 2 {
-                    let ribbon = geom::stroke_ribbon(&self.stroke_pts, self.brush.width, self.brush.taper_start, self.brush.taper_end, true);
-                    let pts: Vec<Pos2> = ribbon.iter().map(|p| view.to_screen(*p)).collect();
                     let c = Color::parse(&self.brush.color).unwrap_or(Color::BLACK).0;
-                    let col = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 200);
-                    // ribbon may be concave: draw the center line thick instead of a filled polygon
-                    let center: Vec<Pos2> = self.stroke_pts.iter().map(|p| view.to_screen([p[0], p[1]])).collect();
-                    for (w, seg) in self.stroke_pts.windows(2).zip(center.windows(2)) {
-                        let width = self.brush.width * w[0][2] * self.zoom;
-                        painter.line_segment([seg[0], seg[1]], Stroke::new(width.max(1.0), col));
+                    let col = if self.tool == Tool::Eraser { Color32::from_white_alpha(200) } else { Color32::from_rgb(c[0], c[1], c[2]) };
+                    let live = self.live_tex.as_ref().map(|t| t.1).or(self.live_job.as_ref().map(|_| 1));
+                    let from = live.unwrap_or(0).saturating_sub(1).min(self.stroke_pts.len() - 1);
+                    let tail = &self.stroke_pts[from..];
+                    for (i, q) in tail.iter().enumerate() {
+                        let p = view.to_screen([q[0], q[1]]);
+                        let n = tail.get(i + 1).map(|n| (view.to_screen([n[0], n[1]]), (q[2] + n[2]) * 0.5));
+                        if live.is_some() {
+                            if let Some((np, _)) = n {
+                                painter.line_segment([p, np], Stroke::new((self.brush.width * self.zoom).clamp(1.0, 2.0), col.gamma_multiply(0.8)));
+                            }
+                        } else {
+                            painter.circle_filled(p, (self.brush.width * q[2] * self.zoom / 2.0).max(0.5), col);
+                            if let Some((np, pr)) = n {
+                                painter.line_segment([p, np], Stroke::new((self.brush.width * pr * self.zoom).max(1.0), col));
+                            }
+                        }
                     }
-                    let _ = pts;
                 }
                 // brush cursor
                 if let Some(hp) = resp.hover_pos() {

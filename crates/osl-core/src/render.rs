@@ -622,6 +622,18 @@ fn render_entry(layer: &Layer, key: u64, w: u32, h: u32, scale: f32, light: Opti
 
 /// `render_sprite`, reusing layers that haven't changed since the last call.
 pub fn render_sprite_cached(s: &Sprite, scale: f32, cache: &mut LayerCache) -> sk::Pixmap {
+    render_cached(s, scale, cache, None)
+}
+
+/// Like [`render_sprite_cached`], for a preview that holds a temporary change to one layer
+/// (a brush stroke still being drawn): that layer resumes from its cached pixels but its
+/// result is not stored, so the next preview frame and the committed edit both resume from
+/// the layer's real state instead of from the throwaway one.
+pub fn render_sprite_preview(s: &Sprite, scale: f32, cache: &mut LayerCache, scratch_layer: &str) -> sk::Pixmap {
+    render_cached(s, scale, cache, Some(scratch_layer))
+}
+
+fn render_cached(s: &Sprite, scale: f32, cache: &mut LayerCache, scratch: Option<&str>) -> sk::Pixmap {
     use rayon::prelude::*;
     let (w, h) = canvas_size(s, scale);
     let light = s.light.as_ref();
@@ -658,6 +670,9 @@ pub fn render_sprite_cached(s: &Sprite, scale: f32, cache: &mut LayerCache) -> s
     let mut px: HashMap<String, Arc<sk::Pixmap>> = HashMap::new();
     for (id, e, _) in fresh {
         px.insert(id.clone(), e.px.clone());
+        if scratch == Some(id.as_str()) {
+            continue;
+        }
         let k = (s.id.clone(), id);
         cache.entries.remove(&k);
         if cache.bytes() + e.bytes() > cache.budget {

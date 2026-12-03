@@ -1121,3 +1121,30 @@ fn every_recipe_builds_its_own_sprite() {
         }
     }
 }
+
+#[test]
+fn stroke_preview_resumes_but_leaves_the_cache_alone() {
+    let mut p = Project::new("paint");
+    let sid = p.add_sprite("s", 96, 96);
+    let lid = p.add_layer(&sid, "paint").unwrap();
+    let stroke = |y: f32, n: usize| Shape::Brush { strokes: vec![(0..n).map(|i| [8.0 + i as f32 * 2.0, y, 1.0]).collect()], brush: osl_core::paint::BrushSpec::preset("oil") };
+    p.add_item(&lid, "a", stroke(30.0, 40), Some(Style::filled("#c03030")), Transform::default()).unwrap();
+    let mut cache = render::LayerCache::default();
+    render::render_sprite_cached(p.sprite(&sid).unwrap(), 1.0, &mut cache);
+    // frames of a stroke being drawn: each resumes from the committed layer
+    for n in [10, 20, 30] {
+        let mut s = p.sprite(&sid).unwrap().clone();
+        let mut it = s.layers[0].items[0].clone();
+        it.id = "live".into();
+        it.shape = stroke(50.0, n);
+        s.layers[0].items.push(it);
+        let pm = render::render_sprite_preview(&s, 1.0, &mut cache, &lid);
+        assert_eq!((cache.last_misses, cache.last_resumed), (1, 1));
+        let plain = render::render_sprite(&s, 1.0);
+        assert!(pm.data().iter().zip(plain.data()).all(|(a, b)| (*a as i32 - *b as i32).abs() <= 2));
+    }
+    // the committed stroke (a little longer than the last frame) still resumes
+    p.add_item(&lid, "b", stroke(50.0, 34), Some(Style::filled("#c03030")), Transform::default()).unwrap();
+    render::render_sprite_cached(p.sprite(&sid).unwrap(), 1.0, &mut cache);
+    assert_eq!((cache.last_misses, cache.last_resumed), (1, 1));
+}
