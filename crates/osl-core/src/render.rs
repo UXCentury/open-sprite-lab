@@ -252,19 +252,26 @@ pub fn render_layer(layer: &Layer, w: u32, h: u32, scale: f32) -> sk::Pixmap {
 /// Render one layer with every effect re-aimed at the sprite's key light.
 pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option<&Light>) -> sk::Pixmap {
     let mut pm = sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap");
+    draw_items(&mut pm, &layer.items, w, h, scale, light);
+    finish_layer(&mut pm, layer, w, h, scale, light);
+    pm
+}
+
+/// Draw items in order onto a layer's pixels (before the layer mask and effects).
+fn draw_items(pm: &mut sk::Pixmap, items: &[Item], w: u32, h: u32, scale: f32, light: Option<&Light>) {
     let base = sk::Transform::from_scale(scale, scale);
     // Consecutive brush items share one float copy of the layer: converting the whole canvas
     // per item used to dominate painted layers. Flushed back before any non-brush item.
     let mut wet: Option<Buf> = None;
-    for item in layer.items.iter().filter(|i| i.visible) {
+    for item in items.iter().filter(|i| i.visible) {
         if let Shape::Brush { strokes, brush } = &item.shape {
             // painted directly onto the layer so wet paint / smudge see what's underneath
             if item.clip.is_some() {
                 if let Some(b) = wet.take() {
-                    b.write_to(&mut pm);
+                    b.write_to(pm);
                 }
             }
-            let buf = wet.get_or_insert_with(|| Buf::from_pixmap(&pm));
+            let buf = wet.get_or_insert_with(|| Buf::from_pixmap(pm));
             let pts: Vec<Vec<[f32; 3]>> = strokes
                 .iter()
                 .map(|s| s.iter().map(|p| { let q = item.transform.apply([p[0], p[1]]); [q[0] * scale, q[1] * scale, p[2]] }).collect())
@@ -278,16 +285,16 @@ pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option
                 // clipped: keep the new paint only inside the clip region
                 let before = pm.clone();
                 if let Some(b) = wet.take() {
-                    b.write_to(&mut pm);
+                    b.write_to(pm);
                 }
                 if let Some(mask) = region_mask(clip, w, h, scale) {
-                    restore_outside(&mut pm, &before, &mask);
+                    restore_outside(pm, &before, &mask);
                 }
             }
             continue;
         }
         if let Some(b) = wet.take() {
-            b.write_to(&mut pm);
+            b.write_to(pm);
         }
         // a material owns the fill color
         let owned;
@@ -319,20 +326,27 @@ pub fn render_layer_lit(layer: &Layer, w: u32, h: u32, scale: f32, light: Option
             let clip = item.clip.as_ref().and_then(|c| region_mask(c, w, h, scale));
             pm.draw_pixmap(0, 0, tmp.as_ref(), &paint, sk::Transform::identity(), clip.as_ref());
         } else {
-            draw_item(&mut pm, item, base);
+            draw_item(pm, item, base);
         }
     }
     if let Some(b) = wet.take() {
-        b.write_to(&mut pm);
+        b.write_to(pm);
     }
+}
+
+fn has_finish(layer: &Layer) -> bool {
+    layer.mask.as_ref().is_some_and(|m| m.enabled) || !layer.effects.is_empty()
+}
+
+/// Layer mask, then layer effects.
+fn finish_layer(pm: &mut sk::Pixmap, layer: &Layer, w: u32, h: u32, scale: f32, light: Option<&Light>) {
     if let Some(m) = layer.mask.as_ref().filter(|m| m.enabled) {
         let mask = render_mask(m, w, h, scale);
         pm.apply_mask(&mask);
     }
     if !layer.effects.is_empty() {
-        apply_effects(&mut pm, &layer.effects, w, h, scale, light);
+        apply_effects(pm, &layer.effects, w, h, scale, light);
     }
-    pm
 }
 
 /// Run an effect stack over a pixmap (a layer's, or a single item's).
@@ -505,15 +519,34 @@ fn drawn_layers(s: &Sprite) -> Vec<&Layer> {
 /// Keyed by sprite + layer id; an entry is reused only while a hash of the layer's content,
 /// the scale and the sprite light still match. Bounded by `budget` bytes of pixels.
 pub struct LayerCache {
-    entries: HashMap<(String, String), (u64, Arc<sk::Pixmap>)>,
+    entries: HashMap<(String, String), Entry>,
     budget: usize,
     /// layers re-rendered by the last `render_sprite_cached` call (for tests and stats)
     pub last_misses: usize,
+    /// of those, layers that only drew newly added items on top of their cached pixels
+    pub last_resumed: usize,
+}
+
+struct Entry {
+    key: u64,
+    px: Arc<sk::Pixmap>,
+    /// pixels after the items, before mask and effects (shares `px` when there are none)
+    pre: Arc<sk::Pixmap>,
+    /// size, scale and light the pixels were drawn with
+    ctx: u64,
+    /// one hash per item, in order
+    items: Vec<u64>,
+}
+
+impl Entry {
+    fn bytes(&self) -> usize {
+        self.px.data().len() + if Arc::ptr_eq(&self.px, &self.pre) { 0 } else { self.pre.data().len() }
+    }
 }
 
 impl Default for LayerCache {
     fn default() -> Self {
-        LayerCache { entries: HashMap::new(), budget: 384 << 20, last_misses: 0 }
+        LayerCache { entries: HashMap::new(), budget: 384 << 20, last_misses: 0, last_resumed: 0 }
     }
 }
 
@@ -525,72 +558,125 @@ impl LayerCache {
         self.entries.clear();
     }
     pub fn bytes(&self) -> usize {
-        self.entries.values().map(|(_, p)| p.data().len()).sum()
+        self.entries.values().map(Entry::bytes).sum()
+    }
+}
+
+fn hash_json<T: serde::Serialize + ?Sized>(v: &T, hs: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    if let Ok(j) = serde_json::to_vec(v) {
+        j.hash(hs);
     }
 }
 
 fn layer_key(layer: &Layer, w: u32, h: u32, scale: f32, light: Option<&Light>) -> u64 {
-    use std::hash::{Hash, Hasher};
+    use std::hash::Hasher;
     let mut hs = std::collections::hash_map::DefaultHasher::new();
     // serde JSON is the one complete, stable view of a layer's content (a few µs per KB)
-    if let Ok(j) = serde_json::to_vec(layer) {
-        j.hash(&mut hs);
-    }
+    hash_json(layer, &mut hs);
+    hs.write_u64(ctx_key(w, h, scale, light));
+    hs.finish()
+}
+
+fn ctx_key(w: u32, h: u32, scale: f32, light: Option<&Light>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hs = std::collections::hash_map::DefaultHasher::new();
     if let Some(l) = light {
-        if let Ok(j) = serde_json::to_vec(l) {
-            j.hash(&mut hs);
-        }
+        hash_json(l, &mut hs);
     }
     (w, h, scale.to_bits()).hash(&mut hs);
     hs.finish()
 }
 
+/// Render a layer for the cache. When the cached version was drawn in the same context from
+/// items that are a prefix of the current ones (the usual case while painting: each stroke is
+/// a new item on top), only the new items are drawn onto the cached pixels.
+fn render_entry(layer: &Layer, key: u64, w: u32, h: u32, scale: f32, light: Option<&Light>, prev: Option<&Entry>) -> (Entry, bool) {
+    use std::hash::Hasher;
+    let ctx = ctx_key(w, h, scale, light);
+    let items: Vec<u64> = layer
+        .items
+        .iter()
+        .map(|i| {
+            let mut hs = std::collections::hash_map::DefaultHasher::new();
+            hash_json(i, &mut hs);
+            hs.finish()
+        })
+        .collect();
+    let resume = prev.filter(|p| p.ctx == ctx && !p.items.is_empty() && p.items.len() <= items.len() && p.items[..] == items[..p.items.len()]);
+    let (mut pre, from) = match resume {
+        Some(p) => ((*p.pre).clone(), p.items.len()),
+        None => (sk::Pixmap::new(w.max(1), h.max(1)).expect("pixmap"), 0),
+    };
+    draw_items(&mut pre, &layer.items[from..], w, h, scale, light);
+    let pre = Arc::new(pre);
+    let px = if has_finish(layer) {
+        let mut px = (*pre).clone();
+        finish_layer(&mut px, layer, w, h, scale, light);
+        Arc::new(px)
+    } else {
+        pre.clone()
+    };
+    (Entry { key, px, pre, ctx, items }, resume.is_some())
+}
+
 /// `render_sprite`, reusing layers that haven't changed since the last call.
 pub fn render_sprite_cached(s: &Sprite, scale: f32, cache: &mut LayerCache) -> sk::Pixmap {
-    let mut seen: Vec<(String, String)> = vec![];
-    let mut misses = 0;
-    // render every changed layer up front, in parallel; the pass below then finds them cached
-    {
-        use rayon::prelude::*;
-        let (w, h) = canvas_size(s, scale);
-        let stale: Vec<(&Layer, u64)> = drawn_layers(s)
-            .into_iter()
-            .map(|l| (l, layer_key(l, w, h, scale, s.light.as_ref())))
-            .filter(|(l, k)| cache.entries.get(&(s.id.clone(), l.id.clone())).is_none_or(|(ck, _)| ck != k))
-            .collect();
-        let fits = cache.bytes() + stale.len() * (w * h * 4) as usize <= cache.budget && stale.len() * (w * h * 4) as usize <= PARALLEL_BYTES;
-        if stale.len() > 1 && fits {
-            let fresh: Vec<_> = stale.par_iter().map(|(l, k)| (l.id.clone(), *k, render_layer_lit(l, w, h, scale, s.light.as_ref()))).collect();
-            misses += fresh.len();
-            for (id, k, pm) in fresh {
-                cache.entries.insert((s.id.clone(), id), (k, Arc::new(pm)));
-            }
+    use rayon::prelude::*;
+    let (w, h) = canvas_size(s, scale);
+    let light = s.light.as_ref();
+    let layers = drawn_layers(s);
+    let keys: HashMap<&str, u64> = layers.iter().map(|l| (l.id.as_str(), layer_key(l, w, h, scale, light))).collect();
+    let stale: Vec<&Layer> = layers
+        .iter()
+        .copied()
+        .filter(|l| cache.entries.get(&(s.id.clone(), l.id.clone())).is_none_or(|e| e.key != keys[l.id.as_str()]))
+        .collect();
+    // changed layers render side by side
+    let fresh: Vec<(String, Entry, bool)> = if stale.len() * (w * h * 4) as usize <= PARALLEL_BYTES {
+        stale
+            .par_iter()
+            .map(|l| {
+                let (e, r) = render_entry(l, keys[l.id.as_str()], w, h, scale, light, cache.entries.get(&(s.id.clone(), l.id.clone())));
+                (l.id.clone(), e, r)
+            })
+            .collect()
+    } else {
+        stale
+            .iter()
+            .map(|l| {
+                let (e, r) = render_entry(l, keys[l.id.as_str()], w, h, scale, light, cache.entries.get(&(s.id.clone(), l.id.clone())));
+                (l.id.clone(), e, r)
+            })
+            .collect()
+    };
+    cache.last_misses = fresh.len();
+    cache.last_resumed = fresh.iter().filter(|f| f.2).count();
+    // forget deleted layers of this sprite, then store within the budget (other sprites go first)
+    let ids: Vec<&str> = layers.iter().map(|l| l.id.as_str()).collect();
+    cache.entries.retain(|k, _| k.0 != s.id || ids.contains(&k.1.as_str()));
+    let mut px: HashMap<String, Arc<sk::Pixmap>> = HashMap::new();
+    for (id, e, _) in fresh {
+        px.insert(id.clone(), e.px.clone());
+        let k = (s.id.clone(), id);
+        cache.entries.remove(&k);
+        if cache.bytes() + e.bytes() > cache.budget {
+            let sid = s.id.clone();
+            cache.entries.retain(|k, _| k.0 == sid);
+        }
+        if cache.bytes() + e.bytes() <= cache.budget {
+            cache.entries.insert(k, e);
         }
     }
-    let out = render_sprite_with(s, scale, &mut |layer, w, h, scale, light| {
-        let id = (s.id.clone(), layer.id.clone());
-        let key = layer_key(layer, w, h, scale, light);
-        seen.push(id.clone());
-        if cache.entries.get(&id).is_none_or(|(k, _)| *k != key) {
-            misses += 1;
-            let pm = render_layer_lit(layer, w, h, scale, light);
-            let size = pm.data().len();
-            cache.entries.remove(&id);
-            if cache.bytes() + size > cache.budget {
-                // over budget: drop other sprites' layers first, then give up caching this one
-                cache.entries.retain(|k, _| k.0 == s.id);
-                if cache.bytes() + size > cache.budget {
-                    return Arc::new(pm);
-                }
-            }
-            cache.entries.insert(id.clone(), (key, Arc::new(pm)));
+    render_sprite_with(s, scale, &mut |layer, w, h, scale, light| {
+        if let Some(p) = px.get(&layer.id) {
+            return p.clone();
         }
-        cache.entries[&id].1.clone()
-    });
-    // forget deleted layers of this sprite
-    cache.entries.retain(|k, _| k.0 != s.id || seen.contains(k));
-    cache.last_misses = misses;
-    out
+        match cache.entries.get(&(s.id.clone(), layer.id.clone())) {
+            Some(e) => e.px.clone(),
+            None => Arc::new(render_layer_lit(layer, w, h, scale, light)),
+        }
+    })
 }
 
 type LayerFn<'a> = dyn FnMut(&Layer, u32, u32, f32, Option<&Light>) -> Arc<sk::Pixmap> + 'a;

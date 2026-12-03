@@ -256,11 +256,53 @@ fn sample(buf: &Buf, cx: f32, cy: f32, r: f32) -> [f32; 4] {
     acc
 }
 
+/// Dabs covering at least this many pixels are painted on several cores.
+const PAR_DAB_PX: usize = 1200;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Paint,
+    Erase,
+    Smudge,
+    Blend,
+    Glaze,
+    Light,
+    Glow,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tex {
+    None,
+    Bristle,
+    Canvas,
+    Chalk,
+    Grain,
+}
+
 /// Paint strokes (points in buffer pixels: x, y, pressure) into the buffer.
 pub fn paint_strokes(buf: &mut Buf, strokes: &[Vec<[f32; 3]>], brush: &BrushSpec, color: Color, scale: f32, seed: u32) {
     let base = color.f32();
     let mut rng = Rng::new(seed ^ 0xb7);
     let (w, h) = (buf.w, buf.h);
+    let mode = match brush.mode.as_str() {
+        "erase" => Mode::Erase,
+        "smudge" => Mode::Smudge,
+        "blend" => Mode::Blend,
+        "glaze" => Mode::Glaze,
+        "light" => Mode::Light,
+        "glow" => Mode::Glow,
+        _ => Mode::Paint,
+    };
+    let tex = if brush.texture.is_empty() || brush.texture_amount <= 0.0 {
+        Tex::None
+    } else {
+        match brush.texture.as_str() {
+            "bristle" => Tex::Bristle,
+            "canvas" => Tex::Canvas,
+            "chalk" => Tex::Chalk,
+            _ => Tex::Grain,
+        }
+    };
     for (si, raw) in strokes.iter().enumerate() {
         if raw.is_empty() {
             continue;
@@ -353,64 +395,69 @@ pub fn paint_strokes(buf: &mut Buf, strokes: &[Vec<[f32; 3]>], brush: &BrushSpec
                 carried = mix3(carried, loaded, reload);
             }
             let blend_avg = if brush.mode == "blend" { Some(sample(buf, cx, cy, r)) } else { None };
-            let (x0, x1) = (((cx - r - 1.0).floor().max(0.0)) as usize, ((cx + r + 1.0).ceil() as isize).clamp(0, w as isize) as usize);
-            let (y0, y1) = (((cy - r - 1.0).floor().max(0.0)) as usize, ((cy + r + 1.0).ceil() as isize).clamp(0, h as isize) as usize);
+            // tight box around the (possibly rotated, oval) dab
+            let ex = ((r * ca).powi(2) + (ry * sa).powi(2)).sqrt();
+            let ey = ((r * sa).powi(2) + (ry * ca).powi(2)).sqrt();
+            let (x0, x1) = (((cx - ex - 1.0).floor().max(0.0)) as usize, ((cx + ex + 1.0).ceil() as isize).clamp(0, w as isize) as usize);
+            let (y0, y1) = (((cy - ey - 1.0).floor().max(0.0)) as usize, ((cy + ey + 1.0).ceil() as isize).clamp(0, h as isize) as usize);
             let hard = brush.hardness.clamp(0.0, 0.99);
-            for py in y0..y1 {
-                for px in x0..x1 {
+            let tex_amount = brush.texture_amount;
+            // one row of the dab; rows are independent, so big dabs split across cores
+            let row = |py: usize, line: &mut [[f32; 4]]| {
+                for (px, q) in line.iter_mut().enumerate().take(x1).skip(x0) {
                     let dx = px as f32 + 0.5 - cx;
                     let dy = py as f32 + 0.5 - cy;
                     let along = dx * ca + dy * sa;
                     let across = -dx * sa + dy * ca;
-                    let d = ((along / r).powi(2) + (across / ry).powi(2)).sqrt();
-                    if d >= 1.0 {
+                    let d2 = (along / r).powi(2) + (across / ry).powi(2);
+                    if d2 >= 1.0 {
                         continue;
                     }
+                    let d = d2.sqrt();
                     let mut m = if d <= hard { 1.0 } else { smoothstep(1.0, hard, d) };
-                    if !brush.texture.is_empty() && brush.texture_amount > 0.0 {
+                    if tex != Tex::None {
                         let (sx, sy) = (px as f32 / scale, py as f32 / scale);
-                        let tex = match brush.texture.as_str() {
+                        let t = match tex {
                             // bristles: streaks across the stroke that stay put along it
-                            "bristle" => {
+                            Tex::Bristle => {
                                 let v = across / scale / (brush.size * 0.07).max(0.4);
                                 0.5 + 0.5 * noise1(v + stroke_seed as f32 * 0.37, stroke_seed)
                             }
-                            "canvas" => 0.5 + 0.25 * ((sx * 1.3).sin() * (sy * 1.3).sin()) + 0.25 * value_noise2(sx / 1.5, sy / 1.5, 9),
-                            "chalk" => smoothstep(-0.35, 0.25, value_noise2(sx / 1.1, sy / 1.1, 3) * 0.6 + value_noise2(sx / 4.0, sy / 4.0, 5) * 0.5),
+                            Tex::Canvas => 0.5 + 0.25 * ((sx * 1.3).sin() * (sy * 1.3).sin()) + 0.25 * value_noise2(sx / 1.5, sy / 1.5, 9),
+                            Tex::Chalk => smoothstep(-0.35, 0.25, value_noise2(sx / 1.1, sy / 1.1, 3) * 0.6 + value_noise2(sx / 4.0, sy / 4.0, 5) * 0.5),
                             _ => 0.5 + 0.5 * value_noise2(sx / 0.9, sy / 0.9, 11),
                         };
-                        m *= 1.0 - brush.texture_amount * (1.0 - tex);
+                        m *= 1.0 - tex_amount * (1.0 - t);
                     }
                     let k = (m * flow).clamp(0.0, 1.0);
                     if k <= 0.0 {
                         continue;
                     }
-                    let q = &mut buf.px[py * w + px];
-                    match brush.mode.as_str() {
-                        "erase" => {
+                    match mode {
+                        Mode::Erase => {
                             for c in q.iter_mut() {
                                 *c *= 1.0 - k;
                             }
                         }
-                        "smudge" => {
+                        Mode::Smudge => {
                             let src = [carried[0] * carried_a, carried[1] * carried_a, carried[2] * carried_a, carried_a];
                             for c in 0..4 {
                                 q[c] += (src[c] - q[c]) * k;
                             }
                         }
-                        "blend" => {
+                        Mode::Blend => {
                             if let Some(avg) = blend_avg {
                                 for c in 0..4 {
                                     q[c] += (avg[c] - q[c]) * k * 0.6;
                                 }
                             }
                         }
-                        "glaze" => {
+                        Mode::Glaze => {
                             for c in 0..3 {
                                 q[c] *= 1.0 - k * (1.0 - carried[c]);
                             }
                         }
-                        "light" => {
+                        Mode::Light => {
                             let a = q[3];
                             if a < 0.02 {
                                 // nothing to lighten (e.g. an empty clip layer): lay the light
@@ -426,7 +473,7 @@ pub fn paint_strokes(buf: &mut Buf, strokes: &[Vec<[f32; 3]>], brush: &BrushSpec
                                 }
                             }
                         }
-                        "glow" => {
+                        Mode::Glow => {
                             for c in 0..3 {
                                 q[c] = (q[c] + carried[c] * k).min(1.0);
                             }
@@ -435,13 +482,24 @@ pub fn paint_strokes(buf: &mut Buf, strokes: &[Vec<[f32; 3]>], brush: &BrushSpec
                                 q[c] = q[c].min(q[3]);
                             }
                         }
-                        _ => {
+                        Mode::Paint => {
                             let ka = k * carried_a;
                             for c in 0..3 {
                                 q[c] = carried[c] * ka + q[c] * (1.0 - ka);
                             }
                             q[3] = ka + q[3] * (1.0 - ka);
                         }
+                    }
+                }
+            };
+            if x1 > x0 && y1 > y0 {
+                let rows = &mut buf.px[y0 * w..y1 * w];
+                if (x1 - x0) * (y1 - y0) >= PAR_DAB_PX {
+                    use rayon::prelude::*;
+                    rows.par_chunks_mut(w).enumerate().for_each(|(j, line)| row(y0 + j, line));
+                } else {
+                    for (j, line) in rows.chunks_mut(w).enumerate() {
+                        row(y0 + j, line);
                     }
                 }
             }

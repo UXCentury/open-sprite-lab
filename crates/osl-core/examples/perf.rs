@@ -35,6 +35,9 @@ fn main() {
         undo_cost(&p);
         sprites(&p);
     }
+    if let Some(f) = files.first() {
+        paint_breakdown(&osl_core::load(std::path::Path::new(f)).unwrap());
+    }
     brush_stroke();
     wand();
     let pm = osl_core::tiny_skia::Pixmap::new(512, 512).unwrap();
@@ -213,4 +216,49 @@ fn wand() {
     let t = ms(|| m.wand(&rgba, [256.0, 256.0], 0.1, true, SelOp::Replace)).1;
     let (c, tc) = ms(|| m.contours());
     println!("  wand {t:.1} ms, contours {tc:.1} ms ({} paths, {} pts)", c.len(), c.iter().map(|c| c.len()).sum::<usize>());
+}
+
+/// The slowest brush layer of each sprite, with brush features switched off one at a time.
+fn paint_breakdown(p: &Project) {
+    println!("\n=== painted layers at 2x: what the time is spent on");
+    for s in &p.sprites {
+        let (w, h) = render::canvas_size(s, 2.0);
+        let brushy = |l: &osl_core::Layer| l.items.iter().filter(|i| matches!(i.shape, Shape::Brush { .. })).count();
+        let Some(l) = s.layers.iter().filter(|l| brushy(l) > 0).max_by_key(|l| brushy(l)) else { continue };
+        let time = |l: &osl_core::Layer| med(3, || {
+            render::render_layer_lit(l, w, h, 2.0, None);
+        });
+        let edit = |f: &dyn Fn(&mut osl_core::paint::BrushSpec)| {
+            let mut l = l.clone();
+            for i in &mut l.items {
+                if let Shape::Brush { brush, .. } = &mut i.shape {
+                    f(brush);
+                }
+            }
+            time(&l)
+        };
+        let dabs: usize = l.items.iter().map(|i| match &i.shape {
+            Shape::Brush { strokes, .. } => strokes.iter().map(|s| s.len()).sum(),
+            _ => 0,
+        }).sum();
+        // painting one more stroke on this layer with a warm cache
+        let mut sp = s.clone();
+        let mut cache = render::LayerCache::default();
+        render::render_sprite_cached(&sp, 2.0, &mut cache);
+        let li = sp.layers.iter().position(|x| x.id == l.id).unwrap();
+        let mut extra = sp.layers[li].items.iter().rev().find(|i| matches!(i.shape, Shape::Brush { .. })).unwrap().clone();
+        extra.id = "perf_extra".into();
+        extra.transform.x += 5.0;
+        sp.layers[li].items.push(extra);
+        let add = ms(|| render::render_sprite_cached(&sp, 2.0, &mut cache)).1;
+        println!("  {:<8} add one stroke to '{}': {add:.1} ms for the whole sprite (resumed {})", s.name, l.name, cache.last_resumed);
+        println!(
+            "  {:<8} {:<16} {:>3} brush items, {:>5} pts: full {:>6.1} | no texture {:>6.1} | no wet {:>6.1} | spacing x2 {:>6.1} | no smoothing {:>6.1} ms",
+            s.name, l.name, brushy(l), dabs, time(l),
+            edit(&|b| b.texture.clear()),
+            edit(&|b| b.wet = 0.0),
+            edit(&|b| b.spacing *= 2.0),
+            edit(&|b| b.smooth = false),
+        );
+    }
 }

@@ -1075,3 +1075,34 @@ fn layer_cache_matches_and_rerenders_only_changed_layers() {
     render::render_sprite_cached(&s2, 2.0, &mut cache);
     assert_eq!(cache.last_misses, visible);
 }
+
+#[test]
+fn layer_cache_resumes_when_strokes_are_added_on_top() {
+    let mut p = Project::new("paint");
+    let sid = p.add_sprite("s", 96, 96);
+    let lid = p.add_layer(&sid, "paint").unwrap();
+    let stroke = |y: f32| Shape::Brush { strokes: vec![(0..40).map(|i| [8.0 + i as f32 * 2.0, y, 1.0]).collect()], brush: osl_core::paint::BrushSpec::preset("oil") };
+    p.add_item(&lid, "a", stroke(30.0), Some(Style::filled("#c03030")), Transform::default()).unwrap();
+    p.add_item(&lid, "b", stroke(40.0), Some(Style::filled("#3050c0")), Transform::default()).unwrap();
+    p.layer_mut(&lid).unwrap().effects.push(Effect::Outline { color: Color::BLACK, width: 2.0 });
+    let mut cache = render::LayerCache::default();
+    render::render_sprite_cached(p.sprite(&sid).unwrap(), 1.0, &mut cache);
+    // a new stroke on top resumes from the cached pixels
+    p.add_item(&lid, "c", stroke(50.0), Some(Style::filled("#30c050")), Transform::default()).unwrap();
+    let s = p.sprite(&sid).unwrap().clone();
+    let cached = render::render_sprite_cached(&s, 1.0, &mut cache);
+    assert_eq!((cache.last_misses, cache.last_resumed), (1, 1));
+    let plain = render::render_sprite(&s, 1.0);
+    let worst = cached.data().iter().zip(plain.data()).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap();
+    assert!(worst <= 2, "resumed render matches a full one (max diff {worst})");
+    // a layer effect change reuses the drawn strokes too
+    p.layer_mut(&lid).unwrap().effects.clear();
+    let s = p.sprite(&sid).unwrap().clone();
+    let cached = render::render_sprite_cached(&s, 1.0, &mut cache);
+    assert_eq!(cache.last_resumed, 1);
+    assert!(cached.data().iter().zip(render::render_sprite(&s, 1.0).data()).all(|(a, b)| (*a as i32 - *b as i32).abs() <= 2));
+    // editing an older stroke can't resume
+    p.item_mut(&p.sprite(&sid).unwrap().layers.last().unwrap().items[0].id.clone()).unwrap().transform.x += 4.0;
+    render::render_sprite_cached(p.sprite(&sid).unwrap(), 1.0, &mut cache);
+    assert_eq!((cache.last_misses, cache.last_resumed), (1, 0));
+}
