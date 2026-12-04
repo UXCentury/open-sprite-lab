@@ -222,6 +222,12 @@ pub struct EditorApp {
     /// Pixel selection, selection tool options and mask painting.
     sel: select::SelectionState,
     tablet_force: Option<f32>,
+    /// "Generate icon with ElevenLabs" window and its running job.
+    gen_icon: crate::gen_icon::GenIcon,
+    /// Loading screen, until the project has opened.
+    splash: Option<crate::splash::Splash>,
+    /// Pen pressure from drawing tablets (XInput2 on X11).
+    tablet: crate::tablet::Tablet,
     /// Timeline, playback, onion skin and light table (see `app/timeline.rs`).
     anim: timeline::AnimState,
     stamp: String,
@@ -619,18 +625,14 @@ impl EditorApp {
         // Ctrl +/−/0 zoom the canvas (see shortcuts.rs), not the whole UI
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
 
-        let (project, last_mtime) = match &path {
-            Some(p) if p.exists() => match osl_core::load(p) {
-                Ok(pr) => (pr, std::fs::metadata(p).and_then(|m| m.modified()).ok()),
-                Err(_) => (Project::new("Untitled"), None),
-            },
-            _ => (Project::new("Untitled"), None),
-        };
+        // the project loads on a worker behind the splash screen (see `finish_open`)
+        let splash = crate::splash::Splash::start(path.as_deref());
         let mut app = EditorApp {
-            project,
+            project: Project::new("Untitled"),
             history: History::default(),
             path,
-            last_mtime,
+            last_mtime: None,
+            splash: Some(splash),
             last_poll: Instant::now(),
             last_agent_edit: None,
             dirty: false,
@@ -674,6 +676,8 @@ impl EditorApp {
             dock: default_dock(),
             sel: select::SelectionState::new(),
             tablet_force: None,
+            gen_icon: Default::default(),
+            tablet: crate::tablet::Tablet::start(),
             anim: Default::default(),
             stamp: "icon".into(),
             stamp_icon: "bolt".into(),
@@ -692,16 +696,33 @@ impl EditorApp {
             nav_job: None,
         };
         app.load_settings(cc.storage);
-        if let Some(p) = app.path.clone().filter(|p| p.exists()) {
-            app.push_recent(p);
-        }
-        if app.project.sprites.is_empty() {
-            let id = app.project.add_sprite("sprite", 256, 256);
-            let _ = app.project.add_layer(&id, "Layer 1");
-            app.dirty = true;
-        }
-        app.fix_selection();
         app
+    }
+
+    /// The splash screen's load finished: take the project and set up the selection.
+    fn finish_open(&mut self, loaded: Option<crate::splash::Loaded>) {
+        let mut failed = false;
+        match loaded {
+            Some(Ok((project, mtime))) => {
+                self.project = project;
+                self.last_mtime = mtime;
+            }
+            Some(Err(e)) => {
+                self.status = format!("couldn't open the file: {e}");
+                failed = true;
+            }
+            None => {}
+        }
+        if let Some(p) = self.path.clone().filter(|p| p.exists() && !failed) {
+            self.push_recent(p);
+        }
+        if self.project.sprites.is_empty() {
+            let id = self.project.add_sprite("sprite", 256, 256);
+            let _ = self.project.add_layer(&id, "Layer 1");
+            // don't save a blank project over a file that failed to load
+            self.dirty = !failed;
+        }
+        self.fix_selection();
     }
 
     // ------------------------------------------------------------ state helpers
@@ -1166,6 +1187,11 @@ impl EditorApp {
                 ui.add(egui::Slider::new(&mut self.brush.stabilizer, 0.0..=1.0).text("smoothing")).on_hover_text("Smooths shaky hands: the stroke trails the pen on a short rope (shown while drawing).");
                 ui.horizontal(|ui| {
                     ui.add(egui::Slider::new(&mut self.brush.pressure_gamma, 0.3..=3.0).logarithmic(true).text("pressure curve")).on_hover_text("< 1 soft: a light touch already paints fully · > 1 hard: needs a firm press");
+                    match (self.tablet.devices(), self.tablet.pressure(Duration::from_secs(2))) {
+                        (_, Some(p)) => ui.weak(format!("tablet pen pressure: {:.0}%", p * 100.0)),
+                        (0, None) => ui.weak("no drawing tablet found (mouse: pressure from speed)"),
+                        (n, None) => ui.weak(format!("drawing tablet ready ({n} pressure device{})", if n == 1 { "" } else { "s" })),
+                    };
                     pressure_curve_preview(ui, self.brush.pressure_gamma);
                 });
                 ui.add(egui::Slider::new(&mut self.brush.speed, -1.0..=1.0).text("speed")).on_hover_text("< 0: fast strokes get thinner (ink) · > 0: thicker · 0: off");
@@ -1471,6 +1497,78 @@ impl EditorApp {
             Some(n) => format!("\"{n}\" has effects: painting on a new layer above it"),
             None => "painting on a new layer".into(),
         };
+        self.changed();
+    }
+
+    fn canvas_menu(&mut self, ui: &mut Ui) {
+        let busy = self.gen_icon.busy();
+        if ui.add_enabled(!busy && self.sprite.is_some(), egui::Button::new("Generate icon with ElevenLabs…")).clicked() {
+            self.gen_icon.open = true;
+            ui.close();
+        }
+        if busy {
+            ui.weak("an icon is being generated…");
+        }
+        ui.separator();
+        if ui.button("New layer").clicked() {
+            if let Some(sid) = self.sprite.clone() {
+                self.begin_edit();
+                self.layer = self.project.add_layer(&sid, "").ok();
+                self.editing = false;
+                self.changed();
+            }
+            ui.close();
+        }
+        if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo")).clicked() {
+            self.undo();
+            ui.close();
+        }
+        if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo")).clicked() {
+            self.redo();
+            ui.close();
+        }
+    }
+
+    /// Where generated icons are saved: `<project>_assets/` next to the file, or the app's folder.
+    fn assets_dir(&self) -> PathBuf {
+        match &self.path {
+            Some(p) => {
+                let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "project".into());
+                p.with_file_name(format!("{stem}_assets"))
+            }
+            None => osl_core::live_path().with_file_name("assets"),
+        }
+    }
+
+    /// Put a generated icon on a new layer above the current one, centred, at 80% of the sprite.
+    fn place_icon(&mut self, png: &std::path::Path) {
+        let Some(sid) = self.sprite.clone() else { return };
+        let Ok(img) = tiny_skia::Pixmap::load_png(png) else {
+            self.status = format!("couldn't open {}", png.display());
+            return;
+        };
+        let Some((sw, sh)) = self.current_sprite().map(|s| (s.width as f32, s.height as f32)) else { return };
+        let k = 0.8 * sw.min(sh) / (img.width().max(img.height()) as f32);
+        let (w, h) = (img.width() as f32 * k, img.height() as f32 * k);
+        self.begin_edit();
+        let Ok(lid) = self.project.add_layer(&sid, "icon") else { return };
+        let below = self.layer.clone();
+        if let (Some(below), Ok(s)) = (below, self.project.sprite_mut(&sid)) {
+            if let (Some(from), Some(at)) = (s.layers.iter().position(|l| l.id == lid), s.layers.iter().position(|l| l.id == below)) {
+                let l = s.layers.remove(from);
+                s.layers.insert(at + 1, l);
+            }
+        }
+        let path = std::fs::canonicalize(png).unwrap_or(png.to_path_buf()).to_string_lossy().to_string();
+        match self.project.add_item(&lid, "icon", Shape::Image { path, w, h }, None, Transform::at(sw / 2.0, sh / 2.0)) {
+            Ok(id) => {
+                self.layer = Some(lid);
+                self.selected = Some(id);
+                self.status = format!("icon added: {}", png.display());
+            }
+            Err(e) => self.status = e,
+        }
+        self.editing = false;
         self.changed();
     }
 
@@ -2219,11 +2317,18 @@ impl EditorApp {
         }
         if !ui.input(|i| i.pointer.any_down()) {
             self.tablet_force = None;
+        } else if let Some(p) = self.tablet.pressure(Duration::from_millis(150)).filter(|p| *p > 0.0) {
+            // a drawing tablet's pen (read straight from the X server)
+            self.tablet_force = Some(p);
         }
         let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
         let primary_pressed = resp.drag_started_by(egui::PointerButton::Primary) || (resp.clicked() && self.tool != Tool::Pen && self.tool != Tool::Select);
         let space = ui.input(|i| i.key_down(Key::Space)) || rotating;
         let ruler_busy = matches!(self.tool, Tool::Select | Tool::Ruler) && !space && self.rulers_input(ui, &resp, &view);
+        // right-click menu (a right-click on a ruler deletes it instead)
+        if !ruler_busy && self.stroke_pts.is_empty() {
+            resp.context_menu(|ui| self.canvas_menu(ui));
+        }
         // Alt held with the brush, pen or a shape tool: pick a colour with the loupe (selection
         // tools and rulers use Alt as a modifier instead)
         let alt_pick = mods.alt
@@ -2840,11 +2945,24 @@ impl EditorApp {
 
 impl eframe::App for EditorApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if let Some(splash) = &mut self.splash {
+            match splash.poll(ui) {
+                Some(loaded) => {
+                    self.splash = None;
+                    self.finish_open(loaded);
+                }
+                None => return,
+            }
+        }
         self.poll_file();
         self.anim_tick(ui);
         self.keymap.window(ui.ctx());
         self.shortcuts(ui);
         self.colour.sync(&mut self.brush.color, &mut self.fill_color);
+        let dir = self.assets_dir();
+        if let Some(png) = self.gen_icon.show(ui.ctx(), &dir) {
+            self.place_icon(&png);
+        }
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
         egui::Panel::top("tools").show(ui, |ui| self.toolbar(ui));

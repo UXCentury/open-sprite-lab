@@ -267,12 +267,14 @@ impl EditorApp {
                     st.selected = Some(i);
                 }
                 if resp.secondary_clicked() {
+                    // right-click on a ruler deletes it; anywhere else is the canvas menu's
+                    busy = false;
                     if let Some(Grab::Handle(i, _) | Grab::Body(i, _)) = st.grab {
                         g.rulers.remove(i);
                         st.selected = None;
+                        busy = true;
                     }
                     st.grab = None;
-                    busy = true;
                 } else if resp.clicked() {
                     // a click (no drag) just selects
                     busy = st.grab.is_some();

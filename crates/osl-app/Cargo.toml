@@ -21,3 +21,8 @@ vello = "0.12"
 pollster = "1.0.3"
 egui-lucide = "0.2"
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+ureq = { version = "3", features = ["json"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", features = ["xinput"] }
