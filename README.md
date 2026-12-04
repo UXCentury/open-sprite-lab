@@ -1,86 +1,91 @@
 <h1 align="center">OpenSpriteLab</h1>
 
 <p align="center">
-  <b>Open-source, Rust-native lab for hand-drawn 2D game sprites. Parametric like CAD, inked like a sketchbook, and drivable by an AI agent over MCP.</b>
+  <b>Open-source editor for hand-drawn 2D game sprites. Parametric like CAD, inked like a sketchbook, and an AI can draw in it with you.</b>
 </p>
 
-<p align="center"><img src="docs/gallery.png" alt="Sprites made with OpenSpriteLab recipes: a flaming sword, a glossy slime, a purple magic portal, a comic impact burst, a rope-wrapped bone, a glowing red claw slash, a silver card frame around a starry blue tile, a glowing teal rune stone, a sagging chain, a billowing smoke puff, a glass potion and carved purple score digits" width="720" /></p>
+<p align="center"><img src="docs/editor.png" alt="The OpenSpriteLab editor: a tool strip on the left, a gold goblet on a purple velvet cushion on the canvas, Colour, Properties and Layers panels in the middle, and the AI chat pane on the right with suggested prompts" width="900" /></p>
 
-OpenSpriteLab is the art-side companion to [OpenBone](https://github.com/UXCentury/open-bone):
-you draw the item icons, UI frames, fonts and VFX here, then rig and animate them in OpenBone.
+OpenSpriteLab is for the art that games need in quantity: item icons, slot symbols, UI frames,
+fonts and VFX. You draw with brushes and shapes the way you would in Photoshop, but every shape
+stays editable, so you can change a gem's facet count or a glow radius at any time and the
+sprite re-renders. You can also hand the work to an AI, either in the built-in chat or from
+Claude Code, Cursor or any other MCP client, and watch it draw on the same canvas.
 
-- **Parametric, non-destructive.** A sprite is a tree of shapes, strokes and effects, a bit like
-  a CAD feature tree. Nothing gets baked into pixels, so you can change a bone's length, a gem's
-  facet count, a slash's curve or a glow radius at any time and the sprite re-renders.
-- **Hand-drawn look.** Pressure brush strokes with tapering, outside-aligned ink outlines, and a
-  "wobble" on every line that makes it look inked by hand. Change the seed to get line boil
-  between animation frames.
-- **Traditional media.** Any stroke or shape can be drawn as pencil, chalk, charcoal, airbrush,
-  marker or watercolor. An eraser cuts shapes out of a layer.
-- **Clipping masks.** A layer marked `clip` only paints inside the layer below, which is how
-  you add shading, stripes and wraps without spilling outside the form.
-- **Paints like a human.** A raster brush engine with pressure, bristle/canvas/chalk texture,
-  wet paint that mixes with what's underneath, and smudge, blend, glaze, light, glow and erase
-  modes, with presets from oil and gouache to watercolor and airbrush. `paint_form` paints any
-  shape the way an artist does: shadow mass, core shadow, reflected light, light planes,
-  blending and a confident highlight, all as strokes that follow the form.
-- **S-grade finish.** Smooth rendered volume under the brushwork (`form_light`), gemstones with
-  light passing through them and caustic sparkles, bloom and sharpening as sprite-wide `post`
-  effects, and 2× supersampled previews and exports.
-- **Premium slot style.** Cut `jewel` stones (round, oval, cushion, marquise, pear, heart,
-  trillion, emerald) with full facet maps and the pavilion refracted through the table;
-  `outline_stack` (light lip, colour band, dark ink in one pass), `extrude` block depth,
-  `sparkle` star glints, soft kicker rim lights, tinted bloom, lemon `slot_gold` and any-hue
-  banded metal; per-item effect stacks; one-call styles (`apply_style`: gold, gem, letter,
-  candy, magic…) and the `premium_gem`, `premium_coin`, `premium_crown`, `premium_orb` and
-  `premium_letter` recipes. Technique notes: [docs/premium-style-notes.md](docs/premium-style-notes.md).
-- **Materials, light and self-critique.** Give any item a `material` (gold, silver, gem,
-  glass, jelly, velvet, wood, stone, pearl…) that owns its fill and lights it with a ramp,
-  bevel, outline stack, specular and shadow. Set one key light per sprite (`set_light`) and
-  every effect follows it. `critique_sprite` scores the art at full size and at 64 px and
-  says what to fix, so an agent can reach premium quality from primitives alone. 3/4-view
-  `box3` and `cylinder` primitives, light-aware warm ink outlines, satin gold, and `liquid` /
-  `crystal` materials (nebula swirl + glitter) cover chests, coins, potions and orbs.
-- **Premium detail.** SVG path shapes (Bézier curves and arcs) for any outline, 27 built-in
-  emblems, polished **metal** materials (gold, silver, bronze, copper, steel, rose gold,
-  obsidian) with banded reflections, glassy gloss, carved faceted gem faces, brilliant-cut
-  diamonds, velvet cushions with piping and tassels, symbol frames, parametric gold scrollwork (`scroll`) and sparkle glints.
-- **Game-art generators.** Bones, chains, claw slashes, card frames, faceted gems, clouds, sparks,
-  flames, lightning, impact bursts, rings and shockwaves, swirls, leaves, and a chunky carved
-  display font (0-9, A-Z, runes). Each one comes with shading details.
-- **Layer effects.** Toon cel shading, rim light, outline, glow, inner glow, drop shadow, bevel,
-  gradient overlay, gradient map (paint in grays, recolor to fire or ice), painterly noise, pen
-  hatching, colour adjust, blur, and pixelate for a pixel-art look.
-- **Animation.** `make_frames` duplicates a sprite N times, interpolates any parameter with easing,
-  and can add line boil.
-- **Game-ready export.** Transparent PNGs, plus texture atlases with TexturePacker-style JSON
-  (works with Phaser, PixiJS, Godot and Unity importers). Frames named `name_01…` are grouped into
-  `animations`, and the atlas can trim, pad, extrude and use power-of-two sizes.
-- **Built for agents.** The MCP server exposes every editing operation as a tool, and `render`
-  sends the agent a picture of its own work, optionally with a labelled coordinate grid and
-  highlighted item bounds so it can place things precisely. The editor watches the same file, so you see the
-  agent draw live and the agent sees your edits.
-
-<p align="center"><img src="docs/hero_symbols.png" alt="Hero symbols painted by an AI agent through the MCP server: a goblet with a purple glass bowl on a velvet cushion, an open treasure chest with painted wood grain, gold bands and glowing coins, a jeweled crown on red velvet, and an emerald clover symbol in a ruby-studded gold frame" width="720" /><br/><sub><i>Painted by an AI agent (Claude Fable) entirely through the MCP tools: shapes, metal, painted brushwork and hand strokes. Project: <code>examples/hero/hero_symbols.osl</code>.</i></sub></p>
-
-<p align="center"><img src="docs/slot_symbols.png" alt="Slot symbols made with the slot_symbol and jewel_cushion recipes: gold, silver, bronze, obsidian and rose-gold framed faceted gems with bolt, moon, trident, clover, seven, bell, skull and heart emblems, and a diamond, goblet, golden apple and crown on velvet cushions" width="720" /></p>
-
-<p align="center"><img src="docs/painted.png" alt="Painted with paint_form: a red sphere, a golden apple and a purple velvet cushion, each modelled with visible oil brush strokes, wet blending and a highlight cluster" width="560" /></p>
-
-<p align="center"><img src="docs/features.png" alt="Feature sheet: flame, lightning, comic POW burst, shockwave rings, purple swirl, leaves, a cel-shaded blob, a fire gradient map, and pencil, chalk, charcoal, airbrush, marker and watercolor strokes, plus a clipping mask with an erased hole" width="720" /></p>
+It is the art-side companion to [OpenBone](https://github.com/UXCentury/open-bone): draw the
+pieces here, then rig and animate them there. Written in Rust, MIT licensed.
 
 ## Quick start
 
 ```bash
-cargo run --release -p openspritelab            # the editor
-cargo run --release -p osl-mcp                  # the MCP server (stdio)
-cargo run --release -p openspritelab -- --help  # CLI: mcp | export | atlas
+git clone https://github.com/UXCentury/open-sprite-lab
+cd open-sprite-lab
+cargo run --release -p openspritelab
 ```
 
-Linux needs the usual windowing libraries (X11 or Wayland, plus OpenGL). Projects are saved as
-`.osl` files, which are readable JSON.
+You need a recent stable Rust toolchain. On Linux you also need the usual windowing libraries
+(X11 or Wayland, plus OpenGL). Projects are saved as `.osl` files, which are readable JSON. To
+see what the engine can do, open `examples/gallery.osl` or `examples/hero/hero_symbols.osl`.
 
-## Let an agent draw (MCP)
+## The editor
+
+The layout will feel familiar if you have used Photoshop: tools on the left, an options bar on
+top, panels on the right, and a status bar. Every panel can be moved, docked or closed, and
+**View › Panels** brings it back.
+
+- **Tools.** Move, marquee, lasso and magic wand selections, a pressure brush, eraser, paint
+  bucket with gap closing, gradient, eyedropper with a pixel loupe, pen, shapes, carved text,
+  stamps and rulers. Slots with more than one tool open on a click in their corner, a
+  right-click or a long press.
+- **Generators.** Drag out a gem, bone, chain, card frame, cloud, leaf, flame, lightning bolt,
+  impact burst, ring, swirl, sparks or claw slash. Each one stays a set of parameters you can
+  change later, and the shape is previewed live while you drag.
+- **Layers.** Thumbnails, groups as folders, drag and drop to reorder layers, groups and
+  single items, visibility and lock toggles, blend modes, opacity, masks and clipping, with
+  badges that show which layers have effects, masks or clipping.
+- **Brushes.** A raster brush engine with pressure (tablet force, or speed with a mouse),
+  bristle, canvas and chalk texture, and wet paint that mixes with what's underneath. Presets
+  run from oil and gouache to watercolor, airbrush, pencil, smudge and glaze. Rulers and
+  mirror symmetry snap your strokes.
+- **Timeline.** Sprites named `name_01`, `name_02`, … form an animation. Play it, use the light
+  table (onion skin), and export it as a GIF or APNG.
+- **Recipes.** Complete sprites in one click: premium gem, coin, crown, orb and letter, slot
+  symbol, jewel cushion, flaming sword, slime, portal, impact, bone, claw slash, icon tile, rune
+  stone, score digits, chain, smoke puff and potion.
+
+Shortcuts: **V** move, **M** marquee, **L** lasso, **W** magic wand, **B** brush, **Shift+X**
+eraser, **X** swap colours, **G** fill, **I** eyedropper, **P** pen, **U** rectangle,
+**E** ellipse, **T** text, **S** stamp, **Ctrl+L** chat. Also Ctrl+Z / Ctrl+Shift+Z undo and
+redo, Ctrl+D duplicate, Del delete, Ctrl+S save, mouse wheel zoom, and middle-drag or
+Space+drag to pan.
+
+## Draw with AI
+
+### The built-in chat
+
+Press **Ctrl+L** (or click **Chat** in the top right) and say what you want: "add a glowing
+blue gem in the middle", "make this read better at small size", "a 256×256 wooden shield with
+an iron rim". The AI works on the open project with the editor's own tools, and it can look at
+its renders to check its work. Every message keeps a checkpoint: **Undo all** reverts
+everything the AI did for that message, and the restore button on any of your messages
+puts the project back to how it was before it. Older
+conversations stay in the chat history.
+
+Set it up in **Agent › Connections…**:
+
+- **Claude.** Paste an Anthropic API key, or set `ANTHROPIC_API_KEY`.
+- **Any OpenAI-compatible endpoint.** OpenAI, OpenRouter, or a local model in Ollama or LM
+  Studio. The model has to support tool calling.
+- **ElevenLabs images (optional).** Lets the AI generate a picture and place it in the sprite,
+  with the background removed.
+- **Other MCP servers (optional).** Their tools become available to the chat.
+
+Keys are stored on your machine and sent only to the service they belong to.
+
+### Claude Code, Cursor and other MCP clients
+
+OpenSpriteLab also runs as an MCP server, so an agent outside the editor can draw. The editor
+watches the same file, so you see the agent draw live and the agent sees your edits.
 
 **Claude Code**
 
@@ -88,67 +93,123 @@ Linux needs the usual windowing libraries (X11 or Wayland, plus OpenGL). Project
 claude mcp add openspritelab -- /path/to/openspritelab mcp
 ```
 
-**Claude Desktop / Cursor / any MCP client**
+**Claude Desktop, Cursor or any MCP client**
 
 ```json
 {
   "mcpServers": {
-    "openspritelab": { "command": "/path/to/osl-mcp" }
+    "openspritelab": { "command": "/path/to/openspritelab", "args": ["mcp"] }
   }
 }
 ```
 
-By default the server edits `~/.openspritelab/live.osl`, which is also the file the editor opens
-when you start it with no arguments. Open the editor, ask the agent for "a frost rune stone
-icon set, 4 colours, packed into an atlas", and watch it draw. Pass `--file my.osl` to work on a
-different project, or `--memory` to keep everything in memory.
+By default the server edits `~/.openspritelab/live.osl`, which is also the file the editor
+opens when you start it with no arguments. Pass `--file my.osl` to work on another project, or
+`--memory` to keep everything in memory.
 
-Tools: `get_guide`, `new_project`, `open_project`, `save_project`, `get_project`, `get_node`,
-`add_sprite`, `add_layer`, `add_shape`, `add_shapes`, `draw_stroke`, `update_node`, `set_effects`,
-`delete_node`, `reorder_node`, `duplicate_node`, `apply_recipe`, `make_frames`, `render`,
-`render_sheet`, `export_png`, `export_atlas`, `import_image`, `resize_sprite`, `paint`,
-`paint_form`, `undo`, `redo`.
+`render` sends the agent a picture of its own work, optionally with a labelled coordinate grid
+and highlighted item bounds so it can place things precisely, and `critique_sprite` scores the
+art at full size and at 64 px and says what to fix. The agent guide is
+[crates/osl-mcp/src/guide.md](crates/osl-mcp/src/guide.md); it is also served as the
+`openspritelab://guide` resource.
 
-The agent guide is [crates/osl-mcp/src/guide.md](crates/osl-mcp/src/guide.md). It is also served as
-the `openspritelab://guide` resource.
+<details>
+<summary>All MCP tools</summary>
 
-## The editor
+- **Project:** `get_guide`, `new_project`, `open_project`, `save_project`, `get_project`,
+  `get_node`, `undo`, `redo`
+- **Building:** `add_sprite`, `add_layer`, `add_shape`, `add_shapes`, `draw_stroke`, `paint`,
+  `paint_form`, `apply_recipe`, `import_image`, `clean_image`, `resize_sprite`
+- **Editing:** `update_node`, `delete_node`, `duplicate_node`, `reorder_node`, `group_layers`,
+  `update_group`
+- **Look:** `set_effects`, `set_material`, `set_light`, `apply_style`
+- **Animation:** `make_frames`, `add_frame`, `delete_frame`, `get_animations`, `set_animation`,
+  `export_animation`
+- **Checking and export:** `render`, `render_sheet`, `critique_sprite`, `export_png`,
+  `export_atlas`
 
-| | |
-|---|---|
-| **V** select / move | click to pick the top item, drag to move, corner handles scale, the top knob rotates (Shift snaps 15°), arrow keys nudge (Shift = 10 px) |
-| **B** brush | paint with raster brushes (oil, gouache, watercolor, airbrush, chalk, pencil, smudge, blender, glaze…) or the clean `vector` ink; draw with a mouse, pen or touch: tablet force (when the device reports it) or speed becomes pressure; taper, wobble, texture (ink, pencil, chalk, charcoal, airbrush, marker, watercolor), opacity, mirror symmetry, optional ink outline |
-| **X** eraser | brush strokes that cut out of the layer |
-| **I** eyedropper | pick a colour from the canvas |
-| **P** pen | click to add points; Enter makes a smooth closed shape, Shift+Enter an open line |
-| **R**, **E**, ★ | rectangle, ellipse, star |
-| generators | bone, chain, slash, frame, gem, cloud, sparks, flame, lightning, burst, ring, swirl, leaf: drag a box to size them |
-| **T** text | carved display text and digits |
-| Inspector | every parameter of the selected item, layer, effect and sprite |
-| 🖌 Paint form | paints the selected layer's shape with shadow, light and highlight strokes on a clipping layer |
-| **S** stamp | icons, faceted gem faces, symbol frames, diamonds, cushions, glints, scrollwork |
-| Recipes menu | complete sprites in one click: premium_gem, premium_coin, premium_crown, premium_orb, premium_letter, slot_symbol, jewel_cushion, flame_sword, slime, portal, impact, bone, claw_slash, icon_tile, rune_stone, score_digits, chain, smoke_puff, potion |
-| ▶ play | previews `name_01…` frame sequences at the chosen fps |
+</details>
 
-Other shortcuts: Ctrl+Z / Ctrl+Shift+Z undo and redo, Ctrl+D duplicate, Del delete, mouse wheel
-zoom, middle-drag or Space+drag pan, Ctrl+S save.
+<p align="center"><img src="docs/hero_symbols.png" alt="Hero symbols painted by an AI agent through the MCP server: a goblet with a purple glass bowl on a velvet cushion, an open treasure chest with painted wood grain, gold bands and glowing coins, a jeweled crown on red velvet, and an emerald clover symbol in a ruby-studded gold frame" width="720" /><br/><sub><i>Painted by an AI agent (Claude Fable) entirely through the MCP tools: shapes, metal, painted brushwork and hand strokes. Project: <code>examples/hero/hero_symbols.osl</code>.</i></sub></p>
 
-## Layout
+### Removing backgrounds from AI images
+
+Image generators often put the subject on a flat colour, a gradient or a fake checkerboard.
+OpenSpriteLab removes it: tick **Remove background on import**, or right-click a placed image
+and choose **Remove background**. It reads the background from the image border (including
+both checkerboard colours), follows gradients, unmixes anti-aliased edges so there is no grey
+fringe, drops stray specks and trims the result. The original file is kept next to a
+`.clean.png`.
+
+<p align="center"><img src="docs/clean.png" alt="Before and after: an AI-generated fantasy sword on a flat grey background with a soft shadow, and the same sword cut out cleanly on a transparent checkerboard" width="720" /></p>
+
+## The art engine
+
+<p align="center"><img src="docs/gallery.png" alt="Sprites made with OpenSpriteLab recipes: a flaming sword, a glossy slime, a purple magic portal, a comic impact burst, a rope-wrapped bone, a glowing red claw slash, a silver card frame around a starry blue tile, a glowing teal rune stone, a sagging chain, a billowing smoke puff, a glass potion and carved purple score digits" width="720" /></p>
+
+- **Parametric and non-destructive.** A sprite is a tree of shapes, strokes and effects, a bit
+  like a CAD feature tree. Nothing is baked into pixels until you export.
+- **Hand-drawn look.** Pressure strokes with tapering, outside-aligned ink outlines, and a
+  wobble on every line. Change the seed to get line boil between animation frames. Any stroke
+  or shape can be drawn as pencil, chalk, charcoal, airbrush, marker or watercolor.
+- **Paints like a person.** `paint_form` paints a shape the way an artist does: shadow mass,
+  core shadow, reflected light, light planes, blending and a confident highlight, all as
+  strokes that follow the form.
+- **Materials and light.** Give an item a `material` (gold, silver, bronze, gem, glass, jelly,
+  velvet, wood, stone, pearl, liquid, crystal…) and it gets its fill, shading ramp, bevel,
+  outline, specular and shadow. One key light per sprite, and every effect follows it.
+- **Premium slot style.** Cut `jewel` stones (round, oval, cushion, marquise, pear, heart,
+  trillion, emerald) with full facet maps, layered outlines, extruded block depth, sparkle
+  glints, rim lights, tinted bloom and banded metal; one-call styles (`apply_style`: gold, gem,
+  letter, candy, magic…). Technique notes: [docs/premium-style-notes.md](docs/premium-style-notes.md).
+- **Detail.** SVG path shapes, 27 built-in emblems, 3/4-view boxes and cylinders, symbol frames,
+  gold scrollwork, velvet cushions with piping and tassels, and a chunky carved display font
+  (0-9, A-Z, runes).
+- **Layer effects.** Toon cel shading, rim light, outline, glow, inner glow, drop shadow, bevel,
+  gradient overlay, gradient map (paint in grays, recolour to fire or ice), painterly noise,
+  pen hatching, colour adjust, blur, and pixelate for a pixel-art look. Clipping layers shade
+  inside the layer below without spilling.
+
+<p align="center"><img src="docs/slot_symbols.png" alt="Slot symbols made with the slot_symbol and jewel_cushion recipes: gold, silver, bronze, obsidian and rose-gold framed faceted gems with bolt, moon, trident, clover, seven, bell, skull and heart emblems, and a diamond, goblet, golden apple and crown on velvet cushions" width="720" /></p>
+
+<p align="center"><img src="docs/painted.png" alt="Painted with paint_form: a red sphere, a golden apple and a purple velvet cushion, each modelled with visible oil brush strokes, wet blending and a highlight cluster" width="560" /></p>
+
+<p align="center"><img src="docs/features.png" alt="Feature sheet: flame, lightning, comic POW burst, shockwave rings, purple swirl, leaves, a cel-shaded blob, a fire gradient map, and pencil, chalk, charcoal, airbrush, marker and watercolor strokes, plus a clipping mask with an erased hole" width="720" /></p>
+
+## Export
+
+Transparent PNGs, and texture atlases with TexturePacker-style JSON that the Phaser, PixiJS,
+Godot and Unity importers read. Frames named `name_01…` are grouped into `animations`, and the
+atlas can trim, pad, extrude and use power-of-two sizes. Animations export as GIF or APNG.
+Exports render at 2× and downsample, so edges stay clean.
+
+Everything is also available from the command line:
+
+```bash
+openspritelab export art.osl out/               # every sprite to out/<name>.png
+openspritelab atlas art.osl atlas.png           # atlas.png + atlas.json
+openspritelab anim art.osl coin coin.gif --fps 12 --loop ping_pong
+openspritelab --help
+```
+
+## Project layout
 
 ```
 crates/
-  osl-core/   model, geometry + generators, stroke font, effects, tiny-skia renderer, atlas, editing ops, recipes
-  osl-mcp/    MCP server (JSON-RPC 2.0 over stdio), osl-mcp binary
-  osl-app/    egui/eframe editor, the openspritelab binary (also runs `mcp`, `export`, `atlas`)
+  osl-core/   model, geometry + generators, effects, tiny-skia renderer, atlas, background removal, recipes
+  osl-mcp/    MCP server (JSON-RPC 2.0 over stdio), also the standalone osl-mcp binary
+  osl-app/    egui editor, the openspritelab binary (also runs mcp, export, atlas, anim)
 examples/gallery.osl    every recipe in one project
 examples/features.osl   one sprite per shape, texture and effect
+examples/hero/          symbols an AI agent painted through MCP
 ```
 
-The renderer is pure Rust (tiny-skia) with no GPU requirement, so the MCP server, the CLI and CI
-all produce the same pixels as the editor.
+The renderer is pure Rust (tiny-skia), so the MCP server, the CLI and CI produce the same
+pixels as the editor. The editor can optionally draw the canvas on the GPU (**View › GPU
+canvas**, experimental).
 
 ```bash
-cargo test -p osl-core
+cargo test --workspace
 cargo run -p osl-core --example gallery -- out/            # render every recipe + an atlas
 cargo run -p osl-core --example features -- features.png  # feature contact sheet
 ```
