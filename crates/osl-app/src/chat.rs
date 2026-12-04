@@ -849,7 +849,7 @@ impl Worker {
         let (iw, ih) = image::load_from_memory(&bytes).map(|i| (i.width() as f32, i.height() as f32)).unwrap_or((1.0, 1.0));
         let (sw, sh) = dims.unwrap_or((256.0, 256.0));
         let k = args["size"].as_f64().unwrap_or(0.8).clamp(0.05, 2.0) as f32 * sw.min(sh) / iw.max(ih);
-        let r = self.editor_call("import_image", &json!({"target": lid, "path": png.to_string_lossy(), "x": sw / 2.0, "y": sh / 2.0, "width": iw * k, "height": ih * k}));
+        let r = self.editor_call("import_image", &json!({"target": lid, "path": png.to_string_lossy(), "x": sw / 2.0, "y": sh / 2.0, "width": iw * k, "height": ih * k, "clean": true}));
         if r.error {
             return r;
         }

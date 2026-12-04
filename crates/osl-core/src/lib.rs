@@ -8,12 +8,14 @@
 //! - [`render`]: tiny-skia renderer
 //! - [`anim`]: frame-by-frame animation (`<base>_NN` frames, holds, onion data, GIF / APNG export)
 //! - [`atlas`]: sprite sheet packer with TexturePacker-compatible JSON
+//! - [`cleanup`]: background removal for imported and AI-generated images
 //! - [`ops`]: the editing API shared by the editor and the MCP server
 //! - [`styles`]: premium style presets (effect stacks) for gold, gems, letters, magic…
 //! - [`recipes`]: one-call complete sprites (slash VFX, icon tiles, rune stones…)
 
 pub mod anim;
 pub mod atlas;
+pub mod cleanup;
 pub mod effects;
 pub mod fill;
 pub mod font;

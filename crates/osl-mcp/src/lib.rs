@@ -125,7 +125,8 @@ impl Server {
             {"name":"render_sheet","description":"Render several sprites (default: all) side by side, to review a set or an animation.","inputSchema":{"type":"object","properties":{"sprites":{"type":"array","items":{"type":"string"}},"cell":{"type":"integer","description":"cell size px, default 160"}}}},
             {"name":"export_png","description":"Export a sprite as a transparent PNG.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"path":{"type":"string"},"scale":{"type":"number"}},"required":["sprite","path"]}},
             {"name":"export_atlas","description":"Pack sprites into a texture atlas PNG + TexturePacker-style JSON (Phaser, PixiJS, Godot, Unity importers; frames named <anim>_NN become `animations`).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"PNG path; the .json is written next to it"},"sprites":{"type":"array","items":{"type":"string"}},"scale":{"type":"number"},"padding":{"type":"integer"},"trim":{"type":"boolean"},"power_of_two":{"type":"boolean"},"extrude":{"type":"integer"}},"required":["path"]}},
-            {"name":"import_image","description":"Place a PNG (reference, texture, or art from another tool) as an item.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"path":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["target","path"]}},
+            {"name":"import_image","description":"Place a PNG (reference, texture, or art from another tool) as an item. clean: true removes a flat, gradient or checkerboard background first (use it for AI-generated art).","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"path":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"},"clean":{"type":"boolean"}},"required":["target","path"]}},
+            {"name":"clean_image","description":"Remove the background of an image item (or a PNG file): finds the background colour(s) from the border (flat colour, gradient or a baked-in transparency checkerboard), makes it transparent with soft halo-free edges, drops stray specks and crops to the art. Writes <name>.clean.png next to the original (kept) and points the item at it, keeping the art in place. Render afterwards to check; raise tolerance if background is left, lower it if the art gets eaten.","inputSchema":{"type":"object","properties":{"item":{"type":"string","description":"image item id"},"path":{"type":"string","description":"or a PNG file to clean"},"tolerance":{"type":"number","description":"0..1 colour distance counted as background (default 0.1)"},"softness":{"type":"number","description":"edge fade width (default 0.08)"},"mode":{"type":"string","enum":["edges","everywhere"],"description":"edges (default): only background touching the border; everywhere: also enclosed holes"},"trim":{"type":"boolean","description":"crop to the art (default true)"},"force":{"type":"boolean","description":"clean even if the border is already transparent"}}}},
             {"name":"resize_sprite","description":"Change a sprite's canvas size. scale_content=true (default) scales the whole design with it (item positions/sizes, ink, effect radii): use it for @2x/@0.5x exports or to fit a target size.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"scale_content":{"type":"boolean"}},"required":["sprite","width","height"]}},
             {"name":"group_layers","description":"Put layers (all in one sprite) into a new layer group (folder). The layers gather next to the topmost of them. Hiding, locking or fading the group applies to all its layers. Returns the group id.","inputSchema":{"type":"object","properties":{"layers":{"type":"array","items":{"type":"string"}},"name":{"type":"string"}},"required":["layers"]}},
             {"name":"update_group","description":"Change a layer group: name, visible, locked, opacity (multiplies its layers'), collapsed. Or ungroup=true to dissolve it (layers stay), delete=true to delete it with its layers. Add or remove a single layer with update_node on the layer: {\"group\": \"<group id>\"} or {\"group\": null}.","inputSchema":{"type":"object","properties":{"group":{"type":"string"},"name":{"type":"string"},"visible":{"type":"boolean"},"locked":{"type":"boolean"},"opacity":{"type":"number"},"collapsed":{"type":"boolean"},"ungroup":{"type":"boolean"},"delete":{"type":"boolean"}},"required":["group"]}},
@@ -634,7 +635,25 @@ impl Server {
                 let h = num("height").unwrap_or(img.height() as f32);
                 let abs = std::fs::canonicalize(path).map(|p| p.to_string_lossy().to_string()).unwrap_or(path.to_string());
                 let id = p.add_item(req("target")?, "image", Shape::Image { path: abs, w, h }, None, Transform::at(num("x").unwrap_or(w / 2.0), num("y").unwrap_or(h / 2.0)))?;
+                if a.get("clean").and_then(|v| v.as_bool()) == Some(true) {
+                    let r = p.clean_image_item(&id, &osl_core::cleanup::CleanOptions::default())?;
+                    return Ok(Out::Json(json!({"id": id, "cleaned": r})));
+                }
                 Ok(Out::Json(json!({"id": id})))
+            }
+            "clean_image" => {
+                let mut o = osl_core::cleanup::CleanOptions::default();
+                if let Some(v) = num("tolerance") { o.tolerance = v; }
+                if let Some(v) = num("softness") { o.softness = v; }
+                if let Some(v) = a.get("trim").and_then(|v| v.as_bool()) { o.trim = v; }
+                if let Some(v) = a.get("force").and_then(|v| v.as_bool()) { o.force = v; }
+                if a.get("mode").and_then(|v| v.as_str()) == Some("everywhere") { o.mode = osl_core::cleanup::CleanMode::Everywhere; }
+                if let Some(item) = a.get("item").and_then(|v| v.as_str()) {
+                    let r = p.clean_image_item(item, &o)?;
+                    return Ok(Out::Json(json!({"item": item, "report": r})));
+                }
+                let (dest, r) = osl_core::cleanup::clean_file(std::path::Path::new(req("path")?), &o)?;
+                Ok(Out::Json(json!({"path": dest, "report": r})))
             }
             "group_layers" => {
                 let layers: Vec<String> = a.get("layers").and_then(|v| v.as_array()).ok_or("layers: list of layer ids")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();

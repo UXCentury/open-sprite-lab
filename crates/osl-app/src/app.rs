@@ -7,6 +7,7 @@ mod rulers;
 mod fill_tool;
 mod timeline;
 mod shell;
+mod image_tools;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
@@ -234,6 +235,10 @@ pub struct EditorApp {
     flyout: Option<(usize, Pos2)>,
     /// The pointer over the canvas, in sprite pixels (status bar).
     cursor_sprite: Option<[f32; 2]>,
+    /// Background removal settings (image Properties, canvas menu, import).
+    clean_opts: osl_core::cleanup::CleanOptions,
+    /// File › Import image and dropped pictures lose their background.
+    import_clean: bool,
     /// Loading screen, until the project has opened.
     splash: Option<crate::splash::Splash>,
     /// Pen pressure from drawing tablets (XInput2 on X11).
@@ -696,6 +701,8 @@ impl EditorApp {
             tool_last: shell::GROUPS.iter().map(|g| g.1[0]).collect(),
             flyout: None,
             cursor_sprite: None,
+            clean_opts: Default::default(),
+            import_clean: true,
             tablet: crate::tablet::Tablet::start(),
             anim: Default::default(),
             stamp: "icon".into(),
@@ -923,6 +930,11 @@ impl EditorApp {
                 if ui.button("Open…").clicked() {
                     self.open_dialog();
                 }
+                if ui.button("Import image…").on_hover_text("PNG, JPEG or WebP onto a new layer (you can also drop files on the window)").clicked() {
+                    self.import_image_dialog();
+                    ui.close();
+                }
+                ui.checkbox(&mut self.import_clean, "Remove background on import").on_hover_text("For AI-generated art on a flat, gradient or checkerboard background");
                 ui.add_enabled_ui(!self.recent.is_empty(), |ui| {
                     ui.menu_button("Open recent", |ui| {
                         for p in self.recent.clone() {
@@ -1607,6 +1619,9 @@ impl EditorApp {
                     self.delete_selected();
                     ui.close();
                 }
+                if self.selected_is_image() {
+                    ui.menu_button("Remove background", |ui| self.clean_controls(ui, true));
+                }
                 let pos = self.current_sprite().and_then(|s| s.layers.iter().find_map(|l| l.items.iter().position(|i| i.id == id).map(|p| (p, l.items.len()))));
                 if let Some((p, n)) = pos {
                     ui.horizontal(|ui| {
@@ -1662,39 +1677,6 @@ impl EditorApp {
             }
             None => osl_core::live_path().with_file_name("assets"),
         }
-    }
-
-    /// Put a generated icon on a new layer above the current one, centred, at 80% of the sprite.
-    fn place_icon(&mut self, png: &std::path::Path) {
-        let Some(sid) = self.sprite.clone() else { return };
-        let Ok(img) = tiny_skia::Pixmap::load_png(png) else {
-            self.status = format!("couldn't open {}", png.display());
-            return;
-        };
-        let Some((sw, sh)) = self.current_sprite().map(|s| (s.width as f32, s.height as f32)) else { return };
-        let k = 0.8 * sw.min(sh) / (img.width().max(img.height()) as f32);
-        let (w, h) = (img.width() as f32 * k, img.height() as f32 * k);
-        self.begin_edit();
-        let Ok(lid) = self.project.add_layer(&sid, "icon") else { return };
-        let below = self.layer.clone();
-        if let (Some(below), Ok(s)) = (below, self.project.sprite_mut(&sid)) {
-            if let (Some(from), Some(at)) = (s.layers.iter().position(|l| l.id == lid), s.layers.iter().position(|l| l.id == below)) {
-                let mut l = s.layers.remove(from);
-                l.group = s.layers[at].group.clone();
-                s.layers.insert(at + 1, l);
-            }
-        }
-        let path = std::fs::canonicalize(png).unwrap_or(png.to_path_buf()).to_string_lossy().to_string();
-        match self.project.add_item(&lid, "icon", Shape::Image { path, w, h }, None, Transform::at(sw / 2.0, sh / 2.0)) {
-            Ok(id) => {
-                self.layer = Some(lid);
-                self.selected = Some(id);
-                self.status = format!("icon added: {}", png.display());
-            }
-            Err(e) => self.status = e,
-        }
-        self.editing = false;
-        self.changed();
     }
 
     /// A new layer above the current one, in the same group (or on top when nothing's selected).
@@ -1958,6 +1940,10 @@ impl EditorApp {
             if let Some(id) = self.selected.clone() {
                 ui.heading("Item");
                 self.material_picker(ui, &id);
+                if self.selected_is_image() {
+                    egui::CollapsingHeader::new(egui::RichText::new("Remove background").strong()).id_salt("clean_bg").default_open(true).show(ui, |ui| self.clean_controls(ui, true));
+                    ui.separator();
+                }
                 self.edit_node(ui, &id, &["id", "effects"]);
                 self.effects_editor(ui, &id);
                 ui.horizontal(|ui| {
@@ -3250,9 +3236,10 @@ impl eframe::App for EditorApp {
         self.colour.sync(&mut self.brush.color, &mut self.fill_color);
         let dir = self.assets_dir();
         if let Some(png) = self.gen_icon.show(ui.ctx(), &dir) {
-            self.place_icon(&png);
+            self.place_image(&png, "icon", true);
         }
         self.chat.tick(ui.ctx());
+        self.take_dropped_files(ui);
 
         if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::L))) {
             self.toggle_chat();
