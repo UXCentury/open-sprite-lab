@@ -21,6 +21,7 @@ vello = "0.12"
 pollster = "1.0.3"
 egui-lucide = "0.2"
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+base64.workspace = true
 ureq = { version = "3", features = ["json"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 

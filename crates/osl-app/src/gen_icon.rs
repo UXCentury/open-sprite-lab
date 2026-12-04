@@ -204,6 +204,29 @@ impl GenIcon {
     }
 }
 
+/// The ElevenLabs key: `ELEVENLABS_API_KEY`, else the one remembered by the window.
+pub fn api_key() -> Option<String> {
+    std::env::var("ELEVENLABS_API_KEY")
+        .ok()
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| key_file().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+}
+
+/// Style names the chat's image tool accepts.
+pub fn style_names() -> Vec<&'static str> {
+    STYLES.iter().map(|s| s.0).collect()
+}
+
+/// Generate an image for the chat: blocking (seconds to a minute), saved under `out_dir`.
+pub fn generate_for_chat(key: &str, prompt: &str, style: &str, out_dir: &Path) -> Result<PathBuf, String> {
+    let extra = STYLES.iter().find(|s| s.0 == style).map(|s| s.1).unwrap_or(STYLES[0].1);
+    let full = if extra.is_empty() { prompt.trim().to_string() } else { format!("{} {extra}", prompt.trim()) };
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let out = out_dir.join(format!("icon_{}_{stamp}.png", slug(prompt)));
+    let (tx, _rx) = mpsc::channel();
+    generate(key, MODELS[0].0, &full, &out, &tx)
+}
+
 /// First few words of the prompt, for the file name.
 fn slug(s: &str) -> String {
     let w: Vec<String> = s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(4).map(|w| w.to_lowercase()).collect();

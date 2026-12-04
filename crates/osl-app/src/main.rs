@@ -1,11 +1,14 @@
 mod app;
 mod brush_head;
+mod chat;
+mod connections;
 mod gen_icon;
 mod gpu_canvas;
 mod gpu_fx;
 mod gpu_scene;
 mod colour;
 mod inspector;
+mod mcp_client;
 mod navigator;
 mod shortcuts;
 mod splash;

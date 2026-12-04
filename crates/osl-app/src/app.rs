@@ -6,6 +6,7 @@ mod rulers;
 #[path = "fill_tool.rs"]
 mod fill_tool;
 mod timeline;
+mod shell;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
@@ -223,6 +224,16 @@ pub struct EditorApp {
     stroking: bool,
     /// "Generate icon with ElevenLabs" window and its running job.
     gen_icon: crate::gen_icon::GenIcon,
+    /// The AI chat and its connections.
+    chat: crate::chat::Chat,
+    /// The chat pane is showing (Ctrl+L).
+    chat_open: bool,
+    /// The tool each tool-strip slot shows (the last one used from its group).
+    tool_last: Vec<Tool>,
+    /// An open tool-strip flyout: the slot and where it opens.
+    flyout: Option<(usize, Pos2)>,
+    /// The pointer over the canvas, in sprite pixels (status bar).
+    cursor_sprite: Option<[f32; 2]>,
     /// Loading screen, until the project has opened.
     splash: Option<crate::splash::Splash>,
     /// Pen pressure from drawing tablets (XInput2 on X11).
@@ -261,11 +272,12 @@ struct SavedSettings {
     zoom: f32,
     recent: Vec<PathBuf>,
     shortcuts: crate::shortcuts::Saved,
+    chat_open: bool,
 }
 
 impl Default for SavedSettings {
     fn default() -> Self {
-        SavedSettings { brush: BrushSettings::default(), zoom: 1.5, recent: vec![], shortcuts: Default::default() }
+        SavedSettings { brush: BrushSettings::default(), zoom: 1.5, recent: vec![], shortcuts: Default::default(), chat_open: false }
     }
 }
 
@@ -275,10 +287,12 @@ struct SavedSettingsRef<'a> {
     zoom: f32,
     recent: &'a [PathBuf],
     shortcuts: crate::shortcuts::Saved,
+    chat_open: bool,
 }
 
 const SETTINGS_KEY: &str = "osl_settings";
-const DOCK_KEY: &str = "osl_dock";
+/// v2: the paint-program layout (older saved layouts are left behind).
+const DOCK_KEY: &str = "osl_dock_v2";
 const MAX_RECENT: usize = 10;
 
 /// A top menu-bar entry. egui's own menu button opens a menu when the pointer slides onto it
@@ -414,7 +428,7 @@ impl Panel {
             Panel::Canvas => "Canvas",
             Panel::Sprites => "Sprites",
             Panel::Layers => "Layers",
-            Panel::Inspector => "Inspector",
+            Panel::Inspector => "Properties",
             Panel::Brush => "Brush",
             Panel::Rulers => "Rulers",
             Panel::Colour => "Colour",
@@ -424,16 +438,16 @@ impl Panel {
     }
 }
 
-/// Sprites and Layers stacked on the left, canvas in the middle, navigator over the inspector on the right.
+/// Like a paint program: the canvas (timeline under it) fills the middle; on the right,
+/// colour and navigator on top, properties / brush / rulers in the middle, layers and sprites
+/// at the bottom. The tool strip and the chat are fixed panes outside the dock.
 fn default_dock() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Canvas]);
     let tree = dock.main_surface_mut();
-    let [center, left] = tree.split_left(NodeIndex::root(), 0.17, vec![Panel::Sprites]);
-    tree.split_below(left, 0.3, vec![Panel::Layers]);
-    let [center, right] = tree.split_right(center, 0.76, vec![Panel::Inspector, Panel::Brush, Panel::Rulers]);
-    let [right, _] = tree.split_above(right, 0.3, vec![Panel::Navigator]);
-    tree.split_below(right, 0.55, vec![Panel::Colour]);
-    tree.split_below(center, 0.78, vec![Panel::Timeline]);
+    let [center, right] = tree.split_right(NodeIndex::root(), 0.75, vec![Panel::Colour, Panel::Navigator]);
+    let [_, mid] = tree.split_below(right, 0.3, vec![Panel::Inspector, Panel::Brush, Panel::Rulers]);
+    tree.split_below(mid, 0.45, vec![Panel::Layers, Panel::Sprites]);
+    tree.split_below(center, 0.8, vec![Panel::Timeline]);
     dock
 }
 
@@ -677,6 +691,11 @@ impl EditorApp {
             tablet_force: None,
             stroking: false,
             gen_icon: Default::default(),
+            chat: Default::default(),
+            chat_open: false,
+            tool_last: shell::GROUPS.iter().map(|g| g.1[0]).collect(),
+            flyout: None,
+            cursor_sprite: None,
             tablet: crate::tablet::Tablet::start(),
             anim: Default::default(),
             stamp: "icon".into(),
@@ -1001,10 +1020,13 @@ impl EditorApp {
             // Copy buttons and the JSON section are used in place, so only a click outside closes it
             bar_menu_with(ui, "Agent", egui::PopupCloseBehavior::CloseOnClickOutside, |ui| self.agent_menu(ui));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new("OpenSpriteLab").color(ACCENT).strong());
-                if !self.status.is_empty() {
-                    ui.weak(&self.status);
+                let on = self.chat_open;
+                let b = egui::Button::selectable(on, (ico(Lucide::Sparkles, 14.0, Some(ACCENT)), "Chat"));
+                if ui.add(b).on_hover_text("Show or hide the AI chat (Ctrl+L)").clicked() {
+                    self.toggle_chat();
                 }
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new("OpenSpriteLab").color(Color32::from_gray(120)));
             });
         });
     }
@@ -1031,6 +1053,23 @@ impl EditorApp {
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.set_width(440.0);
             ui.spacing_mut().item_spacing.y = 6.0;
+            ui.horizontal(|ui| {
+                ui.add(ico(Lucide::MessageSquare, 18.0, Some(ACCENT)));
+                ui.label(egui::RichText::new("Chat here").strong().size(15.0));
+            });
+            ui.weak("Tell an AI what to make or change, right in the editor. It runs on Claude or any OpenAI-compatible model, and can use ElevenLabs images and other MCP tools you connect.");
+            ui.horizontal(|ui| {
+                if ui.button("Open chat (Ctrl+L)").clicked() {
+                    self.chat_open = true;
+                    self.chat.focus = true;
+                    ui.close();
+                }
+                if ui.button("Connections…").clicked() {
+                    self.chat.window.open = true;
+                    ui.close();
+                }
+            });
+            ui.separator();
             let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or("openspritelab".into());
             // point the agent at the file shown here, unless it is the default live file
             let file_arg = match &self.path {
@@ -1108,6 +1147,49 @@ impl EditorApp {
     }
 
     /// Bring the panel for the active tool's settings forward (Brush panel for brush tools).
+    /// Show a panel: bring its tab forward, or add it back if it was closed.
+    fn open_panel(&mut self, p: Panel) {
+        match self.dock.find_tab(&p) {
+            Some(path) => {
+                let _ = self.dock.set_active_tab(path);
+            }
+            None => {
+                match self.dock.find_tab(&Panel::Inspector) {
+                    Some(path) => match self.dock.leaf_mut(path.node_path()) {
+                        Ok(leaf) => leaf.append_tab(p),
+                        Err(_) => self.dock.push_to_first_leaf(p),
+                    },
+                    None => self.dock.push_to_first_leaf(p),
+                }
+                if let Some(path) = self.dock.find_tab(&p) {
+                    let _ = self.dock.set_active_tab(path);
+                }
+            }
+        }
+    }
+
+    /// What the editor tells the chat with each message.
+    fn chat_context(&self) -> Option<crate::chat::Context> {
+        self.path.clone().map(|file| {
+            let mut lines = vec![format!("file: {}", file.display())];
+            match self.current_sprite() {
+                Some(s) => {
+                    lines.push(format!("current sprite: \"{}\" (id {}), {}x{}, {} layers", s.name, s.id, s.width, s.height, s.layers.len()));
+                    if let Some(l) = self.layer.as_ref().and_then(|l| s.layers.iter().find(|x| &x.id == l)) {
+                        lines.push(format!("selected layer: \"{}\" (id {})", l.name, l.id));
+                    }
+                    if let Some(i) = self.selected.as_ref().and_then(|id| s.layers.iter().flat_map(|l| &l.items).find(|i| &i.id == id)) {
+                        lines.push(format!("selected item: \"{}\" (id {}, {})", i.name, i.id, i.shape.type_name()));
+                    }
+                }
+                None => lines.push("no sprite selected".into()),
+            }
+            let others: Vec<String> = self.project.sprites.iter().take(40).map(|s| format!("{} ({})", s.name, s.id)).collect();
+            lines.push(format!("sprites in the project: {}", others.join(", ")));
+            crate::chat::Context { file, assets: self.assets_dir(), sprite: self.sprite.clone(), summary: lines.join("\n") }
+        })
+    }
+
     fn show_tool_panel(&mut self) {
         let panel = match self.tool {
             Tool::Brush | Tool::Eraser => Some(Panel::Brush),
@@ -1277,24 +1359,7 @@ impl EditorApp {
         }
     }
 
-    // ------------------------------------------------------------ UI: tool bar
-
-    fn toolbar(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            for (t, icon, tip, _) in Tool::ALL {
-                let on = self.tool == t;
-                let img = icon.size(18.0).stroke_width(1.75).color(if on { Color32::WHITE } else { Color32::from_gray(185) }).image();
-                let b = egui::Button::selectable(on, img).min_size(Vec2::splat(30.0));
-                if ui.add(b).on_hover_text(tip).clicked() {
-                    self.tool = t;
-                    self.show_tool_panel();
-                    self.pen_pts.clear();
-                }
-            }
-            ui.separator();
-            self.tool_options(ui, false);
-        });
-    }
+    // ------------------------------------------------------------ UI: tool options
 
     /// The current tool's options: in the tool bar, and again in the canvas right-click menu.
     /// `in_menu`: the right-click menu, which has its own big size / opacity / smoothing sliders.
@@ -1346,12 +1411,12 @@ impl EditorApp {
             Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand => self.selection_options(ui),
             Tool::Ruler => self.rulers_toolbar(ui),
             Tool::Select => {
-                ui.weak("click to select · drag to move · corner handles scale · top knob rotates (Shift snaps 15°) · arrows nudge · Ctrl+D · Del");
+                ui.weak("drag to move · corner handles scale · top knob rotates (Shift snaps 15°) · arrows nudge · Ctrl+D duplicates · Del deletes");
             }
             Tool::Fill => fill_tool::fill_toolbar(self, ui),
             Tool::Gradient => fill_tool::gradient_toolbar(self, ui),
             Tool::Eyedropper => {
-                ui.weak("click the canvas to pick a color for fills and the brush");
+                ui.weak("click the canvas: picks into the main colour (brush) · Alt+click with any tool picks too");
             }
             Tool::Stamp => {
                 egui::ComboBox::from_id_salt("stamp").selected_text(self.stamp.as_str()).show_ui(ui, |ui| {
@@ -2890,13 +2955,8 @@ impl EditorApp {
             }
         }
 
-        // info
-        if let Some(hp) = resp.hover_pos() {
-            let sp = to_sprite(hp);
-            painter.text(rect.left_bottom() + Vec2::new(8.0, -8.0), egui::Align2::LEFT_BOTTOM,
-                format!("{}  ·  x {:.0}  y {:.0}  ·  {:.0}%{}", sprite.name, sp[0], sp[1], self.zoom * 100.0, self.view_label()),
-                egui::FontId::monospace(12.0), Color32::from_gray(170));
-        }
+        // cursor position, for the status bar
+        self.cursor_sprite = resp.hover_pos().map(to_sprite);
     }
 
     fn shortcuts(&mut self, ui: &mut Ui) {
@@ -2924,10 +2984,7 @@ impl EditorApp {
                     self.deselect();
                 }
                 Key::Enter if self.tool == Tool::Pen => self.finish_pen(!shift),
-                Key::X if shift => {
-                    self.tool = Tool::Eraser;
-                    self.show_tool_panel();
-                }
+                Key::X if shift => self.set_tool(Tool::Eraser),
                 Key::X => self.colour.swap(),
                 Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
                     if let Some(id) = self.selected.clone() {
@@ -3066,10 +3123,7 @@ impl EditorApp {
             Action::SelectAll => self.select_all(),
             Action::Deselect => self.deselect(),
             Action::InvertSelection => self.invert_selection(),
-            Action::Tool(t) => {
-                self.tool = t;
-                self.show_tool_panel();
-            }
+            Action::Tool(t) => self.set_tool(t),
         }
     }
 
@@ -3168,12 +3222,13 @@ impl EditorApp {
             self.zoom = s.zoom.clamp(0.1, 32.0);
             self.recent = s.recent.into_iter().filter(|p| p.exists()).collect();
             self.keymap = crate::shortcuts::Keymap::from_saved(&s.shortcuts);
+            self.chat_open = s.chat_open;
         }
     }
 
     fn save_settings(&self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, DOCK_KEY, &self.dock);
-        eframe::set_value(storage, SETTINGS_KEY, &SavedSettingsRef { brush: &self.brush, zoom: self.zoom, recent: &self.recent, shortcuts: self.keymap.to_saved() });
+        eframe::set_value(storage, SETTINGS_KEY, &SavedSettingsRef { brush: &self.brush, zoom: self.zoom, recent: &self.recent, shortcuts: self.keymap.to_saved(), chat_open: self.chat_open });
     }
 }
 
@@ -3197,9 +3252,24 @@ impl eframe::App for EditorApp {
         if let Some(png) = self.gen_icon.show(ui.ctx(), &dir) {
             self.place_icon(&png);
         }
+        self.chat.tick(ui.ctx());
+
+        if ui.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, Key::L))) {
+            self.toggle_chat();
+        }
 
         egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
-        egui::Panel::top("tools").show(ui, |ui| self.toolbar(ui));
+        egui::Panel::top("options").frame(egui::Frame::side_top_panel(ui.style()).fill(Color32::from_gray(36)).inner_margin(egui::Margin::symmetric(8, 3))).show(ui, |ui| self.options_bar(ui));
+        egui::Panel::bottom("status").frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(8, 2))).show(ui, |ui| self.status_bar(ui));
+        egui::Panel::left("tool_strip").resizable(false).exact_size(44.0).frame(egui::Frame::side_top_panel(ui.style()).fill(Color32::from_gray(36)).inner_margin(egui::Margin::symmetric(2, 2))).show(ui, |ui| self.tool_strip(ui));
+        if self.chat_open {
+            egui::Panel::right("chat")
+                .resizable(true)
+                .default_size(380.0)
+                .size_range(300.0..=760.0)
+                .frame(egui::Frame::side_top_panel(ui.style()).fill(Color32::from_gray(25)).inner_margin(egui::Margin::symmetric(4, 4)))
+                .show(ui, |ui| self.chat_pane(ui));
+        }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let mut dock = std::mem::replace(&mut self.dock, DockState::new(vec![]));
             let style = dock_style(ui.style());
@@ -3264,7 +3334,7 @@ mod tests {
         let mut keymap = crate::shortcuts::Keymap::default();
         keymap.binds[0].1[1] = Some(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::F));
         let recent = vec![PathBuf::from("/tmp/a.osl")];
-        eframe::set_value(&mut st, SETTINGS_KEY, &SavedSettingsRef { brush: &brush, zoom: 1.875, recent: &recent, shortcuts: keymap.to_saved() });
+        eframe::set_value(&mut st, SETTINGS_KEY, &SavedSettingsRef { brush: &brush, zoom: 1.875, recent: &recent, shortcuts: keymap.to_saved(), chat_open: true });
         let mut dock = default_dock();
         dock.push_to_first_leaf(Panel::Brush);
         eframe::set_value(&mut st, DOCK_KEY, &dock);
