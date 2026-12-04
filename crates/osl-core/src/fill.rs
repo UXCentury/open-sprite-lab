@@ -697,6 +697,8 @@ impl Project {
             items: vec![item],
             effects: vec![],
             mask: None,
+            // a clipping layer stays in the group of the layer it clips
+            group: above.and_then(|li| s.layers[li].group.clone()),
         };
         match above {
             Some(li) => s.layers.insert(li + 1, layer),

@@ -127,6 +127,8 @@ impl Server {
             {"name":"export_atlas","description":"Pack sprites into a texture atlas PNG + TexturePacker-style JSON (Phaser, PixiJS, Godot, Unity importers; frames named <anim>_NN become `animations`).","inputSchema":{"type":"object","properties":{"path":{"type":"string","description":"PNG path; the .json is written next to it"},"sprites":{"type":"array","items":{"type":"string"}},"scale":{"type":"number"},"padding":{"type":"integer"},"trim":{"type":"boolean"},"power_of_two":{"type":"boolean"},"extrude":{"type":"integer"}},"required":["path"]}},
             {"name":"import_image","description":"Place a PNG (reference, texture, or art from another tool) as an item.","inputSchema":{"type":"object","properties":{"target":{"type":"string"},"path":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},"width":{"type":"number"},"height":{"type":"number"}},"required":["target","path"]}},
             {"name":"resize_sprite","description":"Change a sprite's canvas size. scale_content=true (default) scales the whole design with it (item positions/sizes, ink, effect radii): use it for @2x/@0.5x exports or to fit a target size.","inputSchema":{"type":"object","properties":{"sprite":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"scale_content":{"type":"boolean"}},"required":["sprite","width","height"]}},
+            {"name":"group_layers","description":"Put layers (all in one sprite) into a new layer group (folder). The layers gather next to the topmost of them. Hiding, locking or fading the group applies to all its layers. Returns the group id.","inputSchema":{"type":"object","properties":{"layers":{"type":"array","items":{"type":"string"}},"name":{"type":"string"}},"required":["layers"]}},
+            {"name":"update_group","description":"Change a layer group: name, visible, locked, opacity (multiplies its layers'), collapsed. Or ungroup=true to dissolve it (layers stay), delete=true to delete it with its layers. Add or remove a single layer with update_node on the layer: {\"group\": \"<group id>\"} or {\"group\": null}.","inputSchema":{"type":"object","properties":{"group":{"type":"string"},"name":{"type":"string"},"visible":{"type":"boolean"},"locked":{"type":"boolean"},"opacity":{"type":"number"},"collapsed":{"type":"boolean"},"ungroup":{"type":"boolean"},"delete":{"type":"boolean"}},"required":["group"]}},
             {"name":"undo","description":"Undo the last change.","inputSchema":{"type":"object","properties":{}}},
             {"name":"redo","description":"Redo.","inputSchema":{"type":"object","properties":{}}}
         ])
@@ -361,6 +363,8 @@ impl Server {
             "update_node" => {
                 let id = req("id")?;
                 p.patch(id, a.get("patch").ok_or("missing 'patch'")?)?;
+                // a layer may have joined or left a group
+                p.tidy_groups();
                 Ok(Out::Json(p.node_json(id)?))
             }
             "mask" => {
@@ -631,6 +635,28 @@ impl Server {
                 let abs = std::fs::canonicalize(path).map(|p| p.to_string_lossy().to_string()).unwrap_or(path.to_string());
                 let id = p.add_item(req("target")?, "image", Shape::Image { path: abs, w, h }, None, Transform::at(num("x").unwrap_or(w / 2.0), num("y").unwrap_or(h / 2.0)))?;
                 Ok(Out::Json(json!({"id": id})))
+            }
+            "group_layers" => {
+                let layers: Vec<String> = a.get("layers").and_then(|v| v.as_array()).ok_or("layers: list of layer ids")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
+                let id = p.group_layers(&layers, a.get("name").and_then(|v| v.as_str()).unwrap_or(""))?;
+                Ok(Out::Json(json!({"id": id})))
+            }
+            "update_group" => {
+                let g = req("group")?;
+                if a.get("delete").and_then(|v| v.as_bool()) == Some(true) {
+                    p.delete_group(g)?;
+                    return Ok(Out::Text("group deleted with its layers".into()));
+                }
+                if a.get("ungroup").and_then(|v| v.as_bool()) == Some(true) {
+                    p.ungroup(g)?;
+                    return Ok(Out::Text("ungrouped".into()));
+                }
+                let mut patch = a.clone();
+                if let Value::Object(o) = &mut patch {
+                    o.retain(|k, _| matches!(k.as_str(), "name" | "visible" | "locked" | "opacity" | "collapsed"));
+                }
+                p.update_group(g, &patch)?;
+                Ok(Out::Json(serde_json::to_value(p.group(g)?).unwrap_or_default()))
             }
             "resize_sprite" => {
                 let id = req("sprite")?;

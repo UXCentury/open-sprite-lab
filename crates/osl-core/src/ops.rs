@@ -100,6 +100,7 @@ impl Project {
             background: None,
             pivot: None,
             layers: vec![],
+            groups: vec![],
             tags: vec![],
             post: vec![],
             light: None,
@@ -124,6 +125,7 @@ impl Project {
             items: vec![],
             effects: vec![],
             mask: None,
+            group: None,
         });
         Ok(id)
     }
@@ -197,6 +199,7 @@ impl Project {
             }
             NodeRef::Layer(s, l) => {
                 self.sprites[s].layers.remove(l);
+                crate::groups::tidy(&mut self.sprites[s]);
             }
             NodeRef::Item(s, l, i) => {
                 self.sprites[s].layers[l].items.remove(i);
@@ -218,6 +221,7 @@ impl Project {
                 let v = &mut self.sprites[s].layers;
                 let i = index.unwrap_or(v.len()).min(v.len());
                 v.insert(i, n);
+                crate::groups::tidy(&mut self.sprites[s]);
             }
             NodeRef::Item(s, l, i) => {
                 let dest = match new_parent {
@@ -293,8 +297,9 @@ impl Project {
             "sprites": self.sprites.iter().map(|s| json!({
                 "id": s.id, "name": s.name, "width": s.width, "height": s.height,
                 "background": s.background, "tags": s.tags,
+                "groups": s.groups,
                 "layers": s.layers.iter().map(|l| json!({
-                    "id": l.id, "name": l.name, "visible": l.visible, "opacity": l.opacity, "blend": l.blend,
+                    "id": l.id, "name": l.name, "visible": l.visible, "opacity": l.opacity, "blend": l.blend, "group": l.group,
                     "effects": l.effects.iter().map(|e| e.type_name()).collect::<Vec<_>>(),
                     "items": l.items.iter().map(|i| json!({
                         "id": i.id, "name": i.name, "type": i.shape.type_name(),

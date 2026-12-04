@@ -464,9 +464,11 @@ pub fn render_mask(m: &LayerMask, w: u32, h: u32, scale: f32) -> sk::Mask {
     mask
 }
 
-pub fn composite(dst: &mut sk::Pixmap, layer_px: &sk::Pixmap, layer: &Layer) {
+/// Draw a rendered layer onto `dst` with its blend mode at `opacity` (the layer's own times
+/// its group's: see [`Sprite::layer_opacity`]).
+pub fn composite(dst: &mut sk::Pixmap, layer_px: &sk::Pixmap, layer: &Layer, opacity: f32) {
     let paint = sk::PixmapPaint {
-        opacity: layer.opacity.clamp(0.0, 1.0),
+        opacity: opacity.clamp(0.0, 1.0),
         blend_mode: sk_blend(layer.blend),
         quality: sk::FilterQuality::Nearest,
     };
@@ -504,7 +506,7 @@ fn drawn_layers(s: &Sprite) -> Vec<&Layer> {
         if !layer.clip {
             has_base = false;
         }
-        if !layer.visible || (layer.clip && !has_base) {
+        if !s.layer_shown(layer) || (layer.clip && !has_base) {
             continue;
         }
         if !layer.clip {
@@ -708,7 +710,7 @@ fn render_sprite_with(s: &Sprite, scale: f32, layer_px: &mut LayerFn) -> sk::Pix
         if !layer.clip {
             base = None;
         }
-        if !layer.visible || (layer.clip && base.is_none()) {
+        if !s.layer_shown(layer) || (layer.clip && base.is_none()) {
             continue;
         }
         let lp = layer_px(layer, w, h, scale, s.light.as_ref());
@@ -717,9 +719,9 @@ fn render_sprite_with(s: &Sprite, scale: f32, layer_px: &mut LayerFn) -> sk::Pix
             let b = base.as_ref().unwrap();
             let paint = sk::PixmapPaint { blend_mode: sk::BlendMode::DestinationIn, ..Default::default() };
             lp.draw_pixmap(0, 0, b.as_ref().as_ref(), &paint, sk::Transform::identity(), None);
-            composite(&mut pm, &lp, layer);
+            composite(&mut pm, &lp, layer, s.layer_opacity(layer));
         } else {
-            composite(&mut pm, &lp, layer);
+            composite(&mut pm, &lp, layer, s.layer_opacity(layer));
             base = Some(lp);
         }
     }

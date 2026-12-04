@@ -18,6 +18,7 @@ pub mod effects;
 pub mod fill;
 pub mod font;
 pub mod geom;
+pub mod groups;
 pub mod guides;
 pub mod model;
 pub mod ops;

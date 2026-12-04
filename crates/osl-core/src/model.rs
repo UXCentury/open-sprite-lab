@@ -1818,6 +1818,28 @@ pub struct Layer {
     /// Layer mask: hides parts of the layer without touching its items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<LayerMask>,
+    /// The group (folder) this layer belongs to: an id in the sprite's `groups`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+/// A folder of layers. A group's layers sit next to each other in the layer order; hiding,
+/// locking or fading the group applies to all of them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LayerGroup {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "d_true")]
+    pub visible: bool,
+    #[serde(default)]
+    pub locked: bool,
+    /// Multiplies the opacity of every layer in the group.
+    #[serde(default = "d_one")]
+    pub opacity: f32,
+    /// Folded shut in the editor's layer list.
+    #[serde(default)]
+    pub collapsed: bool,
 }
 
 /// Non-destructive layer mask: starts fully visible (or hidden), then each edit reveals or
@@ -1871,6 +1893,9 @@ pub struct Sprite {
     pub pivot: Option<[f32; 2]>,
     #[serde(default)]
     pub layers: Vec<Layer>,
+    /// Layer groups (folders); layers point at them with `Layer::group`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<LayerGroup>,
     /// Free-form tags (e.g. "ui", "vfx", "anim:slash").
     #[serde(default)]
     pub tags: Vec<String>,
@@ -1887,6 +1912,29 @@ pub struct Sprite {
     /// (None = 1). See [`crate::anim`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hold: Option<u32>,
+}
+
+impl Sprite {
+    /// The group a layer belongs to.
+    pub fn group_of(&self, layer: &Layer) -> Option<&LayerGroup> {
+        let g = layer.group.as_deref()?;
+        self.groups.iter().find(|x| x.id == g)
+    }
+
+    /// Whether a layer shows: its own visibility and its group's.
+    pub fn layer_shown(&self, layer: &Layer) -> bool {
+        layer.visible && self.group_of(layer).is_none_or(|g| g.visible)
+    }
+
+    /// A layer's opacity times its group's.
+    pub fn layer_opacity(&self, layer: &Layer) -> f32 {
+        (layer.opacity * self.group_of(layer).map_or(1.0, |g| g.opacity)).clamp(0.0, 1.0)
+    }
+
+    /// Locked by itself or through its group.
+    pub fn layer_locked(&self, layer: &Layer) -> bool {
+        layer.locked || self.group_of(layer).is_some_and(|g| g.locked)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

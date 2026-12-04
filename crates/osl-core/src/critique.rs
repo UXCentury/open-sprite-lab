@@ -478,7 +478,7 @@ pub fn critique(s: &Sprite) -> Critique {
     let mut items: Vec<(f32, &Item, &Layer)> = s
         .layers
         .iter()
-        .filter(|l| l.visible)
+        .filter(|l| s.layer_shown(l))
         .flat_map(|l| l.items.iter().filter(|i| i.visible).map(move |i| (i, l)))
         .filter_map(|(i, l)| render::item_bounds(i).map(|b| ((b[2] - b[0]) * (b[3] - b[1]), i, l)))
         .collect();

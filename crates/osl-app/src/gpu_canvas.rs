@@ -464,7 +464,7 @@ pub fn raster_scale(sprite: &Sprite, view_scale: f32) -> f32 {
     let units = 1 + sprite
         .layers
         .iter()
-        .filter(|l| l.visible)
+        .filter(|l| sprite.layer_shown(l))
         .map(|l| {
             if gpu_scene::layer_needs_raster(l) {
                 1

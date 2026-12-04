@@ -555,7 +555,7 @@ fn draw_raster(scene: &mut Scene, r: &Raster, view: Affine, blend_mode: BlendMod
 
 /// A one-item layer: tiny-skia renders it exactly as `render_layer_lit` would inside its layer.
 fn solo_layer(item: &Item) -> Layer {
-    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items: vec![item.clone()], effects: vec![], mask: None }
+    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items: vec![item.clone()], effects: vec![], mask: None, group: None }
 }
 
 /// Sprite-space bounds an item can paint into, with its effects.
@@ -587,7 +587,7 @@ pub enum TileContent<'a> {
 
 /// A layer that tiny-skia can rasterize cheaply as an effect input: plain items only.
 fn plain_layer(items: Vec<Item>) -> Layer {
-    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items, effects: vec![], mask: None }
+    Layer { id: String::new(), name: String::new(), visible: true, locked: false, opacity: 1.0, blend: BlendModeOsl::Normal, clip: false, items, effects: vec![], mask: None, group: None }
 }
 
 /// `layer` moved so that canvas pixel (tile.x, tile.y) lands on (0, 0) at `scale`.
@@ -822,10 +822,10 @@ pub fn build_layers(scene: &mut Scene, sprite: &Sprite, view: &View, cache: &mut
         if !layer.clip {
             base = None;
         }
-        if !layer.visible || (layer.clip && base.is_none()) {
+        if !sprite.layer_shown(layer) || (layer.clip && base.is_none()) {
             continue;
         }
-        scene.push_layer(Fill::NonZero, blend(layer.blend), layer.opacity.clamp(0.0, 1.0), view.transform, &area);
+        scene.push_layer(Fill::NonZero, blend(layer.blend), sprite.layer_opacity(layer), view.transform, &area);
         layer_content(scene, layer, sprite, view, cache, gpu);
         if layer.clip {
             // keep only where the base layer has pixels
