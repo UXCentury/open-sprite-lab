@@ -131,6 +131,11 @@ pub struct BrushSettings {
     engine: String,
     /// Full settings of the raster brush (loaded from the preset named by `engine`).
     spec: osl_core::paint::BrushSpec,
+    /// Paint straight into a layer that has effects (its lighting, outline... apply to the
+    /// paint). Off: brush strokes on such a layer go onto a clean layer above it. Not saved, so
+    /// a session that opted in doesn't bring the surprise back next time.
+    #[serde(skip)]
+    into_effects: bool,
 }
 
 impl Default for BrushSettings {
@@ -151,6 +156,7 @@ impl Default for BrushSettings {
             opacity: 1.0,
             engine: "oil".into(),
             spec: osl_core::paint::BrushSpec::preset("oil"),
+            into_effects: false,
         }
     }
 }
@@ -1410,34 +1416,62 @@ impl EditorApp {
     }
 
     /// Painting onto a layer that has effects (a recipe's lighting, outline, glow...) runs the
-    /// paint through them: a faint wash grows dark outline blobs where it builds up. Say so next
-    /// to the brush options and offer a clean layer on top.
+    /// paint through them: a faint wash grows dark outline blobs where it builds up. So brush
+    /// strokes on such a layer go onto a clean layer above it, unless "paint into effects" is on.
+    /// Shown next to the brush options while the selected layer has effects.
     fn layer_effects_warning(&mut self, ui: &mut Ui) {
-        let (Some(sid), Some(lid)) = (self.sprite.clone(), self.layer.clone()) else { return };
+        let Some(lid) = self.layer.clone() else { return };
         let Some(layer) = self.current_sprite().and_then(|s| s.layers.iter().find(|l| l.id == lid)) else { return };
         if layer.effects.is_empty() {
             return;
         }
         let mut names: Vec<&str> = layer.effects.iter().map(|e| e.type_name()).collect();
         names.dedup();
-        let tip = format!("Layer \"{}\" has effects ({}). Your paint goes through them, so a light wash can turn into dark outlined blobs.", layer.name, names.join(", ").replace('_', " "));
+        let effects = names.join(", ").replace('_', " ");
         ui.separator();
-        ui.colored_label(ui.visuals().warn_fg_color, "⚠ layer has effects").on_hover_text(&tip);
-        if ui.button("Paint on new layer").on_hover_text("Add an empty layer above this one and paint there").clicked() {
-            self.begin_edit();
-            if let Ok(new) = self.project.add_layer(&sid, "paint") {
-                // put it straight above the layer we were on
-                if let Ok(s) = self.project.sprite_mut(&sid) {
-                    if let (Some(from), Some(at)) = (s.layers.iter().position(|l| l.id == new), s.layers.iter().position(|l| l.id == lid)) {
-                        let l = s.layers.remove(from);
-                        s.layers.insert(at + 1, l);
-                    }
-                }
-                self.layer = Some(new);
+        let (label, tip) = if self.brush.into_effects {
+            ("⚠ painting into layer effects", format!("Layer \"{}\" has effects ({effects}). Your paint goes through them, so a light wash can turn into dark outlined blobs.", layer.name))
+        } else {
+            ("layer has effects: strokes go on a new layer", format!("Layer \"{}\" has effects ({effects}) that would change your paint, so brush strokes go on a clean \"paint\" layer right above it.", layer.name))
+        };
+        ui.colored_label(if self.brush.into_effects { ui.visuals().warn_fg_color } else { ui.visuals().weak_text_color() }, label).on_hover_text(tip);
+        ui.checkbox(&mut self.brush.into_effects, "paint into effects").on_hover_text("Paint straight onto this layer, through its effects (lighting, outline, glow...)");
+    }
+
+    /// Before a brush stroke: pick the layer it goes on. With no layer yet, or on a layer whose
+    /// effects would change the paint (unless the user asked to paint into them), that is a clean
+    /// "paint" layer: the one already sitting right above, or a new one. Made now rather than on
+    /// release so the live preview draws on it; it joins the stroke's undo step.
+    fn paint_layer_for_stroke(&mut self) {
+        let Some(sid) = self.sprite.clone() else { return };
+        let Some(s) = self.current_sprite() else { return };
+        let at = match self.layer.as_deref().and_then(|lid| s.layers.iter().position(|l| l.id == lid)) {
+            Some(i) if s.layers[i].effects.is_empty() || self.brush.into_effects => return,
+            Some(i) => Some(i),
+            None => None,
+        };
+        if let Some(i) = at {
+            // reuse a clean paint layer made earlier straight above this one
+            if let Some(up) = s.layers.get(i + 1).filter(|l| l.name.starts_with("paint") && l.effects.is_empty() && l.mask.is_none() && l.visible && !l.locked) {
+                self.layer = Some(up.id.clone());
+                return;
             }
-            self.editing = false;
-            self.changed();
         }
+        let from = at.map(|i| s.layers[i].name.clone());
+        self.begin_edit();
+        let Ok(new) = self.project.add_layer(&sid, "paint") else { return };
+        if let (Some(i), Ok(s)) = (at, self.project.sprite_mut(&sid)) {
+            if let Some(pos) = s.layers.iter().position(|l| l.id == new) {
+                let l = s.layers.remove(pos);
+                s.layers.insert(i + 1, l);
+            }
+        }
+        self.layer = Some(new);
+        self.status = match from {
+            Some(n) => format!("\"{n}\" has effects: painting on a new layer above it"),
+            None => "painting on a new layer".into(),
+        };
+        self.changed();
     }
 
     fn layers_panel(&mut self, ui: &mut Ui) {
@@ -2316,6 +2350,9 @@ impl EditorApp {
             }
             Tool::Brush | Tool::Eraser => {
                 if resp.drag_started_by(egui::PointerButton::Primary) && !space {
+                    if self.tool == Tool::Brush && !self.sel.paint_on_mask {
+                        self.paint_layer_for_stroke();
+                    }
                     self.stroke_pts.clear();
                     self.last_pt_time = ui.input(|i| i.time);
                     // rope up to ~60 screen px at full strength, whatever the zoom
@@ -2363,6 +2400,10 @@ impl EditorApp {
                     }
                     self.rulers.end_stroke();
                     self.last_raw = None;
+                    if self.stroke_pts.is_empty() {
+                        // nothing drawn: close the edit a new paint layer may have opened
+                        self.editing = false;
+                    }
                 }
                 if resp.drag_stopped() && !self.stroke_pts.is_empty() {
                     let pts = std::mem::take(&mut self.stroke_pts);
