@@ -1,4 +1,5 @@
 mod app;
+mod brush_head;
 mod gpu_canvas;
 mod gpu_fx;
 mod gpu_scene;

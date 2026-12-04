@@ -205,6 +205,8 @@ pub struct EditorApp {
     /// flight (and how many stroke points it covers), and the last result with its point count.
     live_job: Option<(std::sync::mpsc::Receiver<(tiny_skia::Pixmap, f32)>, usize)>,
     live_tex: Option<(egui::TextureHandle, usize)>,
+    /// Animated brush-head cursor.
+    brush_head: crate::brush_head::BrushHead,
     stabilizer: Option<osl_core::paint::Stabilizer>,
     /// Last raw (pre-stabilizer) pen sample of the stroke being drawn.
     last_raw: Option<[f32; 3]>,
@@ -659,6 +661,7 @@ impl EditorApp {
             drag_preview: None,
             live_job: None,
             live_tex: None,
+            brush_head: Default::default(),
             stabilizer: None,
             last_raw: None,
             brush_thumbs: Default::default(),
@@ -1291,6 +1294,9 @@ impl EditorApp {
                         inspector::color_button(ui, &mut self.brush.outline_color);
                         ui.add(egui::DragValue::new(&mut self.brush.outline_width).range(0.5..=20.0).speed(0.1));
                     }
+                    if self.tool == Tool::Brush {
+                        self.layer_effects_warning(ui);
+                    }
                 }
                 Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand => self.selection_options(ui),
                 Tool::Ruler => self.rulers_toolbar(ui),
@@ -1401,6 +1407,37 @@ impl EditorApp {
                 self.rev += 1;
             }
         });
+    }
+
+    /// Painting onto a layer that has effects (a recipe's lighting, outline, glow...) runs the
+    /// paint through them: a faint wash grows dark outline blobs where it builds up. Say so next
+    /// to the brush options and offer a clean layer on top.
+    fn layer_effects_warning(&mut self, ui: &mut Ui) {
+        let (Some(sid), Some(lid)) = (self.sprite.clone(), self.layer.clone()) else { return };
+        let Some(layer) = self.current_sprite().and_then(|s| s.layers.iter().find(|l| l.id == lid)) else { return };
+        if layer.effects.is_empty() {
+            return;
+        }
+        let mut names: Vec<&str> = layer.effects.iter().map(|e| e.type_name()).collect();
+        names.dedup();
+        let tip = format!("Layer \"{}\" has effects ({}). Your paint goes through them, so a light wash can turn into dark outlined blobs.", layer.name, names.join(", ").replace('_', " "));
+        ui.separator();
+        ui.colored_label(ui.visuals().warn_fg_color, "⚠ layer has effects").on_hover_text(&tip);
+        if ui.button("Paint on new layer").on_hover_text("Add an empty layer above this one and paint there").clicked() {
+            self.begin_edit();
+            if let Ok(new) = self.project.add_layer(&sid, "paint") {
+                // put it straight above the layer we were on
+                if let Ok(s) = self.project.sprite_mut(&sid) {
+                    if let (Some(from), Some(at)) = (s.layers.iter().position(|l| l.id == new), s.layers.iter().position(|l| l.id == lid)) {
+                        let l = s.layers.remove(from);
+                        s.layers.insert(at + 1, l);
+                    }
+                }
+                self.layer = Some(new);
+            }
+            self.editing = false;
+            self.changed();
+        }
     }
 
     fn layers_panel(&mut self, ui: &mut Ui) {
@@ -2372,13 +2409,34 @@ impl EditorApp {
                         }
                     }
                 }
-                // brush cursor
-                if let Some(hp) = resp.hover_pos() {
-                    painter.circle_stroke(hp, self.brush.width * self.zoom / 2.0, Stroke::new(1.0, Color32::from_white_alpha(160)));
+                // brush cursor: an animated brush head (squashes on press, bristles drag)
+                if let Some(hp) = resp.hover_pos().filter(|_| !space) {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+                    let pressing = ui.input(|i| i.pointer.primary_down()) && (resp.is_pointer_button_down_on() || !self.stroke_pts.is_empty());
+                    let pressure = match self.tablet_force {
+                        Some(f) => osl_core::paint::pressure_curve(f, self.brush.pressure_gamma),
+                        None => self.stroke_pts.last().map(|q| q[2]).unwrap_or(1.0),
+                    };
+                    let dt = ui.input(|i| i.stable_dt);
+                    if self.brush_head.update(hp, pressing, pressure, dt) {
+                        ui.ctx().request_repaint();
+                    }
+                    let c = Color::parse(&self.brush.color).unwrap_or(Color::BLACK).0;
+                    let raster = self.brush.engine != "vector";
+                    self.brush_head.draw(&painter, &crate::brush_head::Look {
+                        radius: self.brush.width * self.zoom / 2.0,
+                        roundness: if raster { self.brush.spec.roundness } else { 1.0 },
+                        angle: if raster { self.brush.spec.angle } else { 0.0 },
+                        follow: raster && self.brush.spec.follow,
+                        paint: Color32::from_rgb(c[0], c[1], c[2]),
+                        eraser: self.tool == Tool::Eraser,
+                    });
                     // stabilizer rope: from the pen to where the stroke is being drawn
                     if let Some(q) = self.stroke_pts.last().filter(|_| self.stabilizer.is_some()) {
                         painter.line_segment([view.to_screen([q[0], q[1]]), hp], Stroke::new(1.0, ACCENT.linear_multiply(0.7)));
                     }
+                } else {
+                    self.brush_head.leave();
                 }
             }
             Tool::SelRect | Tool::SelEllipse | Tool::Lasso | Tool::Wand => {
