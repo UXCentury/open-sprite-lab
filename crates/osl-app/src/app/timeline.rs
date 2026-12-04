@@ -301,7 +301,8 @@ impl EditorApp {
             n => format!("Light table: {n} pinned"),
         };
         let cur = self.sprite.clone();
-        ui.menu_button(label, |ui| {
+        let sticky = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::containers::menu::MenuButton::new(label).config(sticky).ui(ui, |ui| {
             ui.weak("Pin sprites as a faint reference under the canvas");
             egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                 for s in &self.project.sprites {

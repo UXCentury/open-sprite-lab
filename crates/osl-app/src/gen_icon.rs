@@ -54,6 +54,8 @@ pub struct GenIcon {
     remember: bool,
     job: Option<Job>,
     error: Option<String>,
+    /// The window was showing last frame (the prompt gets focus once, when it opens).
+    was_open: bool,
 }
 
 impl Default for GenIcon {
@@ -70,6 +72,7 @@ impl Default for GenIcon {
             key: env.or(saved).unwrap_or_default(),
             job: None,
             error: None,
+            was_open: false,
         }
     }
 }
@@ -111,8 +114,11 @@ impl GenIcon {
             }
         }
         if !self.open {
+            self.was_open = false;
             return result;
         }
+        let just_opened = !self.was_open;
+        self.was_open = true;
         let mut open = true;
         egui::Window::new("Generate icon with ElevenLabs")
             .open(&mut open)
@@ -126,7 +132,7 @@ impl GenIcon {
             ui.add_enabled_ui(!busy, |ui| {
                 ui.label("Describe the icon");
                 let r = ui.add(egui::TextEdit::multiline(&mut self.prompt).hint_text("e.g. a glowing blue mana potion with a cork").desired_rows(3).desired_width(f32::INFINITY));
-                if self.prompt.is_empty() && !busy {
+                if just_opened && !busy {
                     r.request_focus();
                 }
                 egui::Grid::new("gen_icon_opts").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {

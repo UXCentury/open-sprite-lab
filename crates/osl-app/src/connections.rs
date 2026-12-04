@@ -327,7 +327,9 @@ impl ConnectionsWindow {
             }
             if let Some(i) = remove {
                 d.mcp.remove(i);
+                // results are kept by row: drop them (and tests still running) so none lands on the wrong server
                 self.test_text.clear();
+                self.tests.clear();
             }
             if ui.button("Add MCP server").clicked() {
                 d.mcp.push(McpConn { name: format!("server{}", d.mcp.len() + 1), enabled: true, confirm: true, ..Default::default() });

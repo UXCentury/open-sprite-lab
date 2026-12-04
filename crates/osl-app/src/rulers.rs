@@ -357,7 +357,10 @@ impl EditorApp {
                 st.draft.clear();
                 st.drag_from = None;
             }
-            busy = true;
+            // a right-click that missed every ruler still opens the canvas menu
+            if !resp.secondary_clicked() {
+                busy = true;
+            }
         }
         self.set_guides(g);
         busy

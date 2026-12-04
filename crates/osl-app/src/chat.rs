@@ -45,7 +45,8 @@ pub struct Context {
 #[allow(clippy::large_enum_variant)] // one message per user turn
 enum Cmd {
     Send { text: String, ctx: Context, conns: Connections },
-    Reset,
+    /// Continue this conversation (empty: start a new one).
+    Load(History),
 }
 
 enum Ev {
@@ -55,7 +56,18 @@ enum Ev {
     Ask { name: String, args: String, reply: mpsc::Sender<bool> },
     Note(String),
     Error(String),
-    Done,
+    /// The turn is over; the conversation as the AI sees it now.
+    Done(History),
+}
+
+/// Provider-native conversation: which connection it's for, and its messages.
+type History = (String, Vec<Value>);
+
+/// An earlier conversation of this session, to go back to.
+struct Past {
+    title: String,
+    items: Vec<Item>,
+    history: History,
 }
 
 enum Item {
@@ -219,7 +231,7 @@ fn markdown(ui: &mut egui::Ui, text: &str) {
 
 /// One tool call: status, what it did, its main argument; click to see input and result.
 fn tool_row(ui: &mut egui::Ui, it: &mut Item) {
-    let Item::Tool { name, args, state, image, open, .. } = it else { return };
+    let Item::Tool { id, name, args, state, image, open } = it else { return };
     let r = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         match state {
@@ -242,7 +254,8 @@ fn tool_row(ui: &mut egui::Ui, it: &mut Item) {
             ui.add(icon(if *open { Lucide::ChevronDown } else { Lucide::ChevronRight }, 12.0, Color32::from_gray(130)));
         });
     });
-    let row = ui.interact(r.response.rect, ui.scope_id().with(("tool_row", name.as_str(), args.len(), r.response.rect.top() as i32)), egui::Sense::click());
+    // keyed by the call, so the row stays clickable while the log scrolls under it
+    let row = ui.interact(r.response.rect, egui::Id::NULL.with(("chat_tool_row", *id)), egui::Sense::click());
     if row.hovered() {
         ui.painter().rect_filled(r.response.rect.expand(2.0), 4.0, Color32::from_white_alpha(6));
     }
@@ -271,6 +284,9 @@ pub struct Chat {
     stop: Arc<AtomicBool>,
     busy: bool,
     items: Vec<Item>,
+    /// The current conversation as the worker has it (kept to switch back to it later).
+    history: History,
+    past: Vec<Past>,
     input: String,
     /// Put the cursor in the message box next frame (Ctrl+L).
     pub focus: bool,
@@ -285,7 +301,7 @@ impl Default for Chat {
         let stop = Arc::new(AtomicBool::new(false));
         let st = stop.clone();
         std::thread::Builder::new().name("chat".into()).spawn(move || Worker::new(etx, st).run(crx)).expect("chat thread");
-        Chat { tx, rx, stop, busy: false, items: vec![], input: String::new(), focus: false, conns: Connections::load(), window: Default::default() }
+        Chat { tx, rx, stop, busy: false, items: vec![], history: (String::new(), vec![]), past: vec![], input: String::new(), focus: false, conns: Connections::load(), window: Default::default() }
     }
 }
 
@@ -315,7 +331,8 @@ impl Chat {
                 Ev::Ask { name, args, reply } => self.items.push(Item::Ask { name, args, reply: Some(reply) }),
                 Ev::Note(n) => self.items.push(Item::Note(n)),
                 Ev::Error(e) => self.items.push(Item::Error(e)),
-                Ev::Done => {
+                Ev::Done(h) => {
+                    self.history = h;
                     self.busy = false;
                     self.review_turn();
                 }
@@ -342,9 +359,35 @@ impl Chat {
         }
     }
 
+    /// Put the current conversation in the history list (if it has anything) and start an
+    /// empty one.
     fn new_chat(&mut self) {
-        self.items.clear();
-        let _ = self.tx.send(Cmd::Reset);
+        self.shelve();
+        let _ = self.tx.send(Cmd::Load((String::new(), vec![])));
+        self.focus = true;
+    }
+
+    fn shelve(&mut self) {
+        if self.items.is_empty() {
+            return;
+        }
+        let title = self.items.iter().find_map(|i| if let Item::User { text, .. } = i { Some(text.lines().next().unwrap_or("").chars().take(60).collect::<String>()) } else { None }).unwrap_or_else(|| "Chat".into());
+        let items = std::mem::take(&mut self.items);
+        let history = std::mem::take(&mut self.history);
+        self.past.insert(0, Past { title, items, history });
+        self.past.truncate(30);
+    }
+
+    /// Go back to an earlier conversation; the current one goes into the list.
+    fn reopen(&mut self, i: usize) {
+        if i >= self.past.len() {
+            return;
+        }
+        let p = self.past.remove(i);
+        self.shelve();
+        self.items = p.items;
+        self.history = p.history.clone();
+        let _ = self.tx.send(Cmd::Load(p.history));
         self.focus = true;
     }
 
@@ -365,7 +408,26 @@ impl Chat {
                     if icon_button(ui, Lucide::Settings, "Connections: AI providers, image generation, MCP servers").clicked() {
                         self.window.open = true;
                     }
-                    if ui.add_enabled_ui(!self.busy, |ui| icon_button(ui, Lucide::Plus, "New chat")).inner.clicked() {
+                    let mut open = None;
+                    ui.add_enabled_ui(!self.busy && !self.past.is_empty(), |ui| {
+                        let b = egui::Button::image(icon(Lucide::Clock, 15.0, Color32::from_gray(190))).frame_when_inactive(false).min_size(egui::vec2(24.0, 22.0));
+                        let (r, _) = egui::containers::menu::MenuButton::from_button(b).ui(ui, |ui| {
+                            ui.set_min_width(240.0);
+                            ui.label(RichText::new("Earlier chats").weak());
+                            for (i, p) in self.past.iter().enumerate() {
+                                if ui.button(p.title.as_str()).clicked() {
+                                    open = Some(i);
+                                    ui.close();
+                                }
+                            }
+                        });
+                        r.on_hover_text("Earlier chats");
+                    });
+                    if let Some(i) = open {
+                        self.reopen(i);
+                    }
+                    let new = ui.add_enabled_ui(!self.busy && !self.items.is_empty(), |ui| icon_button(ui, Lucide::Plus, "New chat: this one moves to Earlier chats")).inner;
+                    if new.clicked() {
                         self.new_chat();
                     }
                 });
@@ -677,8 +739,7 @@ struct Worker {
     stop: Arc<AtomicBool>,
     editor: Option<(PathBuf, osl_mcp::Server)>,
     mcp: Vec<(McpConn, Option<McpClient>, Option<String>)>,
-    /// Provider-native conversation: which connection it's for, and its messages.
-    history: (String, Vec<Value>),
+    history: History,
     tool_seq: usize,
     agent: ureq::Agent,
     /// Claude's API address (`ANTHROPIC_BASE_URL` overrides it, e.g. for a proxy).
@@ -712,12 +773,12 @@ impl Worker {
     fn run(mut self, rx: mpsc::Receiver<Cmd>) {
         for cmd in rx {
             match cmd {
-                Cmd::Reset => self.history = (String::new(), vec![]),
+                Cmd::Load(h) => self.history = h,
                 Cmd::Send { text, ctx, conns } => {
                     if let Err(e) = self.turn(&text, &ctx, &conns) {
                         self.emit(Ev::Error(e));
                     }
-                    self.emit(Ev::Done);
+                    self.emit(Ev::Done(self.history.clone()));
                 }
             }
         }

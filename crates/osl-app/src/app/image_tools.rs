@@ -149,6 +149,7 @@ impl EditorApp {
             ui.horizontal(|ui| {
                 if ui.add(super::icon_text_button(egui_lucide::Lucide::Eraser, "Remove background")).clicked() {
                     self.clean_selected();
+                    ui.close();
                 }
                 if ui.small_button("defaults").clicked() {
                     self.clean_opts = CleanOptions::default();

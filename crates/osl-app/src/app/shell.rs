@@ -92,7 +92,12 @@ impl EditorApp {
                         Stroke::NONE,
                     ));
                 }
-                let long_press = resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.press_start_time().is_some_and(|t| i.time - t > 0.35));
+                let held = resp.is_pointer_button_down_on();
+                if held {
+                    // keep frames coming so the hold is noticed on time
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                }
+                let long_press = held && self.flyout.is_none() && ui.input(|i| i.pointer.press_start_time().is_some_and(|t| i.time - t > 0.35));
                 if tools.len() > 1 && (resp.secondary_clicked() || long_press) {
                     self.flyout = Some((gi, resp.rect.right_top()));
                 } else if resp.clicked() {
@@ -130,7 +135,8 @@ impl EditorApp {
                     if row.hovered() {
                         ui.painter().rect_filled(row.rect, 3.0, Color32::from_white_alpha(14));
                     }
-                    if row.clicked() {
+                    // a click, or letting go here after holding the slot open
+                    if row.clicked() || (row.hovered() && ui.input(|i| i.pointer.primary_released())) {
                         self.set_tool(t);
                         self.flyout = None;
                     }

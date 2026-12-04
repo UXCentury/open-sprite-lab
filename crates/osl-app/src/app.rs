@@ -613,6 +613,12 @@ fn dock_style(egui_style: &egui::Style) -> egui_dock::Style {
     st
 }
 
+/// A right-click menu that stays open while its settings are changed (fields, sliders,
+/// checkboxes); its action buttons close it with `ui.close()`, a click outside closes it too.
+pub(crate) fn sticky_context_menu(resp: &egui::Response, content: impl FnOnce(&mut Ui)) {
+    egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(content);
+}
+
 /// Lucide line icon, sized and tinted for buttons (inherits the text colour when `color` is None).
 fn ico(icon: Lucide, size: f32, color: Option<Color32>) -> egui::Image<'static> {
     let i = icon.size(size).stroke_width(1.75);
@@ -978,8 +984,15 @@ impl EditorApp {
                 if ui.add_enabled(self.selected.is_some(), egui::Button::new("Duplicate").shortcut_text(k_dup)).clicked() {
                     self.duplicate_selected();
                 }
-                if ui.add_enabled(self.selected.is_some(), egui::Button::new("Delete").shortcut_text("Del")).clicked() {
-                    self.delete_selected();
+                // same rule as the Del key: with a pixel selection it hides that area on the mask
+                let sel = self.has_selection();
+                let label = if sel { "Delete selected area" } else { "Delete" };
+                if ui.add_enabled(sel || self.selected.is_some(), egui::Button::new(label).shortcut_text("Del")).clicked() {
+                    if sel {
+                        self.mask_selection(true);
+                    } else {
+                        self.delete_selected();
+                    }
                 }
                 ui.separator();
                 if ui.add(icon_text_button(Lucide::Keyboard, "Keyboard shortcuts…")).clicked() {
@@ -997,9 +1010,13 @@ impl EditorApp {
                             Some(path) => {
                                 self.dock.remove_tab(path);
                             }
-                            None => self.dock.push_to_first_leaf(p),
+                            None => self.open_panel(p),
                         }
                     }
+                }
+                let mut chat = self.chat_open;
+                if ui.checkbox(&mut chat, "Chat (Ctrl+L)").changed() {
+                    self.toggle_chat();
                 }
                 ui.separator();
                 if ui.button("Reset layout").clicked() {
@@ -1160,23 +1177,39 @@ impl EditorApp {
 
     /// Bring the panel for the active tool's settings forward (Brush panel for brush tools).
     /// Show a panel: bring its tab forward, or add it back if it was closed.
+    /// Show a panel: bring its tab forward, or put it back where it lives in the default
+    /// layout (next to its usual neighbours; the timeline under the canvas).
     fn open_panel(&mut self, p: Panel) {
-        match self.dock.find_tab(&p) {
-            Some(path) => {
-                let _ = self.dock.set_active_tab(path);
-            }
-            None => {
-                match self.dock.find_tab(&Panel::Inspector) {
-                    Some(path) => match self.dock.leaf_mut(path.node_path()) {
-                        Ok(leaf) => leaf.append_tab(p),
-                        Err(_) => self.dock.push_to_first_leaf(p),
-                    },
-                    None => self.dock.push_to_first_leaf(p),
+        if let Some(path) = self.dock.find_tab(&p) {
+            let _ = self.dock.set_active_tab(path);
+            return;
+        }
+        let neighbours: &[Panel] = match p {
+            Panel::Colour | Panel::Navigator => &[Panel::Colour, Panel::Navigator, Panel::Inspector, Panel::Brush, Panel::Rulers, Panel::Layers],
+            Panel::Inspector | Panel::Brush | Panel::Rulers => &[Panel::Inspector, Panel::Brush, Panel::Rulers, Panel::Colour, Panel::Navigator, Panel::Layers],
+            Panel::Layers | Panel::Sprites => &[Panel::Layers, Panel::Sprites, Panel::Inspector, Panel::Brush, Panel::Colour],
+            Panel::Timeline | Panel::Canvas => &[],
+        };
+        let home = neighbours.iter().find_map(|n| self.dock.find_tab(n));
+        let placed = match home {
+            Some(path) => self.dock.leaf_mut(path.node_path()).map(|leaf| leaf.append_tab(p)).is_ok(),
+            None => false,
+        };
+        if !placed {
+            match self.dock.find_tab(&Panel::Canvas) {
+                Some(c) if c.surface == egui_dock::SurfaceIndex::main() => {
+                    let tree = self.dock.main_surface_mut();
+                    if p == Panel::Timeline {
+                        tree.split_below(c.node, 0.8, vec![p]);
+                    } else {
+                        tree.split_right(c.node, 0.75, vec![p]);
+                    }
                 }
-                if let Some(path) = self.dock.find_tab(&p) {
-                    let _ = self.dock.set_active_tab(path);
-                }
+                _ => self.dock.push_to_first_leaf(p),
             }
+        }
+        if let Some(path) = self.dock.find_tab(&p) {
+            let _ = self.dock.set_active_tab(path);
         }
     }
 
@@ -1750,7 +1783,7 @@ impl EditorApp {
                             });
                             name_resp
                         });
-                        r.inner.context_menu(|ui| {
+                        sticky_context_menu(&r.inner, |ui| {
                             let mut name = g.name.clone();
                             ui.horizontal(|ui| {
                                 ui.label("name");
@@ -1806,7 +1839,7 @@ impl EditorApp {
                     });
                     name_resp
                 });
-                r.inner.context_menu(|ui| {
+                sticky_context_menu(&r.inner, |ui| {
                     if layer.group.is_some() {
                         if ui.button("Remove from group").clicked() {
                             action = Some(("leave", lid.clone()));
@@ -2003,10 +2036,11 @@ impl EditorApp {
                     ui.label("palette");
                     let pal = self.project.palette.clone();
                     for c in pal {
-                        if inspector::swatch(ui, c, false).on_hover_text("click: fill · right-click: ink").clicked() {
+                        let r = inspector::swatch(ui, c, false).on_hover_text("click: fill colour · right-click: brush colour");
+                        if r.clicked() {
                             self.fill_color = c.to_hex();
+                        } else if r.secondary_clicked() {
                             self.brush.color = c.to_hex();
-                        } else if ui.ctx().input(|i| i.pointer.secondary_clicked()) && ui.rect_contains_pointer(ui.min_rect()) {
                         }
                     }
                 });
@@ -2438,6 +2472,8 @@ impl EditorApp {
     }
 
     fn canvas(&mut self, ui: &mut Ui) {
+        // a click that only closes an open menu must not paint
+        let menu_was_open = egui::Popup::is_any_open(ui.ctx());
         let avail = ui.available_size();
         let (resp, painter) = ui.allocate_painter(avail, Sense::click_and_drag());
         let rect = resp.rect;
@@ -2605,8 +2641,9 @@ impl EditorApp {
         let space = ui.input(|i| i.key_down(Key::Space)) || rotating;
         let ruler_busy = matches!(self.tool, Tool::Select | Tool::Ruler) && !space && self.rulers_input(ui, &resp, &view);
         // right-click menu (a right-click on a ruler deletes it instead)
-        if !ruler_busy && self.stroke_pts.is_empty() {
-            resp.context_menu(|ui| self.canvas_menu(ui));
+        // (once open it keeps showing, whatever the tool does with the pointer next)
+        if (!ruler_busy && self.stroke_pts.is_empty()) || resp.context_menu_opened() {
+            sticky_context_menu(&resp, |ui| self.canvas_menu(ui));
         }
         // Alt held with the brush, pen or a shape tool: pick a colour with the loupe (selection
         // tools and rulers use Alt as a modifier instead)
@@ -2737,7 +2774,7 @@ impl EditorApp {
                 // the pointer has moved far enough to count as a drag), so a click leaves a dab
                 // and a stroke keeps its very first pixels; it ends when the pen lifts
                 let (pressed, down, latest) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.latest_pos()));
-                if pressed && resp.is_pointer_button_down_on() && !space && !self.stroking {
+                if pressed && resp.is_pointer_button_down_on() && !space && !self.stroking && !menu_was_open {
                     if self.tool == Tool::Brush && !self.sel.paint_on_mask {
                         self.paint_layer_for_stroke();
                     }
