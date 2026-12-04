@@ -8,10 +8,11 @@ mod fill_tool;
 mod timeline;
 mod shell;
 mod image_tools;
+mod layers;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use egui_lucide::Lucide;
-use osl_core::ops::{History, NodeRef};
+use osl_core::ops::History;
 use osl_core::*;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -195,6 +196,15 @@ pub struct EditorApp {
     stroke_pts: Vec<[f32; 3]>,
     last_pt_time: f64,
     drag_start: Option<[f32; 2]>,
+    /// The shape being dragged out, rendered (and the drag it was rendered for).
+    drag_shape_tex: Option<(egui::TextureHandle, [i32; 4])>,
+    /// After a shape drop: the revision the canvas must reach before the preview goes away.
+    shape_hold: Option<u64>,
+    /// Layers panel: what is being dragged, the name being edited, folded item lists, thumbnails.
+    layer_drag: Option<layers::LayerDrag>,
+    layer_rename: Option<(String, String)>,
+    folded_layers: std::collections::HashSet<String>,
+    layer_thumbs: std::collections::HashMap<String, (u64, egui::TextureHandle)>,
     drag_item_origin: Option<[f32; 2]>,
     pen_pts: Vec<[f32; 2]>,
     show_new_sprite: bool,
@@ -681,6 +691,12 @@ impl EditorApp {
             stroke_pts: vec![],
             last_pt_time: 0.0,
             drag_start: None,
+            drag_shape_tex: None,
+            shape_hold: None,
+            layer_drag: None,
+            layer_rename: None,
+            folded_layers: Default::default(),
+            layer_thumbs: Default::default(),
             drag_item_origin: None,
             pen_pts: vec![],
             show_new_sprite: false,
@@ -795,6 +811,12 @@ impl EditorApp {
 
     fn current_sprite(&self) -> Option<&Sprite> {
         self.sprite.as_deref().and_then(|s| self.project.sprite(s).ok())
+    }
+
+    /// The selected layer is locked (itself or through its group): no painting or new shapes.
+    fn layer_is_locked(&self) -> bool {
+        let Some(s) = self.current_sprite() else { return false };
+        self.layer.as_ref().and_then(|l| s.layers.iter().find(|x| &x.id == l)).is_some_and(|l| s.layer_locked(l))
     }
 
     fn target_layer(&mut self) -> Option<String> {
@@ -1050,7 +1072,13 @@ impl EditorApp {
             bar_menu_with(ui, "Agent", egui::PopupCloseBehavior::CloseOnClickOutside, |ui| self.agent_menu(ui));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let on = self.chat_open;
-                let b = egui::Button::selectable(on, (ico(Lucide::Sparkles, 14.0, Some(ACCENT)), "Chat"));
+                // open: white on the accent; closed: an accent bubble on the bar
+                let (icon_col, text_col) = if on { (Color32::WHITE, Color32::WHITE) } else { (ACCENT, Color32::from_gray(215)) };
+                ui.add_space(4.0);
+                ui.spacing_mut().button_padding = egui::vec2(10.0, 3.0);
+                let b = egui::Button::image_and_text(ico(Lucide::MessageSquareText, 15.0, Some(icon_col)), egui::RichText::new("Chat").color(text_col))
+                    .fill(if on { ACCENT } else { Color32::from_gray(48) })
+                    .corner_radius(6.0);
                 if ui.add(b).on_hover_text("Show or hide the AI chat (Ctrl+L)").clicked() {
                     self.toggle_chat();
                 }
@@ -1729,243 +1757,6 @@ impl EditorApp {
         self.changed();
     }
 
-    fn layers_panel(&mut self, ui: &mut Ui) {
-        let Some(sid) = self.sprite.clone() else {
-            ui.weak("No sprite selected");
-            return;
-        };
-        let mut action: Option<(&str, String)> = None;
-        ui.horizontal(|ui| {
-            if ui.add(icon_text_button(Lucide::Plus, "New layer")).on_hover_text("Add a layer above the selected one (in its group)").clicked() {
-                action = Some(("new", String::new()));
-            }
-            if ui.add(icon_text_button(Lucide::FolderPlus, "Group")).on_hover_text("Put the selected layer in a new group (folder). Move other layers in with the arrows, or right-click a layer.").clicked() {
-                action = Some(("group", String::new()));
-            }
-        });
-        let Some(sprite) = self.current_sprite().cloned() else { return };
-        let mut group_edit: Option<(String, Value)> = None;
-        let mut shown_groups: Vec<String> = vec![];
-        egui::ScrollArea::vertical().id_salt("layers").show(ui, |ui| {
-            for (li, layer) in sprite.layers.iter().enumerate().rev() {
-                let group = sprite.group_of(layer);
-                if let Some(g) = group {
-                    if !shown_groups.contains(&g.id) {
-                        shown_groups.push(g.id.clone());
-                        // group (folder) row
-                        let r = ui.horizontal(|ui| {
-                            if small_icon_button(ui, if g.visible { Lucide::Eye } else { Lucide::EyeOff }, "show / hide the group").clicked() {
-                                group_edit = Some((g.id.clone(), serde_json::json!({"visible": !g.visible})));
-                            }
-                            let fold = if g.collapsed { Lucide::ChevronRight } else { Lucide::ChevronDown };
-                            if small_icon_button(ui, fold, if g.collapsed { "open the group" } else { "fold the group" }).clicked() {
-                                group_edit = Some((g.id.clone(), serde_json::json!({"collapsed": !g.collapsed})));
-                            }
-                            ui.add(Lucide::Folder.size(14.0).stroke_width(1.75).color(Color32::from_gray(200)).image());
-                            let mut label = egui::RichText::new(&g.name).strong();
-                            if g.opacity < 0.999 {
-                                label = egui::RichText::new(format!("{} · {:.0}%", g.name, g.opacity * 100.0)).strong();
-                            }
-                            let name_resp = ui.add(egui::Label::new(label).sense(egui::Sense::click())).on_hover_text("click: fold / open · right-click: group options");
-                            if name_resp.clicked() {
-                                group_edit = Some((g.id.clone(), serde_json::json!({"collapsed": !g.collapsed})));
-                            }
-                            if g.locked {
-                                ui.add(Lucide::Lock.size(12.0).color(Color32::from_gray(160)).image());
-                            }
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if small_icon_button(ui, Lucide::ChevronDown, "move the group down").clicked() {
-                                    action = Some(("gdown", g.id.clone()));
-                                }
-                                if small_icon_button(ui, Lucide::ChevronUp, "move the group up").clicked() {
-                                    action = Some(("gup", g.id.clone()));
-                                }
-                            });
-                            name_resp
-                        });
-                        sticky_context_menu(&r.inner, |ui| {
-                            let mut name = g.name.clone();
-                            ui.horizontal(|ui| {
-                                ui.label("name");
-                                if ui.text_edit_singleline(&mut name).changed() {
-                                    group_edit = Some((g.id.clone(), serde_json::json!({"name": name})));
-                                }
-                            });
-                            let mut op = g.opacity;
-                            if ui.add(egui::Slider::new(&mut op, 0.0..=1.0).fixed_decimals(2).text("opacity")).changed() {
-                                group_edit = Some((g.id.clone(), serde_json::json!({"opacity": op})));
-                            }
-                            let mut locked = g.locked;
-                            if ui.checkbox(&mut locked, "locked").changed() {
-                                group_edit = Some((g.id.clone(), serde_json::json!({"locked": locked})));
-                            }
-                            ui.separator();
-                            if ui.button("Ungroup (keep layers)").clicked() {
-                                action = Some(("ungroup", g.id.clone()));
-                                ui.close();
-                            }
-                            if ui.button("Delete group and its layers").clicked() {
-                                action = Some(("gdel", g.id.clone()));
-                                ui.close();
-                            }
-                        });
-                    }
-                    if g.collapsed {
-                        continue;
-                    }
-                }
-                let indent = if group.is_some() { 18.0 } else { 0.0 };
-                let lid = &layer.id;
-                let sel = self.layer.as_deref() == Some(lid);
-                let r = ui.horizontal(|ui| {
-                    ui.add_space(indent);
-                    if small_icon_button(ui, if layer.visible { Lucide::Eye } else { Lucide::EyeOff }, "visibility").clicked() {
-                        action = Some(("toggle", lid.clone()));
-                    }
-                    let name_resp = ui.selectable_label(sel, egui::RichText::new(&layer.name).strong()).on_hover_text("right-click: group options");
-                    if name_resp.clicked() {
-                        action = Some(("layer", lid.clone()));
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if small_icon_button(ui, Lucide::Trash, "delete layer").clicked() {
-                            action = Some(("del", lid.clone()));
-                        }
-                        if small_icon_button(ui, Lucide::ChevronDown, "move down (steps into / out of groups)").clicked() {
-                            action = Some(("down", lid.clone()));
-                        }
-                        if small_icon_button(ui, Lucide::ChevronUp, "move up (steps into / out of groups)").clicked() {
-                            action = Some(("up", lid.clone()));
-                        }
-                    });
-                    name_resp
-                });
-                sticky_context_menu(&r.inner, |ui| {
-                    if layer.group.is_some() {
-                        if ui.button("Remove from group").clicked() {
-                            action = Some(("leave", lid.clone()));
-                            ui.close();
-                        }
-                    } else {
-                        if ui.button("New group with this layer").clicked() {
-                            action = Some(("group_one", lid.clone()));
-                            ui.close();
-                        }
-                        if let Some(below) = li.checked_sub(1).map(|i| &sprite.layers[i]) {
-                            let label = match sprite.group_of(below) {
-                                Some(g) => format!("Move into group \"{}\" below", g.name),
-                                None => format!("Group with \"{}\" below", below.name),
-                            };
-                            if ui.button(label).clicked() {
-                                action = Some(("group_below", lid.clone()));
-                                ui.close();
-                            }
-                        }
-                    }
-                    if ui.button("Delete layer").clicked() {
-                        action = Some(("del", lid.clone()));
-                        ui.close();
-                    }
-                });
-                for item in layer.items.iter().rev() {
-                    ui.horizontal(|ui| {
-                        ui.add_space(22.0 + indent);
-                        let s = self.selected.as_deref() == Some(&item.id);
-                        if ui.selectable_label(s, format!("{} · {}", item.name, item.shape.type_name())).clicked() {
-                            action = Some(("item", item.id.clone()));
-                        }
-                    });
-                }
-            }
-        });
-        if let Some((g, patch)) = group_edit {
-            self.begin_edit();
-            if let Err(e) = self.project.update_group(&g, &patch) {
-                self.status = e;
-            }
-            // (the edit group closes when the pointer is released, so a slider drag is one undo)
-            self.changed();
-        }
-        if let Some((a, id)) = action {
-            self.begin_edit();
-            match a {
-                "new" => self.new_layer_here(&sid),
-                "group" | "group_one" => {
-                    let lid = if a == "group" { self.layer.clone() } else { Some(id) };
-                    match lid {
-                        Some(l) => {
-                            let _ = self.project.group_layers(&[l], "");
-                        }
-                        None => {
-                            // nothing selected: a new layer in a new group
-                            if let Ok(l) = self.project.add_layer(&sid, "") {
-                                let _ = self.project.group_layers(std::slice::from_ref(&l), "");
-                                self.layer = Some(l);
-                            }
-                        }
-                    }
-                }
-                "group_below" => {
-                    let below = sprite.layers.iter().position(|l| l.id == id).and_then(|i| i.checked_sub(1)).map(|i| sprite.layers[i].clone());
-                    if let Some(b) = below {
-                        match b.group {
-                            Some(g) => {
-                                if let Ok(l) = self.project.layer_mut(&id) {
-                                    l.group = Some(g);
-                                }
-                                self.project.tidy_groups();
-                            }
-                            None => {
-                                let _ = self.project.group_layers(&[b.id, id], "");
-                            }
-                        }
-                    }
-                }
-                "leave" => {
-                    if let Ok(l) = self.project.layer_mut(&id) {
-                        l.group = None;
-                    }
-                    self.project.tidy_groups();
-                }
-                "ungroup" => {
-                    let _ = self.project.ungroup(&id);
-                }
-                "gdel" => {
-                    let _ = self.project.delete_group(&id);
-                    self.fix_selection();
-                }
-                "gup" | "gdown" => {
-                    let _ = self.project.step_group(&id, a == "gup");
-                }
-                "layer" => {
-                    self.layer = Some(id);
-                    self.selected = None;
-                }
-                "item" => {
-                    if let Some(NodeRef::Item(s, l, _)) = self.project.locate(&id) {
-                        self.layer = Some(self.project.sprites[s].layers[l].id.clone());
-                    }
-                    self.selected = Some(id);
-                    self.tool = Tool::Select;
-                }
-                "toggle" => {
-                    if let Ok(l) = self.project.layer_mut(&id) {
-                        l.visible = !l.visible;
-                    }
-                }
-                "del" => {
-                    let _ = self.project.delete(&id);
-                    self.fix_selection();
-                }
-                "up" | "down" => {
-                    let _ = self.project.step_layer(&id, a == "up");
-                }
-                _ => {}
-            }
-            self.editing = false;
-            self.changed();
-        }
-    }
-
     // ------------------------------------------------------------ UI: right panel (inspector)
 
     fn inspector_panel(&mut self, ui: &mut Ui) {
@@ -2251,6 +2042,15 @@ impl EditorApp {
 
     /// Create the shape for a drag from a to b (sprite coords).
     fn create_from_drag(&mut self, a: [f32; 2], b: [f32; 2]) {
+        let Some(l) = self.layer.clone() else { return };
+        if let Some((name, shape, style, t)) = self.drag_shape(a, b) {
+            self.selected = self.project.add_item(&l, &name, shape, Some(style), t).ok();
+        }
+    }
+
+    /// The item a drag from `a` to `b` makes with the current shape tool (also drawn live while
+    /// dragging): name, shape, style, placement.
+    fn drag_shape(&self, a: [f32; 2], b: [f32; 2]) -> Option<(String, Shape, Style, Transform)> {
         let (mut w, mut h) = ((b[0] - a[0]).abs(), (b[1] - a[1]).abs());
         let clicked = w < 4.0 && h < 4.0;
         if clicked {
@@ -2268,12 +2068,12 @@ impl EditorApp {
                 let (len, ang) = if clicked { (160.0, 0.0) } else { (((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt(), (b[1] - a[1]).atan2(b[0] - a[0])) };
                 let sag = len * 0.18;
                 let pts: Vec<[f32; 2]> = (0..=6).map(|i| { let t = i as f32 / 6.0; [-len / 2.0 + len * t, sag * (1.0 - (2.0 * t - 1.0).powi(2))] }).collect();
-                let id = self.project.add_item(&self.layer.clone().unwrap(), "chain",
+                return Some((
+                    "chain".into(),
                     Shape::Chain { points: pts, link_length: 26.0, link_width: 16.0, thickness: 4.5, smooth: true },
-                    Some(Style { fill: Color::parse("#8d99a6").map(Paint::Solid), ..style.clone() }),
-                    Transform { x: c[0], y: c[1], rotation: ang.to_degrees(), ..Default::default() });
-                self.selected = id.ok();
-                return;
+                    Style { fill: Color::parse("#8d99a6").map(Paint::Solid), ..style.clone() },
+                    Transform { x: c[0], y: c[1], rotation: ang.to_degrees(), ..Default::default() },
+                ));
             }
             Tool::Slash => {
                 style.stroke = None;
@@ -2291,9 +2091,7 @@ impl EditorApp {
                 style.stroke = None;
                 style.fill = Color::parse("#ff6a1f").map(Paint::Solid);
                 let base = if clicked { [a[0], a[1] + 48.0] } else { [c[0], a[1].max(b[1])] };
-                let id = self.project.add_item(&self.layer.clone().unwrap(), "flame", Shape::Flame { w, h, tongues: 5, seed: (self.rev % 97) as u32 }, Some(style), Transform::at(base[0], base[1]));
-                self.selected = id.ok();
-                return;
+                return Some(("flame".into(), Shape::Flame { w, h, tongues: 5, seed: (self.rev % 97) as u32 }, style, Transform::at(base[0], base[1])));
             }
             Tool::Lightning => {
                 style.stroke = None;
@@ -2327,20 +2125,68 @@ impl EditorApp {
                     }
                     "scroll" => {
                         // the shape hangs below its origin: lift it so it fills the dragged box
-                        let id = self.project.add_item(&self.layer.clone().unwrap(), "scroll", Shape::Scroll { w, h, curl: 1.5, mirror: true, style: "clasp".into(), leaves: 2, spread: 0.0, weight: 1.0 }, Some(style), Transform::at(c[0], c[1] - h / 2.0));
-                        self.selected = id.ok();
-                        return;
+                        return Some(("scroll".into(), Shape::Scroll { w, h, curl: 1.5, mirror: true, style: "clasp".into(), leaves: 2, spread: 0.0, weight: 1.0 }, style, Transform::at(c[0], c[1] - h / 2.0)));
                     }
                     _ => Shape::Icon { name: self.stamp_icon.clone(), size: m },
                 }
             }
-            _ => return,
+            _ => return None,
         };
         let rot = if matches!(self.tool, Tool::Leaf) && h > w { 90.0 } else { 0.0 };
         let name = shape.type_name().to_string();
-        if let Some(l) = self.layer.clone() {
-            self.selected = self.project.add_item(&l, &name, shape, Some(style), Transform::at(c[0], c[1]).rot(rot)).ok();
+        Some((name, shape, style, Transform::at(c[0], c[1]).rot(rot)))
+    }
+
+    /// Draw the shape being dragged out, as it will look (its layer's effects included). After
+    /// the drop the same picture stays up until the canvas has re-rendered with the new item.
+    /// `drag`: from, to (the same point for a click).
+    fn shape_preview(&mut self, ui: &Ui, painter: &egui::Painter, view: &crate::view::View, [a, b]: [[f32; 2]; 2], scale: f32, tint: Color32) {
+        let key = [a[0] as i32, a[1] as i32, b[0] as i32, b[1] as i32];
+        if self.drag_shape_tex.as_ref().is_none_or(|(_, k)| *k != key) {
+            let (Some(sprite), Some(lid)) = (self.current_sprite(), self.layer.clone()) else { return };
+            let Some((name, shape, style, t)) = self.drag_shape(a, b) else { return };
+            // the whole sprite with the item added: layer effects shade it exactly as they will
+            let mut s = sprite.clone();
+            let Some(layer) = s.layers.iter_mut().find(|l| l.id == lid) else { return };
+            layer.items.push(Item { id: "preview".into(), name, visible: true, transform: t, shape, style, effects: vec![], material: None, clip: None });
+            let pm = match self.layer_cache.try_lock() {
+                Ok(mut c) => render::render_sprite_cached(&s, scale, &mut c),
+                Err(_) => render::render_sprite(&s, scale),
+            };
+            let img = egui::ColorImage::from_rgba_premultiplied([pm.width() as usize, pm.height() as usize], pm.data());
+            match &mut self.drag_shape_tex {
+                Some((tex, k)) => {
+                    tex.set(img, egui::TextureOptions::LINEAR);
+                    *k = key;
+                }
+                None => self.drag_shape_tex = Some((ui.ctx().load_texture("shape_preview", img, egui::TextureOptions::LINEAR), key)),
+            }
         }
+        if let Some((tex, _)) = &self.drag_shape_tex {
+            view.image_tinted(painter, tex.id(), tint);
+        }
+    }
+
+    /// The colour-picking loupe at the cursor (eyedropper, Alt-pick), from the last render.
+    fn pick_loupe(&self, ui: &Ui, painter: &egui::Painter, at: Pos2, sp: [f32; 2]) {
+        let Some((pm, sc)) = &self.last_render else { return };
+        ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+        let (x, y) = (sp[0].floor(), sp[1].floor());
+        crate::colour::draw_loupe(painter, at, |dx, dy| crate::colour::sample_rgba(pm, *sc, [x + dx as f32 + 0.5, y + dy as f32 + 0.5]));
+    }
+
+    /// A small tool badge beside the pointer for tools that have no cursor of their own.
+    fn tool_cursor(&self, ui: &Ui, at: Pos2) {
+        let icon = match self.tool {
+            Tool::Fill => Lucide::PaintBucket,
+            Tool::Gradient => Lucide::Blend,
+            _ => return,
+        };
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        let r = Rect::from_min_size(at + Vec2::new(10.0, 8.0), Vec2::splat(20.0));
+        let p = ui.painter();
+        p.rect_filled(r.expand(2.0), 5.0, Color32::from_black_alpha(150));
+        ico(icon, 16.0, Some(Color32::WHITE)).paint_at(ui, r.shrink(2.0));
     }
 
     fn finish_pen(&mut self, closed: bool) {
@@ -2754,6 +2600,9 @@ impl EditorApp {
                         }
                     }
                 }
+                if let Some(hp) = resp.hover_pos() {
+                    self.pick_loupe(ui, &painter, hp, to_sprite(hp));
+                }
             }
             // Alt held with the brush, pen or a shape tool: sample the canvas (brush → main, shapes → sub)
             t if alt_pick => {
@@ -2766,7 +2615,7 @@ impl EditorApp {
                     }
                 }
                 if let Some(hp) = resp.hover_pos() {
-                    crate::colour::draw_pick_cursor(&painter, hp, under.as_deref());
+                    self.pick_loupe(ui, &painter, hp, to_sprite(hp));
                 }
             }
             Tool::Brush | Tool::Eraser => {
@@ -2774,7 +2623,11 @@ impl EditorApp {
                 // the pointer has moved far enough to count as a drag), so a click leaves a dab
                 // and a stroke keeps its very first pixels; it ends when the pen lifts
                 let (pressed, down, latest) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.latest_pos()));
-                if pressed && resp.is_pointer_button_down_on() && !space && !self.stroking && !menu_was_open {
+                let locked = pressed && resp.is_pointer_button_down_on() && self.layer_is_locked() && !self.sel.paint_on_mask;
+                if locked {
+                    self.status = "This layer is locked: unlock it in Layers to paint on it".into();
+                }
+                if pressed && resp.is_pointer_button_down_on() && !space && !self.stroking && !menu_was_open && !locked {
                     if self.tool == Tool::Brush && !self.sel.paint_on_mask {
                         self.paint_layer_for_stroke();
                     }
@@ -2944,8 +2797,15 @@ impl EditorApp {
                 }
                 if let (Some(a), Some(p)) = (self.drag_start, pointer) {
                     let b = to_sprite(p);
-                    crate::view::outline(&painter, &view.quad([a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]), Stroke::new(1.0, ACCENT));
-                    if resp.drag_stopped() || resp.clicked() {
+                    if !(resp.drag_stopped() || resp.clicked() || self.layer_is_locked()) {
+                        self.shape_preview(ui, &painter, &view, [a, b], scale, Color32::WHITE);
+                    }
+                    crate::view::outline(&painter, &view.quad([a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])]), Stroke::new(1.0, ACCENT.linear_multiply(0.6)));
+                    if (resp.drag_stopped() || resp.clicked()) && self.layer_is_locked() {
+                        self.status = "This layer is locked: unlock it in Layers to add shapes".into();
+                        self.drag_start = None;
+                        self.drag_shape_tex = None;
+                    } else if resp.drag_stopped() || resp.clicked() {
                         self.begin_edit();
                         if self.target_layer().is_some() {
                             self.create_from_drag(a, b);
@@ -2954,11 +2814,36 @@ impl EditorApp {
                         self.editing = false;
                         self.drag_start = None;
                         self.changed();
+                        // keep the preview up until the canvas shows the new item
+                        self.shape_hold = self.drag_shape_tex.as_ref().map(|_| self.rev);
+                    }
+                }
+                // hovering: a faint ghost of what a click would place there
+                if self.drag_start.is_none() && self.shape_hold.is_none() && !menu_was_open && !self.layer_is_locked() {
+                    if let Some(hp) = resp.hover_pos().filter(|_| !space && resp.hovered()) {
+                        let at = to_sprite(hp);
+                        self.shape_preview(ui, &painter, &view, [at, at], scale, Color32::from_white_alpha(140));
+                    }
+                }
+                if self.drag_start.is_none() && self.shape_hold.is_some() {
+                    match self.shape_hold {
+                        Some(rev) if self.rendered_key.is_none_or(|k| k.0 < rev) => {
+                            if let Some((tex, _)) = &self.drag_shape_tex {
+                                view.image(&painter, tex.id());
+                            }
+                        }
+                        _ => {
+                            self.shape_hold = None;
+                            self.drag_shape_tex = None;
+                        }
                     }
                 }
             }
         }
 
+        if let Some(hp) = resp.hover_pos().filter(|_| !alt_pick) {
+            self.tool_cursor(ui, hp);
+        }
         self.rulers_overlay(&painter, &resp, &view, rect);
 
         // selection box

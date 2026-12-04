@@ -98,13 +98,16 @@ impl EditorApp {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
                 }
                 let long_press = held && self.flyout.is_none() && ui.input(|i| i.pointer.press_start_time().is_some_and(|t| i.time - t > 0.35));
-                if tools.len() > 1 && (resp.secondary_clicked() || long_press) {
+                // a click on the corner mark opens the list too
+                let corner = Rect::from_min_max(resp.rect.right_bottom() - Vec2::splat(13.0), resp.rect.right_bottom());
+                let corner_click = resp.clicked() && resp.interact_pointer_pos().is_some_and(|p| corner.contains(p));
+                if tools.len() > 1 && (resp.secondary_clicked() || long_press || corner_click) {
                     self.flyout = Some((gi, resp.rect.right_top()));
                 } else if resp.clicked() {
                     self.set_tool(shown);
                 }
                 if self.flyout.is_none() {
-                    let more = if tools.len() > 1 { format!("\n{gname}: right-click or hold for {} more", tools.len() - 1) } else { String::new() };
+                    let more = if tools.len() > 1 { format!("\n{gname}: click the corner, right-click or hold for {} more", tools.len() - 1) } else { String::new() };
                     resp.on_hover_text(format!("{}{more}", info(shown).1));
                 }
             }
@@ -202,7 +205,7 @@ impl EditorApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 if !self.chat_open {
-                    let b = egui::Button::image_and_text(ico(Lucide::Sparkles, 12.0, Some(ACCENT)), RichText::new("Chat").size(11.5)).frame(false);
+                    let b = egui::Button::image_and_text(ico(Lucide::MessageSquareText, 12.0, Some(ACCENT)), RichText::new("Chat").size(11.5)).frame(false);
                     if ui.add(b).on_hover_text("Open the AI chat (Ctrl+L)").clicked() {
                         self.toggle_chat();
                     }

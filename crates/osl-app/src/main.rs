@@ -52,10 +52,23 @@ fn main() -> eframe::Result {
     }
     let path = args.first().map(PathBuf::from).unwrap_or_else(osl_core::live_path);
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1400.0, 880.0]).with_title("OpenSpriteLab"),
+        viewport: {
+            let v = eframe::egui::ViewportBuilder::default().with_inner_size([1400.0, 880.0]).with_title("OpenSpriteLab").with_app_id("openspritelab");
+            match app_icon() {
+                Some(icon) => v.with_icon(icon),
+                None => v,
+            }
+        },
         ..Default::default()
     };
     eframe::run_native("OpenSpriteLab", options, Box::new(move |cc| Ok(Box::new(app::EditorApp::new(cc, Some(path))))))
+}
+
+/// The window / taskbar icon: a gem made with the editor's own premium_gem recipe, on a tile.
+fn app_icon() -> Option<eframe::egui::IconData> {
+    let img = image::load_from_memory(include_bytes!("../assets/icon.png")).ok()?.to_rgba8();
+    let (width, height) = img.dimensions();
+    Some(eframe::egui::IconData { rgba: img.into_raw(), width, height })
 }
 
 fn cli(args: &[String]) -> Result<(), String> {

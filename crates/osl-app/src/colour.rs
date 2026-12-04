@@ -127,10 +127,6 @@ impl Hsva {
     }
 }
 
-fn c32(c: Color) -> Color32 {
-    let [r, g, b, a] = c.0;
-    Color32::from_rgba_unmultiplied(r, g, b, a)
-}
 
 fn hue32(h: f32) -> Color32 {
     Hsva { h, s: 1.0, v: 1.0, a: 1.0 }.color32()
@@ -155,14 +151,87 @@ pub fn sample(pm: &Pixmap, scale: f32, sp: [f32; 2]) -> Option<String> {
     Some(Color([un(d[0]), un(d[1]), un(d[2]), 255]).to_hex())
 }
 
-/// Loupe drawn at the cursor while Alt-picking: the colour under the cursor in a ring.
-pub fn draw_pick_cursor(painter: &egui::Painter, at: Pos2, under: Option<&str>) {
-    let c = under.and_then(Color::parse).map(c32);
-    let centre = at + Vec2::new(18.0, -18.0);
-    painter.circle_filled(centre, 11.0, c.unwrap_or(Color32::from_gray(40)));
-    painter.circle_stroke(centre, 11.0, Stroke::new(2.0, Color32::WHITE));
-    painter.circle_stroke(centre, 12.5, Stroke::new(1.0, Color32::BLACK));
-    painter.circle_stroke(at, 3.0, Stroke::new(1.0, Color32::WHITE));
+/// The rendered sprite's pixel at sprite coordinate `sp`, un-premultiplied RGBA (alpha kept),
+/// or None outside the sprite.
+pub fn sample_rgba(pm: &Pixmap, scale: f32, sp: [f32; 2]) -> Option<[u8; 4]> {
+    let (x, y) = ((sp[0] * scale).floor() as i64, (sp[1] * scale).floor() as i64);
+    if x < 0 || y < 0 || x as u32 >= pm.width() || y as u32 >= pm.height() {
+        return None;
+    }
+    let i = ((y as u32 * pm.width() + x as u32) * 4) as usize;
+    let d = &pm.data()[i..i + 4];
+    if d[3] == 0 {
+        return Some([0, 0, 0, 0]);
+    }
+    let un = |v: u8| ((v as f32 * 255.0 / d[3] as f32).round().min(255.0)) as u8;
+    Some([un(d[0]), un(d[1]), un(d[2]), d[3]])
+}
+
+/// Cells across the loupe (odd: the middle one is the pixel that gets picked).
+const LOUPE_CELLS: i32 = 11;
+const LOUPE_CELL: f32 = 10.0;
+
+/// Colour-picking loupe: the sprite pixels around the cursor magnified in a ring, a grid, the
+/// picked pixel outlined in the middle, and its hex under it. `pixel(dx, dy)` gives the sprite
+/// pixel that many pixels away from the one under the cursor (None: outside the sprite).
+pub fn draw_loupe(painter: &egui::Painter, at: Pos2, pixel: impl Fn(i32, i32) -> Option<[u8; 4]>) {
+    let half = LOUPE_CELLS / 2;
+    let r = LOUPE_CELLS as f32 * LOUPE_CELL / 2.0;
+    // up and to the right of the cursor, flipped when it would leave the canvas
+    let clip = painter.clip_rect();
+    let mut c = at + Vec2::new(r + 22.0, -(r + 22.0));
+    if c.x + r + 4.0 > clip.right() {
+        c.x = at.x - r - 22.0;
+    }
+    if c.y - r - 4.0 < clip.top() {
+        c.y = at.y + r + 22.0;
+    }
+    painter.circle_filled(c + Vec2::new(0.0, 3.0), r + 3.0, Color32::from_black_alpha(90));
+    let checker = |x: i32, y: i32| if (x + y) % 2 == 0 { Color32::from_gray(204) } else { Color32::from_gray(255) };
+    for dy in -half..=half {
+        for dx in -half..=half {
+            let cell = Rect::from_min_size(c + Vec2::new((dx as f32 - 0.5) * LOUPE_CELL, (dy as f32 - 0.5) * LOUPE_CELL), Vec2::splat(LOUPE_CELL));
+            // only cells inside the ring
+            if cell.center().distance(c) > r - 1.0 {
+                continue;
+            }
+            let col = match pixel(dx, dy) {
+                None => Color32::from_gray(38),
+                Some([r_, g, b, a]) => {
+                    let bg = checker(dx, dy);
+                    let mix = |f: u8, k: u8| ((f as u32 * a as u32 + k as u32 * (255 - a as u32)) / 255) as u8;
+                    Color32::from_rgb(mix(r_, bg.r()), mix(g, bg.g()), mix(b, bg.b()))
+                }
+            };
+            painter.rect_filled(cell, 0.0, col);
+            painter.rect_stroke(cell, 0.0, Stroke::new(0.5, Color32::from_black_alpha(40)), egui::StrokeKind::Inside);
+        }
+    }
+    // the picked pixel
+    let mid = Rect::from_center_size(c, Vec2::splat(LOUPE_CELL));
+    painter.rect_stroke(mid, 0.0, Stroke::new(1.5, Color32::BLACK), egui::StrokeKind::Outside);
+    painter.rect_stroke(mid.expand(1.5), 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Outside);
+    painter.circle_stroke(c, r, Stroke::new(3.0, Color32::WHITE));
+    painter.circle_stroke(c, r + 1.5, Stroke::new(1.0, Color32::BLACK));
+    // the colour and its hex
+    let label = match pixel(0, 0) {
+        Some([_, _, _, 0]) => "transparent".to_string(),
+        Some([r_, g, b, _]) => format!("#{r_:02x}{g:02x}{b:02x}"),
+        None => "outside".to_string(),
+    };
+    let tag = Rect::from_center_size(c + Vec2::new(0.0, r + 14.0), Vec2::new(92.0, 20.0));
+    painter.rect_filled(tag, 5.0, Color32::from_gray(28));
+    painter.rect_stroke(tag, 5.0, Stroke::new(1.0, Color32::from_gray(80)), egui::StrokeKind::Inside);
+    if let Some([r_, g, b, _]) = pixel(0, 0).filter(|p| p[3] > 0) {
+        let sw = Rect::from_center_size(tag.left_center() + Vec2::new(12.0, 0.0), Vec2::splat(12.0));
+        painter.rect_filled(sw, 2.0, Color32::from_rgb(r_, g, b));
+    }
+    painter.text(tag.center() + Vec2::new(8.0, 0.0), egui::Align2::CENTER_CENTER, label, egui::FontId::monospace(11.5), Color32::from_gray(225));
+    // crosshair at the hotspot
+    for (d0, d1) in [(Vec2::new(-9.0, 0.0), Vec2::new(-3.0, 0.0)), (Vec2::new(3.0, 0.0), Vec2::new(9.0, 0.0)), (Vec2::new(0.0, -9.0), Vec2::new(0.0, -3.0)), (Vec2::new(0.0, 3.0), Vec2::new(0.0, 9.0))] {
+        painter.line_segment([at + d0, at + d1], Stroke::new(3.0, Color32::BLACK));
+        painter.line_segment([at + d0, at + d1], Stroke::new(1.5, Color32::WHITE));
+    }
 }
 
 // ------------------------------------------------------------ swatches + persistence

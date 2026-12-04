@@ -39,7 +39,6 @@ pub fn tidy(s: &mut Sprite) {
     s.layers = out;
 }
 
-/// The index range (bottom..=top) of the block a layer belongs to: its group's run, or itself.
 fn block(s: &Sprite, i: usize) -> (usize, usize) {
     let Some(g) = s.layers[i].group.clone() else { return (i, i) };
     let (mut a, mut b) = (i, i);
@@ -166,6 +165,50 @@ impl Project {
         Ok(())
     }
 
+    /// Drag and drop: put `layer` just above (`above`) or just below the layer `anchor`, in
+    /// `group` (None: outside any group). Groups stay together.
+    pub fn move_layer(&mut self, layer: &str, anchor: &str, above: bool, group: Option<String>) -> R<()> {
+        if layer == anchor {
+            return Ok(());
+        }
+        let (si, i) = self.sprite_of_layer(layer)?;
+        if self.sprite_of_layer(anchor)?.0 != si {
+            return Err("layers are in different sprites".into());
+        }
+        if let Some(g) = &group {
+            if !self.sprites[si].groups.iter().any(|x| &x.id == g) {
+                return Err(format!("no layer group '{g}'"));
+            }
+        }
+        let s = &mut self.sprites[si];
+        let mut l = s.layers.remove(i);
+        let j = s.layers.iter().position(|x| x.id == anchor).expect("anchor");
+        l.group = group;
+        s.layers.insert(if above { j + 1 } else { j }, l);
+        tidy(s);
+        Ok(())
+    }
+
+    /// Drag and drop: move a whole group just above or below `anchor` (a layer; when that layer
+    /// is in another group, next to that group as a whole).
+    pub fn move_group(&mut self, group: &str, anchor: &str, above: bool) -> R<()> {
+        let si = self.sprite_of_group(group)?;
+        let s = &mut self.sprites[si];
+        let Some(ai) = s.layers.iter().position(|l| l.id == anchor) else { return Err(format!("no layer '{anchor}' in this sprite")) };
+        if s.layers[ai].group.as_deref() == Some(group) {
+            return Ok(());
+        }
+        let moving: Vec<_> = s.layers.iter().filter(|l| l.group.as_deref() == Some(group)).cloned().collect();
+        s.layers.retain(|l| l.group.as_deref() != Some(group));
+        let ai = s.layers.iter().position(|l| l.id == anchor).expect("anchor");
+        let (lo, hi) = block(s, ai);
+        let at = if above { hi + 1 } else { lo };
+        for (k, l) in moving.into_iter().enumerate() {
+            s.layers.insert(at + k, l);
+        }
+        Ok(())
+    }
+
     /// [`tidy`] every sprite.
     pub fn tidy_groups(&mut self) {
         for s in &mut self.sprites {
@@ -225,5 +268,25 @@ mod tests {
         assert_eq!(px(&p), 255);
         p.update_group(&g, &serde_json::json!({"visible": false})).unwrap();
         assert_eq!(px(&p), 0);
+    }
+
+    #[test]
+    fn layers_and_groups_move_by_drag_and_drop() {
+        let mut p = Project::new("t");
+        let sid = p.add_sprite("s", 32, 32);
+        let ids: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|n| p.add_layer(&sid, n).unwrap()).collect();
+        let g = p.group_layers(&[ids[1].clone(), ids[2].clone()], "fx").unwrap();
+        assert_eq!(names(&p, &sid), ["a", "b*", "c*", "d", "e"]);
+        // e dropped just above b, inside the group
+        p.move_layer(&ids[4], &ids[1], true, Some(g.clone())).unwrap();
+        assert_eq!(names(&p, &sid), ["a", "b*", "e*", "c*", "d"]);
+        // c dropped below a, out of the group
+        p.move_layer(&ids[2], &ids[0], false, None).unwrap();
+        assert_eq!(names(&p, &sid), ["c", "a", "b*", "e*", "d"]);
+        // the group dropped above d (the top), then below c (the bottom)
+        p.move_group(&g, &ids[3], true).unwrap();
+        assert_eq!(names(&p, &sid), ["c", "a", "d", "b*", "e*"]);
+        p.move_group(&g, &ids[2], false).unwrap();
+        assert_eq!(names(&p, &sid), ["b*", "e*", "c", "a", "d"]);
     }
 }
