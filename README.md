@@ -15,7 +15,19 @@ Claude Code, Cursor or any other MCP client, and watch it draw on the same canva
 It is the art-side companion to [OpenBone](https://github.com/UXCentury/open-bone): draw the
 pieces here, then rig and animate them there. Written in Rust, MIT licensed.
 
-## Quick start
+## Install
+
+Download the build for your system from the
+[latest release](https://github.com/UXCentury/open-sprite-lab/releases/latest): Linux (x86-64),
+Windows (x86-64) and macOS (Apple Silicon and Intel). Each archive holds the editor
+(`openspritelab`), the standalone MCP server (`osl-mcp`), this README and the license. Unpack
+it and run `openspritelab`.
+
+The builds are not signed yet. On macOS, clear the download quarantine once with
+`xattr -d com.apple.quarantine openspritelab osl-mcp`; on Windows, choose **More info › Run
+anyway** if SmartScreen asks.
+
+### Build from source
 
 ```bash
 git clone https://github.com/UXCentury/open-sprite-lab
@@ -23,9 +35,14 @@ cd open-sprite-lab
 cargo run --release -p openspritelab
 ```
 
-You need a recent stable Rust toolchain. On Linux you also need the usual windowing libraries
-(X11 or Wayland, plus OpenGL). Projects are saved as `.osl` files, which are readable JSON. To
-see what the engine can do, open `examples/gallery.osl` or `examples/hero/hero_symbols.osl`.
+You need a recent stable Rust toolchain. On Linux you also need the usual windowing libraries:
+
+```bash
+sudo apt install libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xinput-dev libgl1-mesa-dev
+```
+
+Projects are saved as `.osl` files, which are readable JSON. To see what the engine can do, open
+`examples/gallery.osl` or `examples/hero/hero_symbols.osl`.
 
 ## The editor
 
