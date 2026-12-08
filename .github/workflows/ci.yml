@@ -30,7 +30,8 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev \
             libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xinput-dev libgl1-mesa-dev
 
-      - uses: dtolnay/rust-toolchain@stable
+      # pinned so a new Rust release's clippy lints don't fail CI out of the blue; bump on purpose
+      - uses: dtolnay/rust-toolchain@1.95.0
         with:
           components: clippy
 
