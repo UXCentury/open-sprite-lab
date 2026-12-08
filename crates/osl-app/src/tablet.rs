@@ -59,6 +59,7 @@ impl Tablet {
 }
 
 impl Shared {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only the X11 reader publishes
     fn publish(&self, p: f32) {
         self.pressure.store(p.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
         self.at_ms.store(now_ms(), Ordering::Relaxed);
@@ -67,6 +68,7 @@ impl Shared {
 
 /// A raw event lists values only for the axes set in its bit mask, in axis order: the value of
 /// axis `axis` is at the index of its bit among the set bits.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // used by the X11 reader; tested everywhere
 pub fn axis_value(mask: &[u32], values: &[f64], axis: u16) -> Option<f64> {
     let (word, bit) = (axis as usize / 32, axis as u32 % 32);
     if mask.get(word)? & (1 << bit) == 0 {
